@@ -387,8 +387,12 @@ export async function partnerPaymentsApi(request, env, url, ctx, userId, email) 
     await insert(booking, 'accepted');
     const sent = await sendMail(env, payFamilyMail(booking, 'accepted', url.origin));
     return payJson({ id: booking.id, status: 'accepted', emailed: sent, link: url.origin + '/reservation/' + booking.token });
-  } catch {
-    return payJson({ error: 'Action impossible pour le moment. Réessayez.' }, 503);
+  } catch (err) {
+    // Message Stripe visible dans les journaux du Worker (Cloudflare → mon-nzonzi → Journaux) ; jamais la clé.
+    console.error('Paiements nzonzi :', err?.message || err);
+    // En mode test seulement, la raison donnée par Stripe est affichée pour aider la mise en route (jamais en live).
+    const detail = stripeMode(env) === 'test' && err?.message ? ' (Stripe : ' + String(err.message).slice(0, 300) + ')' : '';
+    return payJson({ error: 'Action impossible pour le moment. Réessayez.' + detail }, 503);
   }
 }
 

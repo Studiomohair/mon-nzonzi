@@ -11,6 +11,8 @@ const stripe = [];
 let accountReady = false;
 let sessionCount = 0;
 const sessions = new Map();
+let accountsFail = false;
+let r;
 globalThis.fetch = async (url, init = {}) => {
   if (url === 'https://api.brevo.com/v3/smtp/email') { sent.push(JSON.parse(init.body)); return new Response('{}', { status: 201 }); }
   assert.ok(url.startsWith('https://api.stripe.com/v1/'), url);
@@ -19,6 +21,7 @@ globalThis.fetch = async (url, init = {}) => {
   const params = Object.fromEntries(new URLSearchParams(init.body || ''));
   stripe.push({ method: init.method, path, params, idem: init.headers['Idempotency-Key'] });
   const ok = data => new Response(JSON.stringify(data), { status: 200 });
+  if (path === '/accounts' && init.method === 'POST' && accountsFail) return new Response(JSON.stringify({ error: { message: 'Complete your platform profile' } }), { status: 400 });
   if (path === '/accounts' && init.method === 'POST') return ok({ id: 'acct_nz' });
   if (path === '/account_links') return ok({ url: 'https://connect.stripe.com/setup/e/acct_nz' });
   if (path === '/accounts/acct_nz') return ok({ id: 'acct_nz', details_submitted: accountReady, payouts_enabled: accountReady, capabilities: { transfers: accountReady ? 'active' : 'inactive' }, requirements: { currently_due: accountReady ? [] : ['external_account'] } });
@@ -93,6 +96,13 @@ let html = await page('/partenaire', 'nzonzi');
 assert.match(html, /Mode test/);
 assert.match(html, /Activer mes paiements/);
 assert.match(html, /activez d’abord vos paiements/);
+// Erreur Stripe : raison affichée en mode test pour aider la mise en route.
+accountsFail = true;
+r = await api('/api/paiements/stripe', 'nzonzi', 'POST', { action: 'onboard' }, env);
+assert.equal(r.status, 503);
+assert.match((await r.json()).error, /\(Stripe : Complete your platform profile\)/);
+accountsFail = false;
+stripe.length = 0;
 assert.equal((await api('/api/paiements/stripe', 'nzonzi', 'POST', { action: 'onboard' }, env)).status, 200);
 assert.equal((await api('/api/paiements/stripe', 'nzonzi', 'POST', { action: 'onboard' }, env, )).status, 200);
 const created = stripe.filter(c => c.path === '/accounts');
@@ -102,7 +112,7 @@ assert.equal(created[0].params.country, 'FR');
 assert.equal(created[0].params['capabilities[transfers][requested]'], 'true');
 assert.equal((await worker.fetch(new Request(origin + '/api/paiements/stripe', { method: 'POST', headers: { ...who('nzonzi'), Origin: 'https://evil.example', 'Content-Type': 'application/json' }, body: '{"action":"onboard"}' }), env)).status, 403);
 // Inscription pas terminée : impossible d'accepter.
-let r = await api('/api/reservations', 'nzonzi', 'POST', { action: 'accept', reference: far, date: isoDay(120), base: '300' });
+r = await api('/api/reservations', 'nzonzi', 'POST', { action: 'accept', reference: far, date: isoDay(120), base: '300' });
 assert.equal(r.status, 409);
 assert.match(await page('/partenaire', 'nzonzi'), /Terminer mon inscription Stripe/);
 accountReady = true;
