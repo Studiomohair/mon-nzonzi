@@ -11,16 +11,28 @@ const stripe = [];
 let accountReady = false;
 let sessionCount = 0;
 const sessions = new Map();
-let accountsFail = false;
+let accountsFail = false, v1Blocked = false;
 let r;
 globalThis.fetch = async (url, init = {}) => {
   if (url === 'https://api.brevo.com/v3/smtp/email') { sent.push(JSON.parse(init.body)); return new Response('{}', { status: 201 }); }
-  assert.ok(url.startsWith('https://api.stripe.com/v1/'), url);
   assert.equal(init.headers.Authorization, 'Bearer sk_test_cle');
+  if (url.startsWith('https://api.stripe.com/v2/')) {
+    // Accounts v2 : JSON, en-tête Stripe-Version.
+    assert.equal(init.headers['Content-Type'], 'application/json');
+    assert.match(init.headers['Stripe-Version'], /^\d{4}-\d{2}-\d{2}\./);
+    const body = JSON.parse(init.body);
+    const path = url.slice('https://api.stripe.com'.length);
+    stripe.push({ method: init.method, path, params: body, idem: init.headers['Idempotency-Key'] });
+    if (path === '/v2/core/accounts') return new Response(JSON.stringify({ id: 'acct_nz', object: 'v2.core.account' }), { status: 200 });
+    if (path === '/v2/core/account_links') return new Response(JSON.stringify({ object: 'v2.core.account_link', url: 'https://connect.stripe.com/setup/v2/acct_nz' }), { status: 200 });
+    throw new Error('Appel Stripe v2 inattendu : ' + path);
+  }
+  assert.ok(url.startsWith('https://api.stripe.com/v1/'), url);
   const path = url.slice('https://api.stripe.com/v1'.length).split('?')[0];
   const params = Object.fromEntries(new URLSearchParams(init.body || ''));
   stripe.push({ method: init.method, path, params, idem: init.headers['Idempotency-Key'] });
   const ok = data => new Response(JSON.stringify(data), { status: 200 });
+  if ((path === '/accounts' || path === '/account_links') && init.method === 'POST' && v1Blocked) return new Response(JSON.stringify({ error: { message: 'Stripe no longer recommends Accounts v1 for new Connect integrations. Create connected accounts with POST /v2/core/accounts instead.' } }), { status: 400 });
   if (path === '/accounts' && init.method === 'POST' && accountsFail) return new Response(JSON.stringify({ error: { message: 'Complete your platform profile' } }), { status: 400 });
   if (path === '/accounts' && init.method === 'POST') return ok({ id: 'acct_nz' });
   if (path === '/account_links') return ok({ url: 'https://connect.stripe.com/setup/e/acct_nz' });
@@ -102,6 +114,23 @@ r = await api('/api/paiements/stripe', 'nzonzi', 'POST', { action: 'onboard' }, 
 assert.equal(r.status, 503);
 assert.match((await r.json()).error, /\(Stripe : Complete your platform profile\)/);
 accountsFail = false;
+stripe.length = 0;
+// Nouvelle plateforme : Stripe refuse POST /v1/accounts → compte créé avec Accounts v2, inscription v2.
+v1Blocked = true;
+r = await api('/api/paiements/stripe', 'nzonzi', 'POST', { action: 'onboard' }, env);
+assert.equal(r.status, 200);
+assert.equal((await r.json()).url, 'https://connect.stripe.com/setup/v2/acct_nz');
+const v2Create = stripe.find(c => c.path === '/v2/core/accounts');
+assert.equal(v2Create.params.dashboard, 'express');
+assert.equal(v2Create.params.identity.country, 'fr');
+assert.equal(v2Create.params.configuration.recipient.capabilities.stripe_balance.stripe_transfers.requested, true);
+assert.equal(v2Create.params.contact_email, 'nzonzi@example.test');
+const v2Link = stripe.find(c => c.path === '/v2/core/account_links');
+assert.equal(v2Link.params.account, 'acct_nz');
+assert.equal(v2Link.params.use_case.type, 'account_onboarding');
+assert.match(v2Link.params.use_case.account_onboarding.return_url, /\/partenaire\?stripe=retour/);
+v1Blocked = false;
+db.prepare('DELETE FROM stripe_accounts').run();
 stripe.length = 0;
 assert.equal((await api('/api/paiements/stripe', 'nzonzi', 'POST', { action: 'onboard' }, env)).status, 200);
 assert.equal((await api('/api/paiements/stripe', 'nzonzi', 'POST', { action: 'onboard' }, env, )).status, 200);

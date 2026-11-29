@@ -112,6 +112,21 @@ async function stripeCall(env, method, path, params, idempotencyKey) {
   return data;
 }
 
+// API Stripe v2 (JSON). Les nouvelles plateformes Connect ne peuvent plus créer de comptes avec POST /v1/accounts :
+// on essaie v1 (testé de bout en bout), puis Accounts v2 si Stripe le demande. Les comptes v2 restent utilisables
+// avec les endpoints v1 (GET /v1/accounts/{id}, transferts).
+const STRIPE_V2_VERSION = '2026-11-18.preview';
+async function stripeCallV2(env, method, path, json, idempotencyKey) {
+  const headers = { Authorization: 'Bearer ' + env.STRIPE_SECRET_KEY, 'Stripe-Version': STRIPE_V2_VERSION };
+  if (json) headers['Content-Type'] = 'application/json';
+  if (idempotencyKey) headers['Idempotency-Key'] = idempotencyKey;
+  const response = await fetch('https://api.stripe.com' + path, { method, headers, ...(json ? { body: JSON.stringify(json) } : {}) });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data?.error?.message || 'Stripe indisponible');
+  return data;
+}
+const stripeWantsV2 = err => /\/v2\/core\/accounts|Accounts v1/i.test(String(err?.message || ''));
+
 // Signature des webhooks : en-tête Stripe-Signature « t=…,v1=… », HMAC-SHA256 de « t.payload ».
 export async function verifyStripeSignature(payload, header, secret, now = Date.now()) {
   if (!header || !secret) return false;
@@ -317,28 +332,54 @@ export async function partnerPaymentsApi(request, env, url, ctx, userId, email) 
       let account = await payAccount(env, userId);
       if (input.action === 'dashboard') {
         if (!account) return payJson({ error: 'Activez d’abord vos paiements.' }, 409);
-        const link = await stripeCall(env, 'POST', '/accounts/' + encodeURIComponent(account.account_id) + '/login_links');
+        let link;
+        try {
+          link = await stripeCall(env, 'POST', '/accounts/' + encodeURIComponent(account.account_id) + '/login_links');
+        } catch (err) {
+          // Compte créé avec Accounts v2 : tableau de bord via un lien « account_dashboard ».
+          link = await stripeCallV2(env, 'POST', '/v2/core/account_links', { account: account.account_id, use_case: { type: 'account_dashboard', account_dashboard: { return_url: url.origin + '/partenaire#paiements', refresh_url: url.origin + '/partenaire?stripe=relance#paiements' } } }).catch(e2 => { throw new Error(err.message + ' / v2 : ' + e2.message); });
+        }
         return payJson({ url: link.url });
       }
       if (input.action !== 'onboard') return payJson({ error: 'Requête invalide.' }, 400);
       if (!account) {
         const mine = await env.DB.prepare('SELECT slug, published_json FROM nzozi_profiles WHERE user_id = ?').bind(userId).first();
-        const created = await stripeCall(env, 'POST', '/accounts', {
-          type: 'express', country: 'FR', email, default_currency: 'eur',
-          capabilities: { card_payments: { requested: true }, transfers: { requested: true } },
-          business_profile: { mcc: '7299', product_description: 'Accompagnement des cérémonies de dot (nzonzi) réservé via Mon Nzonzi', url: mine?.published_json && mine.slug ? url.origin + '/nzonzi/' + mine.slug : undefined },
-          metadata: { user_id: userId },
-        }, 'account-' + livemode + '-' + userId);
+        let created;
+        try {
+          created = await stripeCall(env, 'POST', '/accounts', {
+            type: 'express', country: 'FR', email, default_currency: 'eur',
+            capabilities: { card_payments: { requested: true }, transfers: { requested: true } },
+            business_profile: { mcc: '7299', product_description: 'Accompagnement des cérémonies de dot (nzonzi) réservé via Mon Nzonzi', url: mine?.published_json && mine.slug ? url.origin + '/nzonzi/' + mine.slug : undefined },
+            metadata: { user_id: userId },
+          }, 'account-' + livemode + '-' + userId);
+        } catch (err) {
+          if (!stripeWantsV2(err)) throw err;
+          // Accounts v2 : compte « destinataire » (reçoit les virements de Mon Nzonzi), tableau de bord Express.
+          let nz = {};
+          try { nz = JSON.parse(mine?.published_json || '{}'); } catch {}
+          created = await stripeCallV2(env, 'POST', '/v2/core/accounts', {
+            contact_email: email,
+            display_name: [nz.firstName, nz.lastName].filter(Boolean).join(' ').slice(0, 100) || undefined,
+            identity: { country: 'fr' },
+            configuration: { recipient: { capabilities: { stripe_balance: { stripe_transfers: { requested: true } } } } },
+            defaults: { currency: 'eur', responsibilities: { fees_collector: 'application', losses_collector: 'application' } },
+            dashboard: 'express',
+            metadata: { user_id: userId },
+          }, 'account-v2-' + livemode + '-' + userId);
+        }
         const now = new Date().toISOString();
         await env.DB.prepare('INSERT INTO stripe_accounts (user_id, livemode, account_id, email, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(user_id, livemode) DO NOTHING')
           .bind(userId, livemode, created.id, email, now, now).run();
         account = await payAccount(env, userId);
       }
-      const link = await stripeCall(env, 'POST', '/account_links', {
-        account: account.account_id, type: 'account_onboarding',
-        refresh_url: url.origin + '/partenaire?stripe=relance#paiements',
-        return_url: url.origin + '/partenaire?stripe=retour#paiements',
-      });
+      const back = { refresh_url: url.origin + '/partenaire?stripe=relance#paiements', return_url: url.origin + '/partenaire?stripe=retour#paiements' };
+      let link;
+      try {
+        link = await stripeCall(env, 'POST', '/account_links', { account: account.account_id, type: 'account_onboarding', ...back });
+      } catch (err) {
+        // Compte Accounts v2 : lien d'inscription v2.
+        link = await stripeCallV2(env, 'POST', '/v2/core/account_links', { account: account.account_id, use_case: { type: 'account_onboarding', account_onboarding: { collection_options: { fields: 'eventually_due' }, configurations: ['recipient'], ...back } } }).catch(e2 => { throw new Error(err.message + ' / v2 : ' + e2.message); });
+      }
       return payJson({ url: link.url });
     }
 
@@ -391,7 +432,7 @@ export async function partnerPaymentsApi(request, env, url, ctx, userId, email) 
     // Message Stripe visible dans les journaux du Worker (Cloudflare → mon-nzonzi → Journaux) ; jamais la clé.
     console.error('Paiements nzonzi :', err?.message || err);
     // En mode test seulement, la raison donnée par Stripe est affichée pour aider la mise en route (jamais en live).
-    const detail = stripeMode(env) === 'test' && err?.message ? ' (Stripe : ' + String(err.message).slice(0, 300) + ')' : '';
+    const detail = stripeMode(env) === 'test' && err?.message ? ' (Stripe : ' + String(err.message).slice(0, 600) + ')' : '';
     return payJson({ error: 'Action impossible pour le moment. Réessayez.' + detail }, 503);
   }
 }
