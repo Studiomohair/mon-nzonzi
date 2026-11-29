@@ -1,7 +1,7 @@
 // Formulaire de contact famille → nzonzi et alertes admin (Brevo simulé).
 import assert from 'node:assert/strict';
 import worker from '../dist/server/index.js';
-import { createTestDb } from './d1-test-db.mjs';
+import { createTestDb, familyCookie } from './d1-test-db.mjs';
 
 const { db, DB } = createTestDb();
 const origin = 'https://test.example';
@@ -55,11 +55,14 @@ assert.doesNotMatch(fiche, /elodie@example\.test/);
 
 let ip = '203.0.113.1';
 const form = { reference: crypto.randomUUID(), nom: 'Famille Mbemba', email: 'famille@example.test', telephone: '0611223344', ville: 'Paris', lieu: 'Salle de réception', adresse: '12 rue des Fleurs, 75018 Paris', date: '2027-06-12', message: 'Bonjour <b>Élodie</b>, nous préparons une dot.', accord: 'oui', site: '' };
-const post = (data, from = origin, path = '/nzonzi/' + slug) => worker.fetch(new Request(origin + path, { method: 'POST', headers: { Origin: from, 'Content-Type': 'application/x-www-form-urlencoded', 'CF-Connecting-IP': ip }, body: new URLSearchParams(data) }), env);
+const post = (data, from = origin, path = '/nzonzi/' + slug, cookie = familyCookie(db, data.email, data.nom)) => worker.fetch(new Request(origin + path, { method: 'POST', headers: { Origin: from, 'Content-Type': 'application/x-www-form-urlencoded', 'CF-Connecting-IP': ip, ...(cookie ? { Cookie: cookie } : {}) }, body: new URLSearchParams(data) }), env);
 
 assert.equal((await post(form, 'https://pirate.example')).status, 403);
 assert.equal((await post({ ...form, accord: '' })).status, 400);
-assert.equal((await post({ ...form, email: 'pas-un-email' })).status, 400);
+// Sans compte famille connecté : redirection vers la création du compte, rien n'est envoyé.
+const anonymous = await post(form, origin, '/nzonzi/' + slug, '');
+assert.equal(anonymous.status, 303);
+assert.equal(anonymous.headers.get('Location'), '/famille/inscription?suite=' + encodeURIComponent('/nzonzi/' + slug));
 assert.equal((await post({ ...form, date: '2027-02-31' })).status, 400);
 assert.equal((await post({ ...form, message: '' })).status, 400);
 assert.equal((await post({ ...form, lieu: '' })).status, 400);

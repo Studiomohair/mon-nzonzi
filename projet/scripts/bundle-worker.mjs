@@ -27,4 +27,10 @@ const paymentsSource = await readFile(fromRoot('worker/payments.js'), 'utf8');
 const catalogFromPayments = /^import \{[^}]*\} from '\.\/catalog\.js';\n/m;
 if (!paymentsImport.test(entry) || !catalogFromPayments.test(paymentsSource)) throw new Error('Worker assembly marker missing.');
 const bundledPayments = unexport(paymentsSource.replace(catalogFromPayments, ''));
-await writeFile(fromRoot('dist/server/index.js'), entry.replace(catalogImport, () => bundledCatalog).replace(paymentsImport, () => bundledPayments));
+// Comptes famille (worker/family.js) : placés après les paiements.
+const familyImport = /^import \{[^}]*\} from '\.\/family\.js';\n/m;
+const familySource = await readFile(fromRoot('worker/family.js'), 'utf8');
+if (!familyImport.test(entry) || !familyImport.test(catalogSource) || !catalogFromPayments.test(familySource)) throw new Error('Worker assembly marker missing.');
+const bundledFamily = unexport(familySource.replace(catalogFromPayments, ''));
+const withoutFamilyImport = source => source.replace(familyImport, '');
+await writeFile(fromRoot('dist/server/index.js'), withoutFamilyImport(entry).replace(catalogImport, () => withoutFamilyImport(bundledCatalog)).replace(paymentsImport, () => bundledPayments + '\n' + bundledFamily));

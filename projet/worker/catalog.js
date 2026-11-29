@@ -1,4 +1,5 @@
 import { blogArticles } from './blog.js';
+import { familyLoginPath, familySession } from './family.js';
 
 // Adresse publique (liens canoniques, sitemap, données structurées).
 const SITE_ORIGIN = 'https://mon-nzonzi.fr';
@@ -410,6 +411,8 @@ footer a{text-underline-offset:3px}
 .profile-intro .lead{margin-bottom:0}
 .profile-head .pills li,.profile-head .badge{background:var(--card)}
 .contact .optional{color:var(--sage)}
+#address-field[hidden]{display:none}
+.family-who{font-size:14px;margin:0}.family-who a{white-space:nowrap}
 .profile-layout{display:grid;grid-template-columns:1.15fr 1fr;gap:20px;align-items:start}
 .profile-layout .panel{padding:clamp(20px,3vw,32px)}
 .profile-layout h2{font-size:clamp(26px,3vw,34px)}
@@ -570,7 +573,7 @@ function layout(title, main, options = {}) {
   const fullTitle = seo?.fullTitle || `${title} · Mon Nzonzi`;
   const links = space
     ? `<a href="/">Voir les nzonzi</a><a class="btn secondary" href="/cdn-cgi/access/logout">Se déconnecter</a>`
-    : `<a href="/#nzonzi">Les nzonzi</a><a href="/#comment">Comment ça marche</a><a href="/blog">Blog</a><a class="btn secondary nav-partner" href="/partenaire">Vous êtes nzonzi ?</a>`;
+    : `<a href="/#nzonzi">Les nzonzi</a><a href="/#comment">Comment ça marche</a><a href="/blog">Blog</a><a href="/famille">Espace famille</a><a class="btn secondary nav-partner" href="/partenaire">Vous êtes nzonzi ?</a>`;
   return `<!doctype html>
 <html lang="fr">
 <head>
@@ -592,7 +595,7 @@ ${seoTags(fullTitle, seo)}
   <div class="nav-links">${links}</div>
 </nav></header>
 ${main}
-<footer><div class="shell"><a class="brand" href="/" aria-label="Mon Nzonzi, accueil">${brandLogo(true)}</a><span>Une parole qui rassemble.</span><span class="footer-links"><a class="social" href="https://www.instagram.com/monnzonzi/" target="_blank" rel="noopener" aria-label="Mon Nzonzi sur Instagram">${icon('instagram')}<span>@monnzonzi</span></a><a href="/blog">Blog</a><a href="/partenaire">Espace nzonzi</a></span>
+<footer><div class="shell"><a class="brand" href="/" aria-label="Mon Nzonzi, accueil">${brandLogo(true)}</a><span>Une parole qui rassemble.</span><span class="footer-links"><a class="social" href="https://www.instagram.com/monnzonzi/" target="_blank" rel="noopener" aria-label="Mon Nzonzi sur Instagram">${icon('instagram')}<span>@monnzonzi</span></a><a href="/blog">Blog</a><a href="/famille">Espace famille</a><a href="/partenaire">Espace nzonzi</a></span>
 <nav class="legal-links" aria-label="Informations légales"><a href="/mentions-legales">Mentions légales</a><a href="/confidentialite">Confidentialité</a><a href="/cgu">Conditions d’utilisation</a></nav></div></footer>
 </body></html>`;
 }
@@ -832,17 +835,20 @@ function venueLabel(venue, city) {
 }
 function contactForm(profile, url, state) {
   const values = state.values || {};
+  const family = state.family || null;
   const firstName = escapeHtml(profile.name.split(' ')[0]);
+  const name = values.name ?? family?.name ?? '';
+  const phone = values.phone ?? family?.phone ?? '';
   return `${state.error ? `<div class="feedback error" role="alert">${escapeHtml(state.error)}</div>` : ''}
         <form method="post" action="${url}#contact">
           <h2 id="contact-title">Contacter ${firstName}</h2>
-          <p class="muted">Votre message est envoyé par email à ${firstName}, qui vous répond directement.</p>
+          <p class="muted">${state.masked ? `Votre demande est transmise à ${firstName}, qui vous répond sur Mon Nzonzi.` : `Votre message est envoyé par email à ${firstName}, qui vous répond directement.`}</p>
+          ${family ? `<p class="family-who">Connecté·e avec <strong>${escapeHtml(family.email)}</strong> · <a class="link" href="/famille">Mon espace famille</a></p>${state.welcome ? `<div class="feedback" role="status">Votre compte est prêt. Vérifiez votre demande, cochez la case, puis cliquez sur « Envoyer ».</div>` : ''}` : `<p class="family-who">Pour envoyer votre demande, un <strong>compte famille</strong> gratuit est demandé. Vous y suivez ensuite vos demandes et votre réservation. <a class="link" href="/famille/connexion?suite=${encodeURIComponent('/nzonzi/' + profile.slug)}">J’ai déjà un compte</a></p>`}
           <input type="hidden" name="reference" value="${values.reference || crypto.randomUUID()}">
           <div class="hp" aria-hidden="true"><label>Ne pas remplir<input name="site" tabindex="-1" autocomplete="off"></label></div>
-          <label class="field">Votre nom<input name="nom" maxlength="100" autocomplete="name" required value="${escapeHtml(values.name || '')}"></label>
           <div class="two-fields">
-            <label class="field">Votre email<input name="email" type="email" maxlength="200" autocomplete="email" required value="${escapeHtml(values.email || '')}"></label>
-            <label class="field"><span>Téléphone <span class="optional">(facultatif)</span></span><input name="telephone" type="tel" maxlength="40" autocomplete="tel" value="${escapeHtml(values.phone || '')}"></label>
+            <label class="field">Votre nom<input name="nom" maxlength="100" autocomplete="name" required value="${escapeHtml(name)}"></label>
+            <label class="field"><span>Téléphone <span class="optional">(facultatif)</span></span><input name="telephone" type="tel" maxlength="40" autocomplete="tel" value="${escapeHtml(phone)}"></label>
           </div>
           <div class="two-fields venue-row">
             <label class="field">Ville de la cérémonie<input name="ville" maxlength="100" required value="${escapeHtml(values.city || '')}"></label>
@@ -853,7 +859,7 @@ function contactForm(profile, url, state) {
           <label class="field">Votre message<textarea name="message" maxlength="2000" required placeholder="Présentez votre famille et votre projet de cérémonie.">${escapeHtml(values.message || '')}</textarea></label>
           ${state.masked ? `<p class="muted">Pour votre sécurité, votre email et votre téléphone ne sont transmis à ${firstName} qu’après la réservation (paiement de l’acompte sur Mon Nzonzi). Inutile de les écrire dans le message.</p>` : ''}
           <label class="check"><input type="checkbox" name="accord" value="oui" required${values.consent ? ' checked' : ''}><span>J’accepte que mes coordonnées et mon message soient transmis à ${firstName} et à l’équipe Mon Nzonzi. <a href="/confidentialite" target="_blank">En savoir plus</a></span></label>
-          <button class="btn" type="submit">Envoyer ${icon('arrow')}</button>
+          <button class="btn" type="submit">${family ? 'Envoyer' : 'Créer mon compte et continuer'} ${icon('arrow')}</button>
         </form>
         <script>
         (() => {
@@ -866,7 +872,17 @@ function contactForm(profile, url, state) {
             field.hidden = !show; input.required = show;
             label.textContent = venue.value === 'Domicile familial' ? 'Adresse du domicile' : 'Adresse de la salle';
           };
-          venue.addEventListener('change', sync); sync();
+          venue.addEventListener('change', sync);
+          // Brouillon gardé dans ce navigateur pendant la création du compte famille (effacé après l'envoi).
+          const form = venue.form; const key = 'mnz-demande:${profile.slug}';
+          const names = ['nom', 'telephone', 'ville', 'lieu', 'adresse', 'date', 'message'];
+          try {
+            const draft = JSON.parse(localStorage.getItem(key) || 'null');
+            if (draft) for (const n of names) { const el = form.elements.namedItem(n); if (el && draft[n] && (!el.value || n === 'message' || n === 'lieu')) el.value = draft[n]; }
+          } catch {}
+          sync();
+          const save = () => { try { localStorage.setItem(key, JSON.stringify(Object.fromEntries(names.map(n => [n, form.elements.namedItem(n)?.value || ''])))); } catch {} };
+          form.addEventListener('input', save); form.addEventListener('submit', save);
         })();
         </script>`;
 }
@@ -874,7 +890,7 @@ function contactForm(profile, url, state) {
 function contactSection(profile, url, state, env) {
   const firstName = escapeHtml(profile.name.split(' ')[0]);
   const body = state.sent
-    ? `<h2 id="contact-title">Contacter ${firstName}</h2><div class="feedback" role="status"><p><strong>Merci, votre demande a été envoyée.</strong></p><p>${firstName} vous répondra directement par email.</p></div>`
+    ? `<h2 id="contact-title">Contacter ${firstName}</h2><div class="feedback" role="status"><p><strong>Merci, votre demande a été envoyée.</strong></p><p>${paymentsPublic(env) ? `${firstName} vous répondra sur Mon Nzonzi.` : `${firstName} vous répondra directement par email.`} Vous pouvez la suivre dans votre espace famille.</p><p><a class="btn secondary" href="/famille">Mon espace famille</a></p></div><script>try{localStorage.removeItem('mnz-demande:${profile.slug}')}catch{}</script>`
     : mailEnabled(env)
       ? contactForm(profile, url, { ...state, masked: state.masked ?? paymentsPublic(env) })
       : `<h2 id="contact-title">Contacter ${firstName}</h2><p class="muted">La prise de contact en ligne ouvre très bientôt.</p>`;
@@ -925,9 +941,12 @@ const changes = result => Number(result?.meta?.changes ?? result?.changes ?? 0);
 
 async function sendContactRequest(request, env, profile, query) {
   if (!mailEnabled(env) || !env.DB) return new Response(null, { status: 405, headers: catalogHeaders });
-  const show = async (state, status) => catalogResponse(profilePage(profile, query, { ...state, reviews: await publishedReviews(env, profile.slug) }, env), status);
+  const show = async (state, status) => catalogResponse(profilePage(profile, query, { family: await familySession(request, env), ...state, reviews: await publishedReviews(env, profile.slug) }, env), status);
   if (request.headers.get('Origin') !== new URL(request.url).origin) return show({ error: 'Origine de la demande non autorisée.' }, 403);
   if (!(request.headers.get('Content-Type') || '').startsWith('application/x-www-form-urlencoded')) return new Response(null, { status: 415, headers: catalogHeaders });
+  // Compte famille obligatoire pour envoyer une demande (le brouillon reste dans le navigateur).
+  const family = await familySession(request, env);
+  if (!family) return new Response(null, { status: 303, headers: { ...catalogHeaders, Location: familyLoginPath('/nzonzi/' + profile.slug) } });
   const raw = await request.text();
   if (raw.length > 12000) return new Response(null, { status: 413, headers: catalogHeaders });
   const fields = new URLSearchParams(raw);
@@ -935,7 +954,8 @@ async function sendContactRequest(request, env, profile, query) {
   const reference = fields.get('reference') || '';
   const values = {
     reference: safeId.test(reference) ? reference : undefined,
-    name: get('nom', 100), email: get('email', 200), phone: get('telephone', 40),
+    // Email : celui du compte famille, vérifié par code.
+    name: get('nom', 100), email: family.email, phone: get('telephone', 40),
     city: get('ville', 100), venue: get('lieu', 40), address: get('adresse', 200), date: get('date', 10), message: get('message', 2000),
     consent: fields.get('accord') === 'oui',
   };
@@ -1029,7 +1049,7 @@ ${masked ? `<p style="margin:0 0 22px">${mailButton('Répondre à la famille', o
 ${mailDetails([['Nzonzi', profile.name], ['Ville', values.city], ['Lieu', values.venue], ['Adresse', values.address], ['Date', dateLabel]])}
 <p style="margin:0 0 8px;color:${mailColors.olive};font-size:13px">Votre message</p>
 <div style="margin:0 0 22px;padding:16px 18px;border-left:4px solid ${mailColors.bordeaux};background:${mailColors.fond};border-radius:0 12px 12px 0;white-space:pre-wrap">${escapeHtml(values.message)}</div>
-<p style="margin:0">${talk ? mailButton('Écrire à ' + firstName, talk) + ' ' : ''}${mailButton('Revoir la fiche de ' + firstName, origin + '/nzonzi/' + profile.slug, true)}</p>`,
+<p style="margin:0">${talk ? mailButton('Écrire à ' + firstName, talk) + ' ' : ''}${mailButton('Suivre ma demande', origin + '/famille', true)}</p>`,
       text: [
         `Bonjour ${values.name},`,
         '',
@@ -1043,6 +1063,7 @@ ${mailDetails([['Nzonzi', profile.name], ['Ville', values.city], ['Lieu', values
         `Message : ${values.message}`,
         '',
         talk ? `Pour échanger avec ${firstName} sur Mon Nzonzi : ${talk}` : '',
+        `Suivre votre demande dans votre espace famille : ${new URL(request.url).origin}/famille`,
         `Fiche de ${firstName} : ${new URL(request.url).origin}/nzonzi/${profile.slug}`,
         '',
         'L’équipe Mon Nzonzi',
@@ -1462,6 +1483,7 @@ const legalPages = {
   <h2>Les données que nous utilisons</h2>
   <ul>
     <li><strong>Familles</strong> : nom, email, téléphone (facultatif), ville, lieu, adresse (pour une salle ou un domicile) et date de la cérémonie, message. Elles servent uniquement à transmettre votre demande au nzonzi choisi.</li>
+    <li><strong>Compte famille</strong> : nom, email, téléphone (facultatif) et mot de passe. Le mot de passe est enregistré sous une forme chiffrée irréversible (personne, pas même l’équipe Mon Nzonzi, ne peut le lire). Le compte sert à envoyer vos demandes et à suivre vos demandes, messages et réservations.</li>
     <li><strong>Nzonzi</strong> : email de connexion, prénom, nom, email et téléphone de contact, ville, région, langues, présentation, prestations, tarif, conditions, communauté (facultative) et photo (facultative). Elles servent à créer, vérifier et publier votre fiche.</li>
     <li><strong>Avis</strong> : si une famille donne son avis, nous conservons sa note, son commentaire, le nom affiché qu’elle a choisi, son email et la date de la cérémonie. L’email sert uniquement à l’inviter à donner son avis et à la prévenir si l’avis n’est pas publié ; il n’est jamais affiché.</li>
     <li><strong>Données techniques</strong> : adresse IP et journaux techniques, utilisés pour la sécurité du site et contre les envois abusifs. L’adresse IP liée à une demande est conservée sous une forme non lisible (empreinte).</li>
@@ -1486,12 +1508,13 @@ const legalPages = {
   <h2>Combien de temps</h2>
   <ul>
     <li>Demandes des familles : 12 mois après l’envoi, puis supprimées.</li>
+    <li>Compte famille : tant que vous l’utilisez. Vous pouvez le supprimer à tout moment depuis votre espace famille (« Supprimer mon compte »).</li>
     <li>Avis : tant que la fiche du nzonzi est en ligne, ou jusqu’à ce que la famille demande leur retrait. Une invitation restée sans réponse expire au bout de 90 jours.</li>
     <li>Profils des nzonzi : tant que le compte est actif. Sur demande, le profil est retiré puis supprimé sous 30 jours.</li>
     <li>Journaux techniques : quelques jours, selon les règles de notre hébergeur.</li>
   </ul>
   <h2>Cookies</h2>
-  <p>Le site n’utilise ni cookie publicitaire ni outil de mesure d’audience. Seul un cookie de connexion (CF_Authorization) est déposé quand un nzonzi se connecte à son espace. Il est nécessaire au fonctionnement du service et ne demande donc pas de consentement.</p>
+  <p>Le site n’utilise ni cookie publicitaire ni outil de mesure d’audience. Seuls des cookies de connexion sont déposés : CF_Authorization quand un nzonzi se connecte à son espace, mnz_famille (30 jours) quand une famille se connecte à son compte. Il est nécessaire au fonctionnement du service et ne demande donc pas de consentement.</p>
   <h2>Vos droits</h2>
   <p>Vous pouvez demander l’accès à vos données, leur correction, leur suppression, leur portabilité, ou vous opposer à leur utilisation, en écrivant à ${contactLink()}. Nous répondons sous un mois.</p>
   <p>Si vous estimez que vos droits ne sont pas respectés, vous pouvez saisir la CNIL : <a href="https://www.cnil.fr/fr/plaintes" target="_blank" rel="noopener">cnil.fr/fr/plaintes</a>.</p>`),
@@ -1502,6 +1525,7 @@ const legalPages = {
   <h2>2. Pour les familles</h2>
   <ul>
     <li>La consultation de l’annuaire et l’envoi d’une demande sont gratuits et sans engagement.</li>
+    <li>Pour envoyer une demande, la famille crée un compte gratuit avec son email (confirmé par un code) et un mot de passe personnel, qu’elle garde secret. Elle peut supprimer son compte à tout moment depuis son espace.</li>
     <li>Le prix affiché sur une fiche est un prix total indicatif, commission Mon Nzonzi incluse. Les détails (durée, déplacements, déroulé) se décident directement avec le nzonzi.</li>
     <li>${paymentsPublic(env) ? 'Le paiement en ligne est décrit dans la section « Paiement, annulation et remboursement » ci-dessous.' : 'Mon Nzonzi n’encaisse aucun paiement à ce jour. Les modalités de paiement en ligne seront précisées ici avant leur ouverture.'}</li>
     <li>Merci de rester courtois et d’utiliser le formulaire uniquement pour une demande réelle.</li>
@@ -1576,7 +1600,8 @@ export async function catalog(request, env, regions) {
   if (request.method === 'POST') return sendContactRequest(request, env, profile, query);
   if (!isRead) return new Response(null, { status: 405, headers: catalogHeaders });
   if (request.method === 'HEAD') return catalogResponse(null);
-  return catalogResponse(profilePage(profile, query, { sent: url.searchParams.get('envoye') === '1', reviews: await publishedReviews(env, profile.slug) }, env));
+  const family = await familySession(request, env);
+  return catalogResponse(profilePage(profile, query, { family, welcome: Boolean(family) && url.searchParams.get('compte') === '1', sent: url.searchParams.get('envoye') === '1', reviews: await publishedReviews(env, profile.slug) }, env));
 }
 
 // Page d'administration : liste des profils et validation avant publication.

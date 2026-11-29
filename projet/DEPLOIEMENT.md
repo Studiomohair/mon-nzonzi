@@ -125,3 +125,13 @@ Mise en route (mode test d'abord) :
 `/stripe/webhook`, `/reservation/*` et `/echange/*` ne doivent pas être protégés par Cloudflare Access. Les migrations `0007_bookings_payments.sql` et `0008_messages.sql` sont appliquées automatiquement au déploiement. Les versements et emails sont faits par la tâche quotidienne existante (8 h UTC). Contrôle : `node scripts/check-payments.mjs`.
 
 Messagerie (nzonzi testeurs uniquement, même interrupteur) : la famille écrit depuis son lien personnel `/echange/<jeton>` (reçu par email), le nzonzi répond depuis `/partenaire`. Tant que l’acompte n’est pas payé, les emails, numéros, liens et pseudos tapés dans les messages (et dans la première demande) sont remplacés par « [coordonnées masquées] ». Limite : 20 messages par jour et par personne.
+
+## Compte famille (29/11/2026)
+
+Pour envoyer une demande depuis une fiche, la famille crée un compte gratuit : nom, email, téléphone (facultatif) et mot de passe. Son adresse est confirmée par un **code à 6 chiffres** envoyé par Brevo (valable 15 minutes, saisi sur le site). Code : `projet/worker/family.js`, migration `0009_family_accounts.sql` (appliquée automatiquement au déploiement), contrôle `node scripts/check-family.mjs`.
+
+- Pages : `/famille` (Mon espace famille : demandes, état, bouton « Payer l’acompte », messages, informations, changement de mot de passe, suppression du compte), `/famille/inscription`, `/famille/connexion`, `/famille/code`, `/famille/mot-de-passe-oublie`, `/famille/nouveau-mot-de-passe`.
+- Sécurité : mot de passe haché (PBKDF2-SHA256, 100 000 itérations, sel aléatoire) ; 5 essais ratés = connexion bloquée 15 minutes ; 5 essais par code ; au plus 1 code par minute, 6 par jour et par compte, 10 par heure et par adresse IP ; cookie de session `mnz_famille` (HttpOnly, Secure, SameSite=Lax, 30 jours), seule son empreinte est en base ; contrôle d’origine sur chaque formulaire.
+- Les demandes sont rattachées au compte par l’email vérifié : les demandes envoyées avant la création du compte apparaissent aussi.
+- Aucun réglage Cloudflare : `/famille` ne doit **pas** être protégé par Cloudflare Access (l’application « Espace nzonzi » couvre seulement `/partenaire` et `/api`). Sans Brevo, l’espace famille et le formulaire de contact restent fermés.
+- Les liens personnels déjà envoyés par email (`/reservation/…`, `/echange/…`, `/avis/…`) fonctionnent toujours sans connexion.
