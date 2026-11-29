@@ -390,7 +390,9 @@ export async function partnerPaymentsApi(request, env, url, ctx, userId, email) 
   } catch (err) {
     // Message Stripe visible dans les journaux du Worker (Cloudflare → mon-nzonzi → Journaux) ; jamais la clé.
     console.error('Paiements nzonzi :', err?.message || err);
-    return payJson({ error: 'Action impossible pour le moment. Réessayez.' }, 503);
+    // En mode test seulement, la raison donnée par Stripe est affichée pour aider la mise en route (jamais en live).
+    const detail = stripeMode(env) === 'test' && err?.message ? ' (Stripe : ' + String(err.message).slice(0, 300) + ')' : '';
+    return payJson({ error: 'Action impossible pour le moment. Réessayez.' + detail }, 503);
   }
 }
 
