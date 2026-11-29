@@ -18,3 +18,19 @@ export function createTestDb() {
   } };
   return { db, DB };
 }
+
+// Compte famille vérifié et connecté (cookie mnz_famille), pour envoyer une demande depuis une fiche.
+import { createHash, randomUUID } from 'node:crypto';
+export function familyCookie(db, email, name = 'Famille test') {
+  const address = String(email).trim().toLowerCase();
+  const now = new Date().toISOString();
+  let account = db.prepare('SELECT id FROM family_accounts WHERE email = ?').get(address);
+  if (!account) {
+    account = { id: randomUUID() };
+    db.prepare("INSERT INTO family_accounts (id, email, name, password_hash, verified_at, created_at, updated_at) VALUES (?, ?, ?, 'test', ?, ?, ?)").run(account.id, address, name, now, now, now);
+  }
+  const token = 'test' + randomUUID().replace(/-/g, '');
+  db.prepare('INSERT INTO family_sessions (token_hash, account_id, created_at, expires_at) VALUES (?, ?, ?, ?)')
+    .run(createHash('sha256').update(token).digest('hex'), account.id, now, new Date(Date.now() + 864e5 * 30).toISOString());
+  return 'mnz_famille=' + token;
+}

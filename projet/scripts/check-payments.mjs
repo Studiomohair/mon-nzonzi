@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
 import worker from '../dist/server/index.js';
-import { createTestDb } from './d1-test-db.mjs';
+import { createTestDb, familyCookie } from './d1-test-db.mjs';
 
 const { db, DB } = createTestDb();
 const origin = 'https://test.example';
@@ -82,7 +82,7 @@ const { slug } = await (await api('/api/admin/profils', 'admin', 'POST', { userI
 let ip = 0;
 const contact = async data => {
   const f = { reference: crypto.randomUUID(), nom: 'Famille Mbemba', email: 'famille@example.test', ville: 'Paris', lieu: 'Pas encore défini', message: 'Bonjour, nous préparons une dot.', accord: 'oui', site: '', ...data };
-  const r = await worker.fetch(new Request(origin + '/nzonzi/' + slug, { method: 'POST', headers: { Origin: origin, 'Content-Type': 'application/x-www-form-urlencoded', 'CF-Connecting-IP': '203.0.113.' + (++ip) }, body: new URLSearchParams(f) }), env);
+  const r = await worker.fetch(new Request(origin + '/nzonzi/' + slug, { method: 'POST', headers: { Origin: origin, 'Content-Type': 'application/x-www-form-urlencoded', 'CF-Connecting-IP': '203.0.113.' + (++ip), Cookie: familyCookie(db, f.email, f.nom) }, body: new URLSearchParams(f) }), env);
   assert.equal(r.status, 303);
   return f.reference;
 };
