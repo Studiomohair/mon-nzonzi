@@ -445,6 +445,31 @@ footer a{text-underline-offset:3px}
 .status[data-state="approved"]{border-left-color:var(--olive)}
 .status[data-state="rejected"]{border-left-color:var(--bordeaux)}
 .space-grid{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:24px;align-items:start}
+.space-tabs{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 28px;padding:6px;background:var(--card);border:1px solid var(--line);border-radius:999px;width:fit-content;max-width:100%}
+.space-tabs a{display:inline-flex;align-items:center;gap:8px;min-height:42px;padding:8px 18px;border-radius:999px;color:var(--ink);font-weight:500;font-size:15px;text-decoration:none}
+.space-tabs a:hover{background:var(--blanc)}
+.space-tabs a[aria-current="page"]{background:var(--bordeaux);color:#fff}
+.space-tabs .count{display:inline-grid;place-items:center;min-width:22px;height:22px;padding:0 6px;border-radius:999px;background:var(--bordeaux);color:#fff;font-size:12px;font-weight:600}
+.space-tabs a[aria-current="page"] .count{background:#fff;color:var(--bordeaux)}
+.dash-grid{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr) minmax(0,1fr);gap:18px;align-items:stretch}
+.dash-card{padding:clamp(20px,3vw,28px);display:flex;flex-direction:column;gap:12px}
+.dash-card h2{font-size:22px;display:flex;align-items:center;gap:10px}
+.dash-card .big{font-size:44px;font-weight:600;line-height:1;color:var(--bordeaux)}
+.dash-card .actions{margin-top:auto;display:flex;flex-wrap:wrap;align-items:center;gap:10px 18px;padding-top:6px}
+.dash-card .status{margin-top:0}
+.dash-profile{background:var(--brun);color:var(--blanc)}
+.dash-profile .kicker{color:var(--sage)}
+.dash-profile h2{color:#fff;font-size:clamp(24px,2.4vw,30px)}
+.dash-profile .note,.dash-profile p{color:#D9D5C8}
+.dash-profile .status{color:var(--brun)}
+.dash-profile .link{color:#fff}
+.dash-profile .btn{background:var(--blanc);border-color:var(--blanc);color:var(--brun)}
+.dash-profile .btn:hover{background:#fff}
+.dash-who{display:flex;align-items:center;gap:16px}
+.dash-who img,.dash-who .initials{width:64px;height:64px;border-radius:50%;object-fit:cover;flex:none}
+.dash-who .initials{display:grid;place-items:center;background:var(--olive);color:#fff;font-size:24px;font-weight:600}
+.dash-who h2{margin:2px 0}
+.back-row{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px 18px}
 .space form{padding:clamp(20px,3vw,36px);display:grid;gap:8px}
 fieldset{border:0;margin:0;padding:0 0 28px;display:grid;grid-template-columns:1fr 1fr;gap:14px}
 fieldset+fieldset{border-top:1px solid var(--line);padding-top:28px}
@@ -518,10 +543,15 @@ legend span{display:grid;place-items:center;width:34px;height:34px;border-radius
   .cards{grid-template-columns:repeat(2,minmax(0,1fr))}
   .nav-links{gap:18px}
   .space-grid{grid-template-columns:1fr}
+  .dash-grid{grid-template-columns:1fr 1fr}
+  .dash-profile{grid-column:1/-1}
   .preview,.contact{position:static}
 }
 @media(max-width:720px){
   body{font-size:16px}
+  .dash-grid{grid-template-columns:1fr}
+  .space-tabs{border-radius:18px;width:100%}
+  .space-tabs a{flex:1 1 auto;justify-content:center;padding:8px 12px}
   .shell{width:calc(100% - 32px)}
   .site-header nav{min-height:66px;gap:12px}
   .nav-links>a{display:none}
@@ -627,7 +657,7 @@ function directoryPage(filters, regions, profiles) {
   const query = filterQuery(filters);
   const communities = [...new Set(profiles.map(profile => profile.community).filter(Boolean))].sort();
   const results = !profiles.length
-    ? '<div class="panel empty"><h3>Les premiers nzonzi arrivent bientôt</h3><p>Nous rencontrons en ce moment les premiers porte-paroles. Revenez très vite.</p><a class="btn secondary" href="/partenaire">Vous êtes nzonzi ? Créez votre profil</a></div>'
+    ? '<div class="panel empty"><h3>Les premiers nzonzi arrivent bientôt</h3><p>Nous rencontrons en ce moment les premiers porte-paroles. Revenez très vite.</p><a class="btn secondary" href="/partenaire/profil">Vous êtes nzonzi ? Créez votre profil</a></div>'
     : filtered.length
       ? `<div class="cards">${filtered.map(profile => card(profile, query)).join('')}</div>`
       : '<div class="panel empty"><h3>Aucun profil pour ces critères</h3><p>Essayez une autre ville, une autre langue ou une autre région.</p><a class="btn secondary" href="/#nzonzi">Voir tous les nzonzi</a></div>';
@@ -676,7 +706,7 @@ function directoryPage(filters, regions, profiles) {
 ${blogTeaser()}
 <section class="join" aria-labelledby="join-title"><div class="shell">
   <div><h2 id="join-title">Vous êtes <strong>nzonzi ?</strong></h2><p>Créez votre profil gratuitement. Il apparaît dans l’annuaire après notre validation.</p></div>
-  <a class="btn light" href="/partenaire">Créer mon profil ${icon('arrow')}</a>
+  <a class="btn light" href="/partenaire/profil">Créer mon profil ${icon('arrow')}</a>
 </div></section>
 </main>`, { seo: { path: '/', fullTitle: 'Mon Nzonzi · Trouver un nzonzi pour votre cérémonie de dot', description: 'Trouvez un nzonzi, porte-parole de votre famille pour la cérémonie de dot : profils vérifiés, langues, coutumes et prix affichés, près de chez vous.', jsonLd: [
     { '@context': 'https://schema.org', '@type': 'WebSite', name: 'Mon Nzonzi', url: SITE_ORIGIN + '/', inLanguage: 'fr-FR', publisher },
@@ -1821,17 +1851,89 @@ function partnerRequests(requests) {
   </script>`;
 }
 
-export function partnerPage({ regions, photo = false, requests = null, payments = '' }) {
+// Onglets de l'espace nzonzi : tableau de bord (/partenaire) et page dédiée au profil (/partenaire/profil).
+function spaceTabs(active, { unread = 0, payments = false } = {}) {
+  const tab = (href, label, current) => `<a href="${href}"${current ? ' aria-current="page"' : ''}>${label}</a>`;
+  const onDash = active === 'dashboard';
+  const count = unread ? ` <span class="count" aria-label="${unread} à confirmer">${unread}</span>` : '';
+  return `<nav class="space-tabs" aria-label="Espace nzonzi">
+    ${tab('/partenaire', 'Tableau de bord', onDash)}
+    ${tab('/partenaire/profil', 'Modifier mon profil', active === 'profile')}
+    ${tab(onDash ? '#demandes' : '/partenaire#demandes', 'Demandes' + count, false)}
+    ${payments ? tab(onDash ? '#paiements' : '/partenaire#paiements', 'Paiements', false) : ''}
+  </nav>`;
+}
+
+const PROFILE_STATES = {
+  pending: [p => p ? 'Modifications en cours de vérification. Votre fiche actuelle reste en ligne.' : 'Profil envoyé. Nous le vérifions avant de le publier.'],
+  approved: [() => 'Votre profil est en ligne.'],
+  rejected: [p => p ? 'Vos dernières modifications n’ont pas été retenues. Votre fiche précédente reste en ligne.' : 'Votre profil n’est pas publié pour le moment. Contactez-nous pour en savoir plus.'],
+};
+
+// Tableau de bord : résumé du profil, demandes des familles (et leurs messages), paiements.
+export function partnerDashboard({ profile = null, requests = null, payments = '', photo = false }) {
+  const p = profile?.profile || null;
+  const unread = (requests || []).filter(r => !r.read_at).length;
+  const total = (requests || []).length;
+  const name = p ? [p.firstName, p.lastName].filter(Boolean).join(' ') : '';
+  const initials = p ? ((p.firstName || '')[0] || '') + ((p.lastName || '')[0] || '') : '';
+  const state = profile && PROFILE_STATES[profile.status] ? PROFILE_STATES[profile.status][0](profile.published) : '';
+  const fiche = profile?.published && profile.slug ? `<a class="link" href="/nzonzi/${encodeURIComponent(profile.slug)}">Voir ma fiche publique</a>` : '';
+  const profileCard = p
+    ? `<section class="panel dash-card dash-profile" aria-labelledby="dash-profile-title">
+      <p class="kicker">Mon profil</p>
+      <div class="dash-who">${photo ? `<img id="dash-photo" alt="" hidden>` : ''}<span class="initials" id="dash-initials" aria-hidden="true">${escapeHtml(initials.toUpperCase())}</span><div><h2 id="dash-profile-title">${escapeHtml(name)}</h2><p class="note">${escapeHtml([p.city, p.region].filter(Boolean).join(' · '))}</p></div></div>
+      ${state ? `<p class="status" data-state="${escapeHtml(profile.status)}">${escapeHtml(state)}</p>` : ''}
+      <div class="actions"><a class="btn" href="/partenaire/profil">Modifier mon profil ${icon('arrow')}</a>${fiche}</div>
+    </section>`
+    : `<section class="panel dash-card dash-profile" aria-labelledby="dash-profile-title">
+      <p class="kicker">Première étape</p>
+      <h2 id="dash-profile-title">Créez votre profil</h2>
+      <p>Remplissez votre fiche en 3 étapes : vous, votre accompagnement, votre tarif. Nous la vérifions, puis elle apparaît dans l’annuaire.</p>
+      <div class="actions"><a class="btn" href="/partenaire/profil">Créer mon profil ${icon('arrow')}</a></div>
+    </section>`;
+  const requestsCard = `<section class="panel dash-card" aria-labelledby="dash-requests-title">
+      <p class="kicker">Demandes</p>
+      <h2 id="dash-requests-title"><span class="big">${total}</span> ${total > 1 ? 'demandes' : 'demande'}</h2>
+      <p class="note">${requests ? (unread ? `${unread} ${unread > 1 ? 'demandes attendent' : 'demande attend'} votre confirmation de réception.` : 'Vous êtes à jour.') : 'Les familles pourront vous contacter dès que votre fiche sera en ligne.'}</p>
+      <div class="actions"><a class="link" href="#demandes">Voir mes demandes et messages</a></div>
+    </section>`;
+  const paymentsCard = payments ? `<section class="panel dash-card" aria-labelledby="dash-payments-title">
+      <p class="kicker">Paiements</p>
+      <h2 id="dash-payments-title">${icon('lock')} Mes paiements</h2>
+      <p class="note">Acomptes, soldes et virements des réservations faites sur Mon Nzonzi.</p>
+      <div class="actions"><a class="link" href="#paiements">Voir mes paiements</a></div>
+    </section>` : '';
+  return layout('Espace nzonzi', `<main class="space" id="main"><div class="shell">
+  <div class="space-head">
+    <p class="kicker">Espace nzonzi</p>
+    <h1>${p ? `Bonjour <strong>${escapeHtml(p.firstName)}</strong>` : 'Bienvenue <strong>dans votre espace</strong>'}</h1>
+    <p class="lead">${p ? 'Retrouvez ici vos demandes, vos messages et vos paiements.' : 'Commencez par créer votre profil. Vos demandes et vos paiements apparaîtront ensuite ici.'}</p>
+  </div>
+  ${spaceTabs('dashboard', { unread, payments: Boolean(payments) })}
+  <div class="dash-grid">${profileCard}${requestsCard}${paymentsCard}</div>
+  ${partnerRequests(requests)}
+  ${payments}
+</div></main>${p && photo ? `
+<script>
+(async()=>{try{const r=await fetch('/api/photo',{cache:'no-store'});if(!r.ok)return;const im=document.getElementById('dash-photo');im.src=URL.createObjectURL(await r.blob());im.hidden=false;document.getElementById('dash-initials').hidden=true;}catch{}})();
+</script>` : ''}`, { space: true });
+}
+
+// Page dédiée à la modification du profil.
+export function partnerProfilePage({ regions, photo = false, payments = false, unread = 0 }) {
   const field = (label, name, attrs = '', extra = '') => `<label class="field${extra}"><span>${label}</span><input name="${name}" ${attrs}></label>`;
   const req = ' <span aria-hidden="true">*</span>';
   const opt = ' <span class="optional">(facultatif)</span>';
   return layout('Mon profil nzonzi', `<main class="space" id="main"><div class="shell">
   <div class="space-head">
+    <a class="back" href="/partenaire">← Retour au tableau de bord</a>
     <p class="kicker">Espace nzonzi</p>
-    <h1>Mon <strong>profil</strong></h1>
+    <h1>Modifier mon <strong>profil</strong></h1>
     <p class="lead">Remplissez votre fiche en 3 étapes. Nous la vérifions, puis elle apparaît dans l’annuaire.</p>
     <div id="publication-status" class="status" role="status" hidden></div>
   </div>
+  ${spaceTabs('profile', { unread, payments })}
   <div class="space-grid">
     <form id="profile-form" class="panel" novalidate>
       <fieldset><legend><span>1</span>Vous</legend>
@@ -1878,8 +1980,6 @@ export function partnerPage({ regions, photo = false, requests = null, payments 
       </div>
     </aside>
   </div>
-  ${partnerRequests(requests)}
-  ${payments}
 </div></main>
 <script>
 const fmt=new Intl.NumberFormat('fr-FR',{style:'currency',currency:'EUR'});const input=document.getElementById('net');function familyPrice(n){const net=Math.round(n*100);const total=Math.round(net/0.85);return {total:total/100,fee:(total-net)/100};}function validRate(val){const n=Number(val);return String(val).trim()!==''&&Number.isFinite(n)&&n>=1&&n<=100000&&Math.abs(n*100-Math.round(n*100))<0.000001;}function update(){const val=input.value;const valid=validRate(val);document.getElementById('calc-error').hidden=valid||String(val).trim()==='';input.setAttribute('aria-invalid',String(!valid&&String(val).trim()!==''));document.getElementById('total-value').textContent='—';document.getElementById('fee-value').textContent='—';if(!valid)return;const p=familyPrice(Number(val));document.getElementById('total-value').textContent=fmt.format(p.total);document.getElementById('fee-value').textContent=fmt.format(p.fee);}input.addEventListener('input',update);update();

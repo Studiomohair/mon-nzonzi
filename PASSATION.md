@@ -75,3 +75,6 @@ Prochain objectif fonctionnel ; maintien ou changement d’hébergement ; authen
 
 ## Mise à jour du 29/11/2026 (compte famille)
 - Compte famille obligatoire pour envoyer une demande depuis une fiche (email + mot de passe, adresse confirmée par un code email). « Mon espace famille » sur `/famille`. Code `projet/worker/family.js`, migration `0009_family_accounts.sql`, contrôle `scripts/check-family.mjs`. Détails dans `projet/DEPLOIEMENT.md`.
+
+## Mise à jour du 01/12/2026 (espace nzonzi)
+- `/partenaire` devient un tableau de bord (résumé du profil, demandes et messages, paiements) ; le formulaire du profil est sur une page dédiée `/partenaire/profil` (onglets « Tableau de bord / Modifier mon profil / Demandes / Paiements »). Les boutons « Créer mon profil » de l'accueil mènent directement à `/partenaire/profil`. Couvert par Cloudflare Access (sous-chemin de `/partenaire`).
