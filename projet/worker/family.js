@@ -25,7 +25,7 @@ const FAMILY_DAY_MS = 24 * 3600 * 1000;
 const familyHeaders = () => ({ ...catalogHeaders, 'X-Robots-Tag': 'noindex, nofollow' });
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 // Pages où l'on revient après la connexion (aucune adresse extérieure).
-const nextPattern = /^\/(?:nzonzi\/[a-z0-9-]{1,120}|famille|reservation\/[A-Za-z0-9_-]{20,60}|echange\/[A-Za-z0-9_-]{20,60})$/;
+const nextPattern = /^\/(?:nzonzi\/[a-z0-9-]{1,120}|famille(?:\/profil)?|reservation\/[A-Za-z0-9_-]{20,60}|echange\/[A-Za-z0-9_-]{20,60})$/;
 
 const familyChanges = result => Number(result?.meta?.changes ?? result?.changes ?? 0);
 const b64u = bytes => btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -66,7 +66,7 @@ export async function familySession(request, env) {
   const token = readCookie(request);
   if (!token || !env?.DB) return null;
   try {
-    return await env.DB.prepare('SELECT a.id, a.email, a.name, a.phone FROM family_sessions s JOIN family_accounts a ON a.id = s.account_id WHERE s.token_hash = ? AND s.expires_at > ? AND a.verified_at IS NOT NULL')
+    return await env.DB.prepare('SELECT a.id, a.email, a.name, a.phone, a.created_at FROM family_sessions s JOIN family_accounts a ON a.id = s.account_id WHERE s.token_hash = ? AND s.expires_at > ? AND a.verified_at IS NOT NULL')
       .bind(await familySha256(token), new Date().toISOString()).first();
   } catch { return null; }
 }
@@ -83,7 +83,7 @@ const redirect = (location, cookie) => new Response(null, { status: 303, headers
 const familyResponse = (html, status = 200, cookie) => new Response(html, { status, headers: { ...familyHeaders(), 'Content-Type': 'text/html; charset=utf-8', ...(cookie ? { 'Set-Cookie': cookie } : {}) } });
 
 // ——— Codes envoyés par email ———
-async function sendCode(env, request, account, kind) {
+async function sendCode(env, request, account, kind, bind = '') {
   const now = new Date();
   const ip = request.headers.get('CF-Connecting-IP') || '';
   const ipHash = await familySha256('famille|' + ip + '|' + now.toISOString().slice(0, 10));
@@ -96,8 +96,8 @@ async function sendCode(env, request, account, kind) {
   await env.DB.prepare('DELETE FROM family_codes WHERE expires_at < ?').bind(new Date(now - FAMILY_DAY_MS).toISOString()).run();
   await env.DB.prepare('UPDATE family_codes SET used_at = ? WHERE account_id = ? AND kind = ? AND used_at IS NULL').bind(now.toISOString(), account.id, kind).run();
   await env.DB.prepare('INSERT INTO family_codes (account_id, kind, code_hash, ip_hash, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)')
-    .bind(account.id, kind, await familySha256(account.id + '|' + code), ipHash, now.toISOString(), new Date(now.getTime() + FAMILY_CODE_MINUTES * 60000).toISOString()).run();
-  const purpose = kind === 'verify' ? 'pour confirmer votre adresse email et activer votre compte famille' : 'pour choisir un nouveau mot de passe';
+    .bind(account.id, kind, await familySha256(familyCodeKey(account.id, code, bind)), ipHash, now.toISOString(), new Date(now.getTime() + FAMILY_CODE_MINUTES * 60000).toISOString()).run();
+  const purpose = { verify: 'pour confirmer votre adresse email et activer votre compte famille', reset: 'pour choisir un nouveau mot de passe', email: 'pour confirmer votre nouvelle adresse email' }[kind];
   const sent = await sendMail(env, {
     to: [account.email],
     subject: `${code} est votre code Mon Nzonzi`,
@@ -109,13 +109,15 @@ async function sendCode(env, request, account, kind) {
   });
   return sent ? 'sent' : 'failed';
 }
+// Empreinte d'un code. bind : valeur liée au code (la nouvelle adresse pour un changement d'email).
+const familyCodeKey = (accountId, code, bind = '') => accountId + '|' + (bind ? bind + '|' : '') + code;
 // Vérifie un code : true si correct (il est alors consommé).
-async function useCode(env, accountId, kind, code) {
+async function useCode(env, accountId, kind, code, bind = '') {
   if (!/^\d{6}$/.test(code)) return false;
   const now = new Date().toISOString();
   const row = await env.DB.prepare('SELECT id, code_hash, attempts FROM family_codes WHERE account_id = ? AND kind = ? AND used_at IS NULL AND expires_at > ? ORDER BY created_at DESC LIMIT 1').bind(accountId, kind, now).first();
   if (!row || row.attempts >= FAMILY_CODE_ATTEMPTS) return false;
-  if (!sameText(await familySha256(accountId + '|' + code), row.code_hash)) {
+  if (!sameText(await familySha256(familyCodeKey(accountId, code, bind)), row.code_hash)) {
     await env.DB.prepare('UPDATE family_codes SET attempts = attempts + 1 WHERE id = ?').bind(row.id).run();
     return false;
   }
@@ -124,14 +126,13 @@ async function useCode(env, accountId, kind, code) {
 
 // ——— Pages ———
 const familyCss = `<style>
-.famille .shell{max-width:620px}
+.famille:not(.famille-space) .shell{max-width:620px}
 .famille-box{padding:clamp(20px,3vw,32px);margin-top:18px;display:grid;gap:14px}
 .famille-box form{display:grid;gap:14px}
 .famille-box .btn{justify-self:start}
 .famille .links{margin-top:16px;display:flex;flex-wrap:wrap;gap:8px 18px;font-size:15px}
 .famille .links a,.famille .check a{color:var(--bordeaux)}
 .famille .code-input{font-size:26px;letter-spacing:8px;max-width:220px}
-.famille-wide .shell{max-width:900px}
 .famille-list{display:grid;gap:14px;margin-top:14px}
 .famille-item{padding:18px 20px;display:grid;gap:8px}
 .famille-item h3{font-size:21px;margin:0}
@@ -141,9 +142,22 @@ const familyCss = `<style>
 .famille details{margin-top:6px}.famille summary{cursor:pointer;color:var(--bordeaux)}
 .famille a.btn{color:#fff}.famille a.btn.secondary{color:var(--ink)}.famille a.btn.secondary:hover{color:var(--paper)}
 .famille .danger{border-color:var(--bordeaux);color:var(--bordeaux)}
+.famille .danger:hover{background:var(--bordeaux);color:#fff}
+.famille-space>.shell>.feedback{margin:0 0 22px}
+.famille-space .famille-box{margin-top:0}
+.famille-space .famille-box h2{font-size:22px;margin:0}
+.famille-space .famille-box form{padding:0}
+.famille-space .famille-box .feedback{margin-top:0}
+.famille-stack{display:grid;gap:18px;align-content:start}
+.famille-section{margin-top:44px}
+.famille-section>h2{font-size:clamp(26px,3vw,34px);font-weight:500;margin:0 0 6px}
+.famille-space .dash-profile form{padding:0}
+.famille-space .dash-profile .btn{justify-self:start}
+.famille-space .dash-profile a.btn,.famille-space .dash-profile .btn{color:var(--brun)}
+.famille-space .famille-item .actions{align-items:center}
 </style>`;
-function familyPage(title, body, { wide = false } = {}) {
-  return layout(title, `<main class="legal famille${wide ? ' famille-wide' : ''}" id="main"><div class="shell">${body}</div></main>${familyCss}`);
+function familyPage(title, body) {
+  return layout(title, `<main class="legal famille" id="main"><div class="shell">${body}</div></main>${familyCss}`);
 }
 const feedback = (text, error = false) => text ? `<div class="feedback${error ? ' error' : ''}" role="${error ? 'alert' : 'status'}">${escapeHtml(text)}</div>` : '';
 const nextField = next => next ? `<input type="hidden" name="suite" value="${escapeHtml(next)}">` : '';
@@ -252,38 +266,145 @@ function requestItem(r) {
     <p class="state${todo ? ' todo' : ''}">${escapeHtml(state)}</p>${review}
     ${actions ? `<div class="actions">${actions}</div>` : ''}</article>`;
 }
+// Ce qui reste à faire pour une demande (payer l'acompte, confirmer la cérémonie, problème signalé).
+const familyTodo = r => {
+  const b = r.booking;
+  if (!b) return false;
+  if (b.status === 'paid') return Boolean(b.ceremony_date && new Date().toISOString().slice(0, 10) > b.ceremony_date);
+  return Boolean((familyBookingState[b.status] || [])[1]);
+};
+const familyInitials = name => {
+  const words = String(name || '').trim().split(/\s+/).filter(Boolean);
+  const kept = words.length > 1 && /^famille$/i.test(words[0]) ? words.slice(1) : words;
+  return kept.slice(0, 2).map(w => w[0]).join('').toUpperCase();
+};
+// Onglets de l'espace famille, comme ceux de l'espace nzonzi.
+function familyTabs(active, todo = 0) {
+  const tab = (href, label, current) => `<a href="${href}"${current ? ' aria-current="page"' : ''}>${label}</a>`;
+  const onDash = active === 'dashboard';
+  const count = todo ? ` <span class="count" aria-label="${todo} à faire">${todo}</span>` : '';
+  return `<nav class="space-tabs" aria-label="Espace famille">
+    ${tab('/famille', 'Tableau de bord', onDash)}
+    ${tab('/famille/profil', 'Mon profil', active === 'profile')}
+    ${tab(onDash ? '#demandes' : '/famille#demandes', 'Mes demandes' + count, false)}
+  </nav>`;
+}
+function familySpacePage(title, body) {
+  return layout(title, `<main class="space famille famille-space" id="main"><div class="shell">${body}</div></main>${familyCss}`);
+}
+
+// Tableau de bord : profil, demandes (et ce qui reste à faire), trouver un nzonzi, puis la liste des demandes.
 function dashboardPage(account, requests, state = {}) {
-  const list = requests.length
+  const todo = requests.filter(familyTodo).length;
+  const total = requests.length;
+  const talks = requests.filter(r => r.talk_token).length;
+  const list = total
     ? `<div class="famille-list">${requests.map(requestItem).join('')}</div>`
     : `<section class="panel famille-box"><p>Vous n’avez pas encore envoyé de demande.</p><p><a class="btn" href="/#nzonzi">Trouver un nzonzi ${icon('arrow')}</a></p></section>`;
-  return familyPage('Mon espace famille', `<p class="kicker">Espace famille</p><h1>Bonjour ${escapeHtml(account.name || '')}</h1>
+  const firstName = String(account.name || '').trim();
+  return familySpacePage('Mon espace famille', `<div class="space-head">
+    <p class="kicker">Espace famille</p>
+    <h1>Bonjour <strong>${escapeHtml(firstName)}</strong></h1>
+    <p class="lead">Retrouvez ici vos demandes, vos réservations et vos messages avec les nzonzi.</p>
+  </div>
   ${feedback(state.notice)}${feedback(state.error, true)}
-  <h2>Mes demandes</h2>
-  <p class="muted">Quand un nzonzi accepte votre demande, vous la réservez ici en payant l’acompte. Vous recevez aussi chaque étape par email.</p>
-  ${list}
-  <h2 id="infos">Mes informations</h2>
-  <section class="panel famille-box">
-  <form method="post" action="/famille"><input type="hidden" name="action" value="infos">
-    <p class="muted">Email du compte : <strong>${escapeHtml(account.email)}</strong></p>
-    <label class="field">Votre nom<input name="nom" maxlength="100" autocomplete="name" required value="${escapeHtml(account.name || '')}"></label>
-    <label class="field"><span>Téléphone <span class="optional">(facultatif)</span></span><input name="telephone" type="tel" maxlength="40" autocomplete="tel" value="${escapeHtml(account.phone || '')}"></label>
-    <button class="btn secondary" type="submit">Enregistrer</button>
-    <p class="note">Ces informations préremplissent vos prochaines demandes. Elles ne changent pas les demandes déjà envoyées.</p>
-  </form>
-  <details><summary>Changer mon mot de passe</summary>
-  <form method="post" action="/famille"><input type="hidden" name="action" value="mot_de_passe">
-    <label class="field">Mot de passe actuel<input name="actuel" type="password" maxlength="200" autocomplete="current-password" required></label>
-    <label class="field"><span>Nouveau mot de passe <span class="optional">(${FAMILY_PASSWORD_MIN} caractères minimum)</span></span><input name="mot_de_passe" type="password" minlength="${FAMILY_PASSWORD_MIN}" maxlength="200" autocomplete="new-password" required></label>
-    <button class="btn secondary" type="submit">Changer mon mot de passe</button>
-  </form></details>
-  <details><summary>Supprimer mon compte</summary>
-  <form method="post" action="/famille"><input type="hidden" name="action" value="supprimer">
-    <p class="note">Votre compte et vos informations sont supprimés tout de suite. Les demandes déjà envoyées restent chez le nzonzi concerné et sont effacées 12 mois après leur envoi (voir la <a class="link" href="/confidentialite">politique de confidentialité</a>). Les liens reçus par email (réservation, messages) restent valables.</p>
-    <label class="field">Votre mot de passe<input name="actuel" type="password" maxlength="200" autocomplete="current-password" required></label>
-    <button class="btn secondary danger" type="submit">Supprimer définitivement mon compte</button>
-  </form></details>
-  </section>
-  <form method="post" action="/famille/deconnexion" style="margin-top:22px"><button class="btn secondary" type="submit">Me déconnecter</button></form>`, { wide: true });
+  ${familyTabs('dashboard', todo)}
+  <div class="dash-grid">
+    <section class="panel dash-card dash-profile" aria-labelledby="dash-profile-title">
+      <p class="kicker">Mon profil</p>
+      <div class="dash-who"><span class="initials" aria-hidden="true">${escapeHtml(familyInitials(account.name))}</span><div><h2 id="dash-profile-title">${escapeHtml(account.name || '')}</h2><p class="note">${escapeHtml(account.email)}${account.phone ? ' · ' + escapeHtml(account.phone) : ''}</p></div></div>
+      <p class="note">Ces informations préremplissent vos demandes aux nzonzi.</p>
+      <div class="actions"><a class="btn" href="/famille/profil">Modifier mon profil ${icon('arrow')}</a></div>
+    </section>
+    <section class="panel dash-card" aria-labelledby="dash-requests-title">
+      <p class="kicker">Mes demandes</p>
+      <h2 id="dash-requests-title"><span class="big">${total}</span> ${total > 1 ? 'demandes' : 'demande'}</h2>
+      <p class="note">${total ? (todo ? `${todo} ${todo > 1 ? 'demandes attendent' : 'demande attend'} une action de votre part.` : 'Rien à faire pour le moment : vous êtes à jour.') : 'Envoyez une demande depuis la fiche d’un nzonzi : elle apparaîtra ici.'}${talks ? ` ${talks} ${talks > 1 ? 'échanges' : 'échange'} par messages.` : ''}</p>
+      <div class="actions"><a class="link" href="#demandes">Voir mes demandes</a></div>
+    </section>
+    <section class="panel dash-card" aria-labelledby="dash-find-title">
+      <p class="kicker">Trouver un nzonzi</p>
+      <h2 id="dash-find-title">Comparer les nzonzi</h2>
+      <p class="note">Langues, coutumes, ville et tarif : comparez les profils vérifiés.</p>
+      <div class="actions"><a class="link" href="/#nzonzi">Voir les nzonzi</a></div>
+    </section>
+  </div>
+  <section id="demandes" class="famille-section" aria-labelledby="demandes-title">
+    <h2 id="demandes-title">Mes demandes</h2>
+    <p class="muted">Quand un nzonzi accepte votre demande, vous la réservez ici en payant l’acompte. Vous recevez aussi chaque étape par email.</p>
+    ${list}
+  </section>`);
+}
+
+// Page dédiée « Mon profil » : informations, adresse email, mot de passe, déconnexion, suppression du compte.
+function familyProfilePage(account, todo, state = {}) {
+  const pending = state.newEmail || '';
+  const emailBlock = pending
+    ? `<form method="post" action="/famille/profil#email"><input type="hidden" name="action" value="email_code"><input type="hidden" name="nouvel_email" value="${escapeHtml(pending)}">
+      ${state.error ? '' : feedback(`Nous avons envoyé un code à 6 chiffres à ${pending}. Il est valable ${FAMILY_CODE_MINUTES} minutes. Pensez à regarder dans les indésirables.`)}
+      <label class="field">Code reçu à ${escapeHtml(pending)}<input class="code-input" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required></label>
+      <button class="btn" type="submit">Confirmer ma nouvelle adresse</button>
+      <p class="note">Rien reçu ? Vérifiez l’adresse, attendez une minute, puis <a class="link" href="/famille/profil#email">recommencez</a>.</p>
+    </form>`
+    : `<form method="post" action="/famille/profil#email"><input type="hidden" name="action" value="email">
+      <label class="field">Nouvelle adresse email<input name="nouvel_email" type="email" maxlength="200" autocomplete="email" required value="${escapeHtml(state.emailValue || '')}"></label>
+      <label class="field">Votre mot de passe<input name="actuel" type="password" maxlength="200" autocomplete="current-password" required></label>
+      <button class="btn secondary" type="submit">Recevoir un code</button>
+      <p class="note">Nous envoyons un code à la nouvelle adresse pour la confirmer. Vos demandes et réservations suivent votre compte.</p>
+    </form>`;
+  const since = account.created_at ? formatDate.format(new Date(account.created_at)) : '';
+  const at = section => state.section === section ? feedback(state.notice) + feedback(state.error, true) : '';
+  return familySpacePage('Mon profil famille', `<div class="space-head">
+    <a class="back" href="/famille">← Retour au tableau de bord</a>
+    <p class="kicker">Espace famille</p>
+    <h1>Mon <strong>profil</strong></h1>
+    <p class="lead">Vos informations préremplissent vos demandes. Elles ne sont transmises qu’aux nzonzi que vous contactez.</p>
+  </div>
+  ${familyTabs('profile', todo)}
+  ${state.section ? '' : feedback(state.notice) + feedback(state.error, true)}
+  <div class="space-grid">
+    <div class="famille-stack">
+      <section class="panel famille-box" id="infos" aria-labelledby="infos-title">
+        <h2 id="infos-title">Mes informations</h2>${at('infos')}
+        <form method="post" action="/famille/profil#infos"><input type="hidden" name="action" value="infos">
+          <label class="field">Votre nom<input name="nom" maxlength="100" autocomplete="name" required value="${escapeHtml(state.nameValue ?? account.name ?? '')}" placeholder="Ex. Famille Mbemba"></label>
+          <label class="field"><span>Téléphone <span class="optional">(facultatif)</span></span><input name="telephone" type="tel" maxlength="40" autocomplete="tel" value="${escapeHtml(state.phoneValue ?? account.phone ?? '')}"></label>
+          <button class="btn" type="submit">Enregistrer</button>
+          <p class="note">Les demandes déjà envoyées ne changent pas.</p>
+        </form>
+      </section>
+      <section class="panel famille-box" id="email" aria-labelledby="email-title">
+        <h2 id="email-title">Adresse email</h2>${at('email')}
+        <p>Adresse du compte : <strong>${escapeHtml(account.email)}</strong></p>
+        ${emailBlock}
+      </section>
+      <section class="panel famille-box" id="mot-de-passe" aria-labelledby="password-title">
+        <h2 id="password-title">Mot de passe</h2>${at('mot_de_passe')}
+        <form method="post" action="/famille/profil#mot-de-passe"><input type="hidden" name="action" value="mot_de_passe">
+          <label class="field">Mot de passe actuel<input name="actuel" type="password" maxlength="200" autocomplete="current-password" required></label>
+          <label class="field"><span>Nouveau mot de passe <span class="optional">(${FAMILY_PASSWORD_MIN} caractères minimum)</span></span><input name="mot_de_passe" type="password" minlength="${FAMILY_PASSWORD_MIN}" maxlength="200" autocomplete="new-password" required></label>
+          <button class="btn secondary" type="submit">Changer mon mot de passe</button>
+          <p class="note">Vos autres appareils seront déconnectés.</p>
+        </form>
+      </section>
+    </div>
+    <aside class="famille-stack">
+      <section class="panel dash-card dash-profile" aria-labelledby="account-title">
+        <p class="kicker">Mon compte</p>
+        <div class="dash-who"><span class="initials" aria-hidden="true">${escapeHtml(familyInitials(account.name))}</span><div><h2 id="account-title">${escapeHtml(account.name || '')}</h2><p class="note">${since ? 'Compte créé le ' + escapeHtml(since) : ''}</p></div></div>
+        <form method="post" action="/famille/deconnexion" class="actions"><button class="btn" type="submit">Me déconnecter</button></form>
+      </section>
+      <section class="panel famille-box" id="supprimer" aria-labelledby="delete-title">
+        <h2 id="delete-title">Supprimer mon compte</h2>${at('supprimer')}
+        <details${state.section === 'supprimer' ? ' open' : ''}><summary>Je veux supprimer mon compte</summary>
+        <form method="post" action="/famille/profil#supprimer"><input type="hidden" name="action" value="supprimer">
+          <p class="note">Votre compte et vos informations sont supprimés tout de suite. Les demandes déjà envoyées restent chez le nzonzi concerné et sont effacées 12 mois après leur envoi (voir la <a class="link" href="/confidentialite">politique de confidentialité</a>). Les liens reçus par email (réservation, messages) restent valables.</p>
+          <label class="field">Votre mot de passe<input name="actuel" type="password" maxlength="200" autocomplete="current-password" required></label>
+          <button class="btn secondary danger" type="submit">Supprimer définitivement mon compte</button>
+        </form></details>
+      </section>
+    </aside>
+  </div>`);
 }
 
 // ——— Routes /famille… ———
@@ -291,8 +412,8 @@ export async function familyRoute(request, env, pathname, ctx) {
   const url = new URL(request.url);
   const isRead = request.method === 'GET' || request.method === 'HEAD';
   if (!isRead && request.method !== 'POST') return new Response(null, { status: 405, headers: familyHeaders() });
-  const routes = ['/famille', '/famille/inscription', '/famille/connexion', '/famille/code', '/famille/mot-de-passe-oublie', '/famille/nouveau-mot-de-passe', '/famille/deconnexion'];
-  const path = pathname === '/famille/' ? '/famille' : pathname;
+  const routes = ['/famille', '/famille/profil', '/famille/inscription', '/famille/connexion', '/famille/code', '/famille/mot-de-passe-oublie', '/famille/nouveau-mot-de-passe', '/famille/deconnexion'];
+  const path = pathname.length > 8 && pathname.endsWith('/') ? pathname.slice(0, -1) : pathname;
   if (!routes.includes(path)) return familyResponse(familyPage('Page introuvable', '<h1>Page introuvable</h1><p><a class="link" href="/famille">Mon espace famille</a></p>'), 404);
   if (!env.DB || !mailEnabled(env)) return familyResponse(familyPage('Espace famille', '<h1>Espace famille</h1><p>L’espace famille ouvre très bientôt.</p>'), 503);
   const show = (html, status = 200, cookie) => familyResponse(request.method === 'HEAD' ? null : html, status, cookie);
@@ -315,35 +436,86 @@ export async function familyRoute(request, env, pathname, ctx) {
       return redirect('/', clearCookie);
     }
     const account = await familySession(request, env);
-    if (path === '/famille') {
-      if (!account) return redirect('/famille/connexion');
-      const notice = { infos: 'Vos informations sont enregistrées.', mot_de_passe: 'Votre mot de passe a été changé.', bienvenue: 'Votre compte est prêt.' }[url.searchParams.get('ok')] || '';
-      if (isRead) return show(dashboardPage(account, await familyRequests(env, account.email), { notice }));
+    if (path === '/famille' || path === '/famille/profil') {
+      if (!account) return redirect(path === '/famille' ? '/famille/connexion' : withNext('/famille/connexion', path));
+      const requests = await familyRequests(env, account.email);
+      const todo = requests.filter(familyTodo).length;
+      const ok = url.searchParams.get('ok');
+      if (isRead && path === '/famille') return show(dashboardPage(account, requests, { notice: { bienvenue: 'Votre compte est prêt.', mot_de_passe: 'Votre mot de passe a été changé.' }[ok] || '' }));
+      if (isRead) {
+        const notices = { infos: ['infos', 'Vos informations sont enregistrées.'], email: ['email', 'Votre nouvelle adresse email est confirmée.'], mot_de_passe: ['mot_de_passe', 'Votre mot de passe a été changé.'] };
+        const [section, notice] = notices[ok] || ['', ''];
+        return show(familyProfilePage(account, todo, { section, notice }));
+      }
+      // Les formulaires (y compris ceux de l'ancienne page /famille) sont traités ici, puis renvoient vers /famille/profil.
       const action = form.get('action');
-      const fail = async message => show(dashboardPage(account, await familyRequests(env, account.email), { error: message }), 400);
+      const fail = (section, message, extra = {}) => show(familyProfilePage(account, todo, { section, error: message, ...extra }), 400);
+      const done = (ok, anchor) => redirect(`/famille/profil?ok=${ok}#${anchor}`);
       if (action === 'infos') {
         const name = get('nom', 100);
-        if (!name) return fail('Indiquez votre nom.');
-        await env.DB.prepare('UPDATE family_accounts SET name = ?, phone = ?, updated_at = ? WHERE id = ?').bind(name, get('telephone', 40), new Date().toISOString(), account.id).run();
-        return redirect('/famille?ok=infos#infos');
+        const phone = get('telephone', 40);
+        if (!name) return fail('infos', 'Indiquez votre nom.', { nameValue: name, phoneValue: phone });
+        await env.DB.prepare('UPDATE family_accounts SET name = ?, phone = ?, updated_at = ? WHERE id = ?').bind(name, phone, new Date().toISOString(), account.id).run();
+        return done('infos', 'infos');
       }
-      if (action === 'mot_de_passe' || action === 'supprimer') {
+      if (action === 'email_code') {
+        // Étape 2 du changement d'email : le code envoyé à la nouvelle adresse (lié à cette adresse).
+        const newEmail = get('nouvel_email', 200).toLowerCase();
+        const again = message => fail('email', message, { newEmail });
+        if (!emailPattern.test(newEmail) || newEmail === account.email) return fail('email', 'Recommencez le changement d’adresse.');
+        if (!await useCode(env, account.id, 'email', get('code', 6), newEmail)) return again('Code incorrect ou expiré. Vérifiez le dernier email reçu, ou recommencez.');
+        const taken = await env.DB.prepare('SELECT id, verified_at FROM family_accounts WHERE email = ? AND id != ?').bind(newEmail, account.id).first();
+        if (taken?.verified_at) return fail('email', 'Cette adresse ne peut pas être utilisée. Choisissez-en une autre.');
+        const now = new Date().toISOString();
+        if (taken) {
+          // Inscription jamais confirmée avec cette adresse : elle est abandonnée.
+          for (const table of ['family_sessions', 'family_codes']) await env.DB.prepare(`DELETE FROM ${table} WHERE account_id = ?`).bind(taken.id).run();
+          await env.DB.prepare('DELETE FROM family_accounts WHERE id = ? AND verified_at IS NULL').bind(taken.id).run();
+        }
+        await env.DB.prepare('UPDATE family_accounts SET email = ?, updated_at = ? WHERE id = ?').bind(newEmail, now, account.id).run();
+        // Les demandes, réservations et invitations à laisser un avis suivent le compte (et les prochains emails partent à la nouvelle adresse).
+        for (const table of ['contact_requests', 'bookings', 'reviews']) {
+          try { await env.DB.prepare(`UPDATE ${table} SET family_email = ? WHERE lower(family_email) = ?`).bind(newEmail, account.email).run(); } catch { /* table absente : rien à déplacer */ }
+        }
+        await env.DB.prepare('DELETE FROM family_sessions WHERE account_id = ? AND token_hash != ?').bind(account.id, await familySha256(readCookie(request))).run();
+        // L'ancienne adresse est prévenue (au cas où ce changement ne viendrait pas de la famille).
+        await sendMail(env, { to: [account.email], subject: 'L’adresse email de votre compte Mon Nzonzi a changé', text: `Bonjour ${account.name},\n\nL’adresse email de votre compte famille Mon Nzonzi vient d’être remplacée par ${newEmail}. Vos demandes et réservations suivent votre compte : les prochains emails partiront à cette adresse.\n\nSi vous n’êtes pas à l’origine de ce changement, répondez vite à cet email ou écrivez à contact@mon-nzonzi.fr.\n\nL’équipe Mon Nzonzi` });
+        return done('email', 'email');
+      }
+      if (['email', 'mot_de_passe', 'supprimer'].includes(action)) {
+        const section = action;
         const row = await env.DB.prepare('SELECT password_hash FROM family_accounts WHERE id = ?').bind(account.id).first();
-        if (!row || !await checkPassword(String(form.get('actuel') || ''), row.password_hash)) return fail('Mot de passe actuel incorrect.');
+        const emailValue = action === 'email' ? get('nouvel_email', 200).toLowerCase() : '';
+        if (!row || !await checkPassword(String(form.get('actuel') || ''), row.password_hash)) return fail(section, 'Mot de passe actuel incorrect.', { emailValue });
         if (action === 'supprimer') {
           for (const table of ['family_sessions', 'family_codes']) await env.DB.prepare(`DELETE FROM ${table} WHERE account_id = ?`).bind(account.id).run();
           await env.DB.prepare('DELETE FROM family_accounts WHERE id = ?').bind(account.id).run();
           return show(familyPage('Compte supprimé', '<h1>Votre compte est supprimé</h1><p>Merci d’avoir utilisé Mon Nzonzi.</p><p><a class="btn" href="/">Retour à l’accueil</a></p>'), 200, clearCookie);
         }
+        if (action === 'email') {
+          if (!emailPattern.test(emailValue)) return fail(section, 'Vérifiez la nouvelle adresse email.', { emailValue });
+          if (emailValue === account.email) return fail(section, 'C’est déjà l’adresse de votre compte.', { emailValue });
+          const taken = await env.DB.prepare('SELECT email, name FROM family_accounts WHERE email = ? AND verified_at IS NOT NULL').bind(emailValue).first();
+          if (taken) {
+            // Adresse déjà utilisée par un autre compte : on ne le dit pas sur la page, son titulaire est prévenu.
+            await sendMail(env, { to: [taken.email], subject: 'Votre adresse est déjà liée à un compte Mon Nzonzi', text: `Bonjour ${taken.name},\n\nQuelqu’un a voulu utiliser cette adresse pour un autre compte famille Mon Nzonzi. Elle reste liée à votre compte et rien n’a changé.\n\nSi vous n’êtes pas à l’origine de cette demande, ignorez cet email.\n\nL’équipe Mon Nzonzi` });
+            return show(familyProfilePage(account, todo, { section, newEmail: emailValue }));
+          }
+          const result = await sendCode(env, request, { id: account.id, email: emailValue, name: account.name }, 'email', emailValue);
+          if (result === 'recent') return fail(section, 'Un code vient déjà de partir. Patientez une minute avant d’en demander un autre.', { emailValue });
+          if (result === 'limit') return fail(section, 'Trop de codes demandés. Réessayez demain ou écrivez-nous.', { emailValue });
+          if (result === 'failed') return fail(section, 'L’email n’a pas pu être envoyé. Vérifiez l’adresse, ou réessayez dans quelques minutes.', { emailValue });
+          return show(familyProfilePage(account, todo, { section, newEmail: emailValue }));
+        }
         const password = String(form.get('mot_de_passe') || '');
         const weak = passwordProblem(password, account.email);
-        if (weak) return fail(weak);
+        if (weak) return fail(section, weak);
         await env.DB.prepare('UPDATE family_accounts SET password_hash = ?, updated_at = ? WHERE id = ?').bind(await hashPassword(password), new Date().toISOString(), account.id).run();
         // Les autres appareils sont déconnectés.
         await env.DB.prepare('DELETE FROM family_sessions WHERE account_id = ? AND token_hash != ?').bind(account.id, await familySha256(readCookie(request))).run();
-        return redirect('/famille?ok=mot_de_passe#infos');
+        return done('mot_de_passe', 'mot-de-passe');
       }
-      return fail('Action inconnue.');
+      return fail('', 'Action inconnue.');
     }
     // Déjà connectée : inutile de repasser par la connexion.
     if (account && ['/famille/inscription', '/famille/connexion'].includes(path)) return redirect(nextUrl(next));

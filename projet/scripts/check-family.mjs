@@ -122,7 +122,14 @@ assert.match(await (await get('/nzonzi/' + slug + '?envoye=1', cookie)).text(), 
 
 // Mon espace famille : la demande, puis la réservation acceptée par le nzonzi.
 let space = await (await get('/famille', cookie)).text();
-assert.match(space, /Bonjour Famille Mbemba/);
+assert.match(space, /Bonjour <strong>Famille Mbemba<\/strong>/);
+// Tableau de bord : onglets, résumé du profil, accès à la page dédiée, aucun formulaire de compte.
+assert.match(space, /<nav class="space-tabs" aria-label="Espace famille">/);
+assert.match(space, /href="\/famille" aria-current="page">Tableau de bord/);
+assert.match(space, /href="\/famille\/profil">Modifier mon profil/);
+assert.match(space, /famille@example\.test · 0611223344/);
+assert.match(space, /id="demandes"/);
+assert.doesNotMatch(space, /name="actuel"|name="mot_de_passe"/);
 assert.match(space, /Élodie Nsimba/);
 assert.match(space, /Envoyée · en attente de lecture/);
 assert.match(space, /12 juin 2027/);
@@ -130,25 +137,105 @@ const bookingToken = 'tok' + 'x'.repeat(30);
 db.prepare("INSERT INTO bookings (id, token, reference, profile_slug, user_id, family_name, family_email, ceremony_date, ceremony_city, amount_cents, deposit_cents, balance_cents, status, created_at) VALUES (?, ?, ?, ?, 'nzonzi', 'Famille Mbemba', 'famille@example.test', '2027-06-12', 'Paris', 30000, 9000, 21000, 'accepted', ?)").run(crypto.randomUUID(), bookingToken, reference, slug, new Date().toISOString());
 space = await (await get('/famille', cookie)).text();
 assert.match(space, /Acceptée · payez l’acompte pour réserver/);
+assert.match(space, /Mes demandes <span class="count" aria-label="1 à faire">1<\/span>/);
+assert.match(space, /1 demande attend une action de votre part/);
 assert.match(space, new RegExp(`href="/reservation/${bookingToken}">Payer l’acompte · 90,00`));
 // Les demandes d'une autre famille ne sont jamais visibles.
 db.prepare("INSERT INTO contact_requests (reference, profile_slug, family_name, family_email, ceremony_city, message, ip_hash, status, created_at) VALUES (?, ?, 'Famille Kongo', 'kongo@example.test', 'Lyon', 'Bonjour', 'x', 'sent', ?)").run(crypto.randomUUID(), slug, new Date().toISOString());
 assert.doesNotMatch(await (await get('/famille', cookie)).text(), /Kongo|Lyon/);
 
+// Page « Mon profil » : connexion demandée (retour vers la page), onglets, sections.
+r = await get('/famille/profil');
+assert.equal(r.headers.get('Location'), '/famille/connexion?suite=%2Ffamille%2Fprofil');
+let profil = await (await get('/famille/profil/', cookie)).text();
+assert.match(profil, /href="\/famille\/profil" aria-current="page">Mon profil/);
+assert.match(profil, /href="\/famille">← Retour au tableau de bord/);
+assert.match(profil, /Mes demandes <span class="count"/);
+for (const id of ['infos', 'email', 'mot-de-passe', 'supprimer']) assert.match(profil, new RegExp(`id="${id}"`));
+assert.match(profil, /Adresse du compte : <strong>famille@example\.test<\/strong>/);
+assert.match(profil, /value="0611223344"/);
+assert.match(profil, /action="\/famille\/deconnexion"/);
+assert.doesNotMatch(profil, /Élodie Nsimba/);
+
 // Informations, mot de passe.
-assert.equal((await post('/famille', { action: 'infos', nom: 'Famille Mbemba-Nkosi', telephone: '' }, cookie, 'https://pirate.example')).status, 403);
+assert.equal((await post('/famille/profil', { action: 'infos', nom: 'Famille Mbemba-Nkosi', telephone: '' }, cookie, 'https://pirate.example')).status, 403);
+r = await post('/famille/profil', { action: 'infos', nom: '', telephone: '0700000000' }, cookie);
+assert.equal(r.status, 400);
+profil = await r.text();
+assert.match(profil, /Indiquez votre nom/);
+assert.match(profil, /value="0700000000"/);
+r = await post('/famille/profil', { action: 'infos', nom: 'Famille Mbemba-Nkosi', telephone: '' }, cookie);
+assert.equal(r.headers.get('Location'), '/famille/profil?ok=infos#infos');
+profil = await (await get('/famille/profil?ok=infos', cookie)).text();
+assert.match(profil, /Vos informations sont enregistrées/);
+assert.match(profil, /value="Famille Mbemba-Nkosi"/);
+// L'ancienne page /famille accepte encore les formulaires (pages restées ouvertes) et renvoie vers le profil.
 r = await post('/famille', { action: 'infos', nom: 'Famille Mbemba-Nkosi', telephone: '' }, cookie);
-assert.equal(r.headers.get('Location'), '/famille?ok=infos#infos');
-assert.match(await (await get('/famille?ok=infos', cookie)).text(), /Vos informations sont enregistrées/);
-assert.match(await (await post('/famille', { action: 'mot_de_passe', actuel: 'mauvais', mot_de_passe: 'Nouveau-2027' }, cookie)).text(), /Mot de passe actuel incorrect/);
+assert.equal(r.headers.get('Location'), '/famille/profil?ok=infos#infos');
+assert.match(await (await post('/famille/profil', { action: 'mot_de_passe', actuel: 'mauvais', mot_de_passe: 'Nouveau-2027' }, cookie)).text(), /Mot de passe actuel incorrect/);
 // Une seconde session (autre appareil) est fermée au changement de mot de passe.
 r = await post('/famille/connexion', { email: 'famille@example.test', mot_de_passe: 'Kinshasa-2027' });
 assert.equal(r.headers.get('Location'), '/famille');
-const otherDevice = cookieOf(r);
-r = await post('/famille', { action: 'mot_de_passe', actuel: 'Kinshasa-2027', mot_de_passe: 'Nouveau-2027' }, cookie);
-assert.equal(r.headers.get('Location'), '/famille?ok=mot_de_passe#infos');
+let otherDevice = cookieOf(r);
+r = await post('/famille/profil', { action: 'mot_de_passe', actuel: 'Kinshasa-2027', mot_de_passe: 'Nouveau-2027' }, cookie);
+assert.equal(r.headers.get('Location'), '/famille/profil?ok=mot_de_passe#mot-de-passe');
 assert.equal((await get('/famille', otherDevice)).status, 303);
 assert.equal((await get('/famille', cookie)).status, 200);
+
+// Changement d'adresse email : mot de passe demandé, code envoyé à la nouvelle adresse et lié à elle.
+sent.length = 0;
+assert.match(await (await post('/famille/profil', { action: 'email', nouvel_email: 'nouvelle@example.test', actuel: 'faux' }, cookie)).text(), /Mot de passe actuel incorrect/);
+assert.match(await (await post('/famille/profil', { action: 'email', nouvel_email: 'pas-un-email', actuel: 'Nouveau-2027' }, cookie)).text(), /Vérifiez la nouvelle adresse/);
+assert.match(await (await post('/famille/profil', { action: 'email', nouvel_email: 'FAMILLE@example.test', actuel: 'Nouveau-2027' }, cookie)).text(), /déjà l’adresse de votre compte/);
+assert.equal(sent.length, 0);
+r = await post('/famille/profil', { action: 'email', nouvel_email: 'Nouvelle@Example.test', actuel: 'Nouveau-2027' }, cookie);
+assert.equal(r.status, 200);
+profil = await r.text();
+assert.match(profil, /name="nouvel_email" value="nouvelle@example\.test"/);
+assert.match(profil, /Code reçu à nouvelle@example\.test/);
+assert.equal(sent.length, 1);
+assert.deepEqual(sent[0].to, [{ email: 'nouvelle@example.test' }]);
+assert.match(sent[0].textContent, /nouvelle adresse email/);
+code = lastCode();
+// Une autre session sur le compte (sans le mot de passe) ne peut pas détourner le code vers une autre adresse.
+r = await post('/famille/profil', { action: 'email_code', nouvel_email: 'pirate@example.test', code }, cookie);
+assert.match(await r.text(), /Code incorrect/);
+r = await post('/famille/connexion', { email: 'famille@example.test', mot_de_passe: 'Nouveau-2027' });
+otherDevice = cookieOf(r);
+r = await post('/famille/profil', { action: 'email_code', nouvel_email: 'nouvelle@example.test', code }, cookie);
+assert.equal(r.headers.get('Location'), '/famille/profil?ok=email#email');
+assert.equal(db.prepare('SELECT email FROM family_accounts WHERE id = ?').get(account.id).email, 'nouvelle@example.test');
+assert.match(await (await get('/famille/profil?ok=email', cookie)).text(), /Votre nouvelle adresse email est confirmée/);
+// L'ancienne adresse est prévenue ; les demandes et réservations suivent le compte ; les autres appareils sont déconnectés.
+assert.deepEqual(sent.at(-1).to, [{ email: 'famille@example.test' }]);
+assert.match(sent.at(-1).textContent, /nouvelle@example\.test/);
+assert.equal(db.prepare('SELECT family_email FROM contact_requests WHERE reference = ?').get(reference).family_email, 'nouvelle@example.test');
+assert.equal(db.prepare('SELECT family_email FROM bookings WHERE token = ?').get(bookingToken).family_email, 'nouvelle@example.test');
+space = await (await get('/famille', cookie)).text();
+assert.match(space, /Élodie Nsimba/);
+assert.doesNotMatch(space, /Kongo/);
+assert.equal((await get('/famille', otherDevice)).status, 303);
+// Le code ne sert qu'une fois ; l'ancienne adresse ne permet plus de se connecter, la nouvelle oui.
+assert.equal((await post('/famille/profil', { action: 'email_code', nouvel_email: 'nouvelle@example.test', code }, cookie)).status, 400);
+assert.match(await (await post('/famille/connexion', { email: 'famille@example.test', mot_de_passe: 'Nouveau-2027' })).text(), /Email ou mot de passe incorrect/);
+assert.equal((await post('/famille/connexion', { email: 'nouvelle@example.test', mot_de_passe: 'Nouveau-2027' })).status, 303);
+// Adresse d'un autre compte : rien n'est dit sur la page, son titulaire est prévenu, le changement échoue.
+db.prepare("INSERT INTO family_accounts (id, email, name, password_hash, verified_at, created_at, updated_at) VALUES ('autre', 'kongo@example.test', 'Famille Kongo', 'x', ?, ?, ?)").run(new Date().toISOString(), new Date().toISOString(), new Date().toISOString());
+age(120);
+sent.length = 0;
+r = await post('/famille/profil', { action: 'email', nouvel_email: 'kongo@example.test', actuel: 'Nouveau-2027' }, cookie);
+assert.equal(r.status, 200);
+assert.match(await r.text(), /Code reçu à kongo@example\.test/);
+assert.equal(sent.length, 1);
+assert.equal(sent[0].subject, 'Votre adresse est déjà liée à un compte Mon Nzonzi');
+for (const guess of ['000000', '123456']) assert.equal((await post('/famille/profil', { action: 'email_code', nouvel_email: 'kongo@example.test', code: guess }, cookie)).status, 400);
+assert.equal(db.prepare('SELECT email FROM family_accounts WHERE id = ?').get(account.id).email, 'nouvelle@example.test');
+db.prepare("DELETE FROM family_accounts WHERE id = 'autre'").run();
+// Retour à l'adresse d'origine pour la suite du contrôle.
+age(120);
+await post('/famille/profil', { action: 'email', nouvel_email: 'famille@example.test', actuel: 'Nouveau-2027' }, cookie);
+assert.equal((await post('/famille/profil', { action: 'email_code', nouvel_email: 'famille@example.test', code: lastCode() }, cookie)).status, 303);
+assert.equal(db.prepare('SELECT email FROM family_accounts WHERE id = ?').get(account.id).email, 'famille@example.test');
 
 // Déconnexion.
 r = await post('/famille/deconnexion', {}, cookie);
@@ -196,8 +283,8 @@ assert.equal(sent[0].subject, 'Vous avez déjà un compte Mon Nzonzi');
 assert.equal(db.prepare('SELECT password_hash FROM family_accounts WHERE id = ?').get(account.id).password_hash, before);
 
 // Suppression du compte : mot de passe demandé, puis compte et sessions effacés ; la demande reste (12 mois).
-assert.match(await (await post('/famille', { action: 'supprimer', actuel: 'faux' }, cookie)).text(), /Mot de passe actuel incorrect/);
-r = await post('/famille', { action: 'supprimer', actuel: 'Encore-2027!' }, cookie);
+assert.match(await (await post('/famille/profil', { action: 'supprimer', actuel: 'faux' }, cookie)).text(), /Mot de passe actuel incorrect/);
+r = await post('/famille/profil', { action: 'supprimer', actuel: 'Encore-2027!' }, cookie);
 assert.equal(r.status, 200);
 assert.match(await r.text(), /Votre compte est supprimé/);
 assert.equal(db.prepare('SELECT COUNT(*) AS n FROM family_accounts').get().n, 0);
@@ -214,4 +301,4 @@ assert.match(await (await get('/confidentialite')).text(), /mnz_famille/);
 assert.equal((await get('/famille/inconnue')).status, 404);
 assert.equal((await worker.fetch(new Request(origin + '/famille', { method: 'DELETE' }), env)).status, 405);
 
-console.log('Compte famille : inscription, code email, connexion, blocage, mot de passe oublié, espace famille et suppression : OK.');
+console.log('Compte famille : inscription, code email, connexion, blocage, mot de passe oublié, tableau de bord, page profil, changement d’email et suppression : OK.');
