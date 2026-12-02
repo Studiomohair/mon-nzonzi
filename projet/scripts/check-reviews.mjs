@@ -1,7 +1,7 @@
 // Avis des familles : invitation après la cérémonie, formulaire, validation admin, affichage.
 import assert from 'node:assert/strict';
 import worker from '../dist/server/index.js';
-import { createTestDb } from './d1-test-db.mjs';
+import { createTestDb, familyCookie } from './d1-test-db.mjs';
 
 const { db, DB } = createTestDb();
 const origin = 'https://test.example';
@@ -31,7 +31,7 @@ let ipCount = 0;
 const contact = async (data) => {
   ipCount++;
   const form = { reference: crypto.randomUUID(), nom: 'Famille Mbemba', email: 'famille@example.test', ville: 'Paris', lieu: 'Pas encore défini', message: 'Bonjour, nous préparons une dot.', accord: 'oui', site: '', ...data };
-  const r = await worker.fetch(new Request(origin + '/nzonzi/' + slug, { method: 'POST', headers: { Origin: origin, 'Content-Type': 'application/x-www-form-urlencoded', 'CF-Connecting-IP': '203.0.113.' + ipCount }, body: new URLSearchParams(form) }), env);
+  const r = await worker.fetch(new Request(origin + '/nzonzi/' + slug, { method: 'POST', headers: { Origin: origin, 'Content-Type': 'application/x-www-form-urlencoded', 'CF-Connecting-IP': '203.0.113.' + ipCount, Cookie: familyCookie(db, form.email, form.nom) }, body: new URLSearchParams(form) }), env);
   assert.equal(r.status, 303);
   return form.reference;
 };
