@@ -1470,10 +1470,10 @@ const legalInfo = {
   legalForm: 'Entrepreneur individuel (EI), micro-entreprise',
   address: '',            // Adresse du siège
   siren: '882 137 425',   // Numéro SIREN (9 chiffres)
-  siret: '',              // Numéro SIRET (14 chiffres)
+  siret: '882 137 425 00022', // Numéro SIRET (14 chiffres)
   email: 'contact@mon-nzonzi.fr', // Email de contact public, ex. contact@mon-nzonzi.fr
   director: 'Sanda MIGUEL, pour MiAgency', // Directeur ou directrice de la publication
-  updated: '26 novembre 2026',
+  updated: '2 décembre 2026',
 };
 function info(key, label) {
   return legalInfo[key] ? escapeHtml(legalInfo[key]) : `<mark class="todo">${label} à compléter</mark>`;

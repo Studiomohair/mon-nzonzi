@@ -72,7 +72,7 @@ for (const [path, title] of [['/mentions-legales', 'Mentions légales'], ['/conf
   assert.equal((await visit(path, { method: 'POST' })).status, 405);
 }
 const mentions = await html('/mentions-legales');
-assert.match(mentions, /SIRET à compléter/);
+assert.match(mentions, /<dt>SIRET<\/dt><dd>882 137 425 00022<\/dd>/);
 assert.match(mentions, /<dt>SIREN<\/dt><dd>882 137 425<\/dd>/);
 assert.match(mentions, /service édité par MiAgency/);
 assert.match(mentions, /<dt>Statut<\/dt><dd>Entrepreneur individuel \(EI\), micro-entreprise<\/dd>/);
