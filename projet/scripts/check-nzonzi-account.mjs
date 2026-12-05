@@ -21,6 +21,14 @@ const cookieOf = r => (r.headers.get('Set-Cookie') || '').split(';')[0];
 const lastCode = () => sent.at(-1).subject.match(/^(\d{6}) est votre code/)[1];
 const age = seconds => db.prepare('UPDATE nzonzi_codes SET created_at = ?').run(new Date(Date.now() - seconds * 1000).toISOString());
 
+// Menu « Se connecter » sur les pages publiques : espace famille et espace nzonzi.
+{
+  const home = await (await get('/')).text();
+  assert.match(home, /<details class="nav-login"><summary class="btn">[\s\S]*Se connecter<\/summary>/);
+  assert.match(home, /href="\/famille\/connexion"><strong>Espace famille/);
+  assert.match(home, /href="\/partenaire\/connexion"><strong>Espace nzonzi/);
+  assert.match(home, /class="btn secondary nav-partner" href="\/partenaire\/inscription"/);
+}
 // Sans Brevo : inscriptions fermées.
 assert.equal((await get('/partenaire/inscription', '', { DB })).status, 503);
 // Sans compte : l'espace renvoie vers la connexion, « Créer mon profil » vers l'inscription.
