@@ -97,7 +97,11 @@ assert.ok(dash.includes('Visiteurs du site')&&dash.includes('data-tab="visites"'
 assert.equal((await call('/api/admin/visites')).status,401);
 assert.equal((await call('/api/admin/visites','nzonzi')).status,403);
 assert.equal((await call('/api/admin/visites','admin','POST',{})).status,405);
-assert.deepEqual(await (await call('/api/admin/visites','admin')).json(),{configured:false});
+{const v=await (await call('/api/admin/visites','admin')).json();assert.equal(v.configured,false);assert.equal(v.period,'');assert.equal(v.months.length,12);assert.deepEqual(v.fiches,[]);}
+// Visites des fiches (compteur interne) : affichées même sans Cloudflare, filtrées par mois.
+{const m=new Date().toISOString().slice(0,7);db.prepare("INSERT INTO profile_views (profile_slug, day, visits) VALUES ('elodie-nsimba', ?, 4), ('elodie-nsimba', '2020-01-02', 9)").run(new Date().toISOString().slice(0,10));
+const v=await (await call('/api/admin/visites?mois='+m,'admin')).json();assert.equal(v.period,m);assert.equal(v.fiches[0].slug,'elodie-nsimba');assert.equal(v.fiches[0].visits,4);
+assert.equal((await (await call('/api/admin/visites?mois=2020-01','admin')).json()).period,'');}
 const realFetch=globalThis.fetch;const seen=[];
 const group=(dim,rows)=>rows.map(([label,visits,count])=>({count,sum:{visits},dimensions:{[dim]:label}}));
 globalThis.fetch=async(url,init={})=>{
@@ -118,9 +122,16 @@ const gql=seen.find(r=>r.url.endsWith('/graphql'));
 assert.equal(gql.auth,'Bearer jeton-api-test');
 assert.match(JSON.parse(gql.body).query,/siteTag:"aaaa1111bbbb2222cccc3333dddd4444"/);
 assert.match(JSON.parse(gql.body).query,/accountTag:"0123456789abcdef0123456789abcdef"/);
+// Mois choisi : requête en fenêtres de 30 jours au plus, résultats additionnés.
+{seen.length=0;const months=(await (await call('/api/admin/visites','admin')).json()).months;const past=months.slice(1).find(m=>m.endsWith('-01')||m.endsWith('-03')||m.endsWith('-05')||m.endsWith('-07')||m.endsWith('-08')||m.endsWith('-10')||m.endsWith('-12'));
+seen.length=0;const v=await (await call('/api/admin/visites?mois='+past,'admin')).json();assert.equal(v.period,past);
+const q=JSON.parse(seen.find(r=>r.url.endsWith('/graphql')).body).query;assert.match(q,/period:rum/);assert.match(q,/days_1:rum/);
+assert.equal(v.range.from,past+'-01');assert.ok(v.range.to.startsWith(past));
+const spans=[...q.matchAll(/period(?:_1)?:rumPageloadEventsAdaptiveGroups\(filter:\{[^}]*datetime_geq:"([^"]+)",datetime_lt:"([^"]+)"/g)].map(x=>(Date.parse(x[2])-Date.parse(x[1]))/864e5);assert.ok(spans.length===2&&spans.every(d=>d<=30));
+assert.equal(v.days[0].date,'2026-12-04');}
 globalThis.fetch=async()=>Response.json({errors:[{message:'not authorized for that account'}]},{status:200});
 assert.match((await (await call('/api/admin/visites','admin')).json()).error,/Account Analytics/);
 globalThis.fetch=realFetch;
 Object.assign(env,{CF_ACCOUNT_ID:'pas-un-id'});
-assert.deepEqual(await (await call('/api/admin/visites','admin')).json(),{configured:false});
+assert.equal((await (await call('/api/admin/visites','admin')).json()).configured,false);
 console.log('Validation admin : accès réservé, publication, masquage des coordonnées, modifications, refus, retrait, échappement et tableau de bord (familles, visiteurs) : OK.');

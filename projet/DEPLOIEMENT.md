@@ -216,3 +216,8 @@ est appliquée automatiquement au déploiement.
 - Non comptés : robots et aperçus de liens (Google, WhatsApp, Facebook…), préchargements, le nzonzi connecté sur sa
   propre fiche, l'affichage après l'envoi d'une demande. Les visites de l'admin (non connectée côté nzonzi) comptent.
 - Contrôle : `node scripts/check-visits.mjs`.
+
+Onglet « Visites » de l'admin : menu « Période » (30 derniers jours ou l'un des 12 derniers mois, `/api/admin/visites?mois=AAAA-MM`),
+appliqué aux chiffres Cloudflare (jours, pages, sources, pays, appareils ; un mois est demandé en fenêtres de 30 jours au plus)
+et à la nouvelle liste « Visites des fiches nzonzi » (compteur interne, visible même sans les secrets Cloudflare).
+Cloudflare ne garantit qu'environ 31 jours d'historique détaillé sur l'offre gratuite : un mois plus ancien peut être vide.
