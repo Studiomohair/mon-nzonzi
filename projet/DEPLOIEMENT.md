@@ -201,3 +201,23 @@ Le Worker lit les chiffres de Web Analytics par l'API GraphQL de Cloudflare (`/a
    `siteTag` visible dans l'adresse de la page Web Analytics du site).
 
 Sans ces secrets, l'onglet explique ce qu'il manque ; rien d'autre ne change.
+
+### Visites des fiches dans l'espace nzonzi (05/12/2026)
+
+Chaque nzonzi voit sur son tableau de bord (`/partenaire`) combien de personnes ont ouvert sa fiche : aujourd'hui,
+(menu « Période » : 30 derniers jours ou un mois précis, `?visites=AAAA-MM`)
+7 et 30 derniers jours (avec un graphique jour par jour) et depuis la mise en ligne. Compteur interne au Worker,
+indépendant de Cloudflare Web Analytics : **aucun secret ni réglage à faire**. La migration `0012_profile_views.sql`
+est appliquée automatiquement au déploiement.
+
+- Une visite = une personne (adresse IP + navigateur) qui ouvre la fiche, comptée une fois par jour (heure de Paris).
+- Pas de cookie ni de script : l'adresse IP n'est jamais enregistrée, seulement une empreinte salée avec un sel
+  aléatoire du jour ; sel et empreintes sont effacés le lendemain (au premier passage, et par la tâche quotidienne).
+- Non comptés : robots et aperçus de liens (Google, WhatsApp, Facebook…), préchargements, le nzonzi connecté sur sa
+  propre fiche, l'affichage après l'envoi d'une demande. Les visites de l'admin (non connectée côté nzonzi) comptent.
+- Contrôle : `node scripts/check-visits.mjs`.
+
+Onglet « Visites » de l'admin : menu « Période » (30 derniers jours ou l'un des 12 derniers mois, `/api/admin/visites?mois=AAAA-MM`),
+appliqué aux chiffres Cloudflare (jours, pages, sources, pays, appareils ; un mois est demandé en fenêtres de 30 jours au plus)
+et à la nouvelle liste « Visites des fiches nzonzi » (compteur interne, visible même sans les secrets Cloudflare).
+Cloudflare ne garantit qu'environ 31 jours d'historique détaillé sur l'offre gratuite : un mois plus ancien peut être vide.

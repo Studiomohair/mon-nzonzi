@@ -85,6 +85,7 @@ export function ceremonyDates(row, format = d => formatDate.format(new Date(d + 
 }
 const safeId = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
 const glyphs = {
+  eye: '<path d="M2.5 12s3.5-6.5 9.5-6.5 9.5 6.5 9.5 6.5-3.5 6.5-9.5 6.5S2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="2.8"/>',
   arrow: '<path d="M4 12h15m-6-6 6 6-6 6"/>',
   back: '<path d="M20 12H5m6-6-6 6 6 6"/>',
   pin: '<path d="M19 10c0 5-7 10-7 10s-7-5-7-10a7 7 0 0 1 14 0Z"/><circle cx="12" cy="10" r="2.2"/>',
@@ -517,6 +518,23 @@ footer a{text-underline-offset:3px}
 .dash-card .big{font-size:44px;font-weight:600;line-height:1;color:var(--bordeaux)}
 .dash-card .actions{margin-top:auto;display:flex;flex-wrap:wrap;align-items:center;gap:10px 18px;padding-top:6px}
 .dash-card .status{margin-top:0}
+.dash-visits{grid-column:1/-1}
+.dash-visits .visits-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px}
+.dash-card .visits-period,.dash-card .visits-period label{margin:0;padding:0;border:0;background:none;box-shadow:none;display:block;width:auto;max-width:none}
+.visits-period select{width:auto;margin:0;font:inherit;font-size:15px;padding:8px 36px 8px 14px;border:1px solid var(--field-border);border-radius:999px;background:var(--card);color:var(--ink)}
+.dash-visits .visits-top{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:14px 28px}
+.dash-visits h2{flex-wrap:wrap;align-items:baseline}
+.dash-visits h2 .muted{font-size:16px;font-weight:400;color:var(--muted)}
+.visits-stats{display:flex;flex-wrap:wrap;gap:10px 26px}
+.visits-stats div{display:flex;flex-direction:column}
+.visits-stats strong{font-size:22px;font-weight:600;color:var(--ink)}
+.visits-stats span{font-size:13px;color:var(--muted)}
+.visits-chart{display:flex;align-items:flex-end;gap:3px;height:96px;padding-top:6px;border-bottom:1px solid rgba(56,45,32,.15)}
+.visits-chart .bar{flex:1 1 0;min-width:2px;background:var(--olive);opacity:.55;border-radius:3px 3px 0 0}
+.visits-chart .bar.zero{background:rgba(56,45,32,.12);opacity:1}
+.visits-chart .bar.today{background:var(--bordeaux);opacity:1}
+@media(max-width:720px){.visits-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;width:100%}.visits-stats span{font-size:12px;line-height:1.3}}
+.visits-axis{display:flex;justify-content:space-between;font-size:12px;color:var(--muted);margin-top:-6px}
 .dash-profile{background:var(--brun);color:var(--blanc)}
 .dash-profile .kicker{color:var(--sage)}
 .dash-profile h2{color:#fff;font-size:clamp(24px,2.4vw,30px)}
@@ -1675,9 +1693,10 @@ const legalPages = {
     <li>Journaux techniques : quelques jours, selon les règles de notre hébergeur.</li>
   </ul>
   <h2>Cookies</h2>
-  <p>Le site n’utilise aucun cookie publicitaire. Seuls des cookies de connexion sont déposés : CF_Authorization quand un nzonzi se connecte à son espace, mnz_famille (30 jours) quand une famille se connecte à son compte. Ils sont nécessaires au fonctionnement du service et ne demandent donc pas de consentement.</p>
+  <p>Le site n’utilise aucun cookie publicitaire. Seuls des cookies de connexion sont déposés : mnz_nzonzi (30 jours) quand un nzonzi se connecte à son espace, mnz_famille (30 jours) quand une famille se connecte à son compte, CF_Authorization pour l’administration du site. Ils sont nécessaires au fonctionnement du service et ne demandent donc pas de consentement.</p>
   <h2>Mesure d’audience</h2>
   <p>Pour connaître la fréquentation du site, nous utilisons Cloudflare Web Analytics, sans cookie et sans identifiant permettant de vous suivre d’un site à l’autre. Nous voyons uniquement des statistiques globales : nombre de visites, pages consultées, pays, type d’appareil et site d’où vient la visite (par exemple Instagram ou Google). Ces données ne servent pas à de la publicité.</p>
+  <p>Pour montrer à chaque nzonzi combien de personnes consultent sa fiche, le site compte aussi les visites des fiches, sans cookie. Votre adresse IP n’est pas enregistrée : seule une empreinte chiffrée et impossible à relier à vous, effacée le lendemain, évite de compter deux fois la même visite dans la journée. Seul le nombre de visites par jour est conservé.</p>
   <h2>Vos droits</h2>
   <p>Vous pouvez demander l’accès à vos données, leur correction, leur suppression, leur portabilité, ou vous opposer à leur utilisation, en écrivant à ${contactLink()}. Nous répondons sous un mois.</p>
   <p>Si vous estimez que vos droits ne sont pas respectés, vous pouvez saisir la CNIL : <a href="https://www.cnil.fr/fr/plaintes" target="_blank" rel="noopener">cnil.fr/fr/plaintes</a>.</p>`),
@@ -1817,11 +1836,12 @@ export function adminPage(extra = '') {
 
   <div class="admin-panel" data-panel="visites" hidden>
   <section aria-labelledby="visits-title" class="admin-first"><h2 id="visits-title">Visiteurs du site</h2><p class="muted">Chiffres de Cloudflare Web Analytics, sans cookie : une visite correspond à une personne qui arrive sur le site (depuis Instagram, Google, un lien…), les pages vues comptent chaque page ouverte. Le bloc « En direct » s’actualise tout seul chaque minute tant que l’onglet est ouvert (environ une minute de décalage).</p>
+  <label class="field visits-month"><span>Période</span><select id="visits-month"><option value="">30 derniers jours</option></select></label>
   <p id="visits-status" class="muted" role="status"></p>
   <div id="visits" hidden>
     <div class="kpi-group visits-live"><h3><span><i class="live-dot" aria-hidden="true"></i>En direct</span><span id="visits-updated"></span></h3><div id="visits-live" class="kpi-row"></div><p id="visits-live-pages" class="muted"></p></div>
     <div class="kpi-group"><div id="visits-kpis" class="kpi-row"></div></div>
-    <section aria-labelledby="visits-days-title"><h3 id="visits-days-title" class="visits-h">Visites par jour (30 derniers jours)</h3><div id="visits-chart" class="visits-chart" role="img"></div><div class="visits-axis"><span id="visits-first"></span><span id="visits-last"></span></div></section>
+    <section aria-labelledby="visits-days-title"><h3 id="visits-days-title" class="visits-h">Visites par jour</h3><div id="visits-chart" class="visits-chart" role="img"></div><div class="visits-axis"><span id="visits-first"></span><span id="visits-last"></span></div></section>
     <div class="visits-lists">
       <section><h3 class="visits-h">Pages les plus vues</h3><ol id="visits-pages" class="visits-list"></ol></section>
       <section><h3 class="visits-h">D’où viennent les visiteurs</h3><ol id="visits-sources" class="visits-list"></ol></section>
@@ -1829,6 +1849,8 @@ export function adminPage(extra = '') {
       <section><h3 class="visits-h">Appareils</h3><ol id="visits-devices" class="visits-list"></ol></section>
     </div>
   </div>
+  <section aria-labelledby="visits-fiches-title"><h3 id="visits-fiches-title" class="visits-h">Visites des fiches nzonzi</h3><p class="muted">Compteur du site (le même que celui affiché aux nzonzi) : une personne par fiche et par jour, sans les robots ni le nzonzi lui-même. Il garde tout l’historique, même quand Cloudflare ne l’a plus.</p><ol id="visits-fiches" class="visits-list"></ol></section>
+  <p class="muted visits-retention">Sur l’offre gratuite, Cloudflare ne garantit qu’environ un mois de statistiques détaillées : pour un mois plus ancien, ses chiffres peuvent être incomplets ou absents. Les visites des fiches nzonzi, elles, restent toujours disponibles.</p>
   <div class="admin-actions"><a class="link" href="https://dash.cloudflare.com/?to=/:account/web-analytics" target="_blank" rel="noopener">Voir le détail dans Cloudflare ↗</a></div>
   </section>
   </div>
@@ -1862,6 +1884,8 @@ export function adminPage(extra = '') {
 .activity{list-style:none;margin:0;padding:0;display:grid;gap:0;background:var(--card);border:1px solid var(--line);border-radius:18px;overflow:hidden}
 .activity li{display:grid;grid-template-columns:150px 1fr;gap:14px;padding:12px 18px;border-top:1px solid var(--line)}.activity li:first-child{border-top:0}
 .activity time{color:var(--muted);font-size:14px}.activity a{color:var(--ink)}
+.visits-month{max-width:280px;margin:18px 0 12px}.visits-month select{width:100%}
+.visits-retention{font-size:13px;margin-top:18px}
 .visits-h{font-size:16px;font-weight:600;margin:0 0 10px;color:var(--brun)}
 #visits section{margin-top:28px}
 .visits-chart{display:flex;align-items:flex-end;gap:3px;height:160px;padding:12px;border-radius:18px;background:var(--card);border:1px solid var(--line)}
@@ -2130,41 +2154,58 @@ function renderOverview() {
 
 // Visiteurs (Cloudflare Web Analytics, via /api/admin/visites).
 const deviceNames = { desktop: 'Ordinateur', mobile: 'Téléphone', tablet: 'Tablette' };
+const monthLabel = m => { const t = new Date(m + '-15T12:00:00Z').toLocaleDateString('fr-FR', { month: 'long', year: 'numeric', timeZone: 'UTC' }); return t.charAt(0).toUpperCase() + t.slice(1); };
 function renderVisits(v) {
   const status = document.getElementById('visits-status'); const box = document.getElementById('visits');
   box.hidden = true;
   if (!v) { status.textContent = 'Chargement des visites impossible. Rechargez la page.'; return; }
+  const select = document.getElementById('visits-month');
+  if (v.months && select.options.length < 2) select.append(...v.months.map(m => { const o = el('option', monthLabel(m)); o.value = m; return o; }));
+  select.value = v.period || '';
+  const periodName = v.period ? monthLabel(v.period).toLowerCase() : '30 derniers jours';
+  const n = x => x.toLocaleString('fr-FR');
+  const fiches = v.fiches || [];
+  document.getElementById('visits-fiches-title').textContent = 'Visites des fiches nzonzi (' + periodName + ')';
+  document.getElementById('visits-fiches').replaceChildren(...(fiches.length ? fiches.map(f => { const li = el('li'); const a = el('a', f.name || f.slug); a.href = '/nzonzi/' + encodeURIComponent(f.slug); a.target = '_blank'; const name = el('span'); name.append(a); if (!f.online) name.append(el('span', ' (hors ligne)', 'muted')); li.append(name, el('span', plural(f.visits, 'visite'))); return li; }) : [el('li', 'Aucune visite de fiche sur cette période.', 'muted')]));
   if (!v.configured) { status.textContent = 'Pas encore relié à Cloudflare : il manque les secrets CF_ANALYTICS_API_TOKEN et CF_ACCOUNT_ID (voir DEPLOIEMENT.md). Le compteur tourne déjà, les chiffres apparaîtront ici dès qu’ils seront ajoutés.'; return; }
   if (v.error) { status.textContent = v.error; return; }
   status.textContent = '';
   box.hidden = false;
-  const n = x => x.toLocaleString('fr-FR');
   document.getElementById('visits-live').replaceChildren(...[['Visites (30 min)', v.live.visits], ['Pages vues (30 min)', v.live.views], ['Visites aujourd’hui', v.today.visits], ['Pages vues aujourd’hui', v.today.views]].map(([label, value]) => { const k = el('div', '', 'kpi'); k.append(el('strong', n(value)), el('span', label)); return k; }));
   document.getElementById('visits-updated').textContent = 'Mis à jour à ' + new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
   document.getElementById('visits-live-pages').textContent = v.livePages.length ? 'En ce moment : ' + v.livePages.map(p => (p.label === '/' ? 'accueil' : p.label) + ' (' + p.views + ')').join(', ') + '.' : 'Personne sur le site dans les 30 dernières minutes.';
-  document.getElementById('visits-kpis').replaceChildren(...[['Visites (7 j)', v.week.visits], ['Pages vues (7 j)', v.week.views], ['Visites (30 j)', v.month.visits], ['Pages vues (30 j)', v.month.views]].map(([label, value]) => { const k = el('div', '', 'kpi'); k.append(el('strong', n(value)), el('span', label)); return k; }));
+  const kpis = v.period && v.periodTotal ? [['Visites (7 j)', v.week.visits], ['Visites (30 j)', v.month.visits], ['Visites (' + periodName + ')', v.periodTotal.visits], ['Pages vues (' + periodName + ')', v.periodTotal.views]] : [['Visites (7 j)', v.week.visits], ['Pages vues (7 j)', v.week.views], ['Visites (30 j)', v.month.visits], ['Pages vues (30 j)', v.month.views]];
+  document.getElementById('visits-kpis').replaceChildren(...kpis.map(([label, value]) => { const k = el('div', '', 'kpi'); k.append(el('strong', n(value)), el('span', label)); return k; }));
   const byDate = new Map(v.days.map(d => [d.date, d]));
   const days = [];
-  for (let i = 29; i >= 0; i--) { const d = new Date(Date.now() - i * 864e5).toISOString().slice(0, 10); days.push({ date: d, visits: (byDate.get(d) || {}).visits || 0 }); }
+  const range = v.range || { from: new Date(Date.now() - 29 * 864e5).toISOString().slice(0, 10), to: new Date().toISOString().slice(0, 10) };
+  for (let t = Date.parse(range.from + 'T00:00:00Z'); t <= Date.parse(range.to + 'T00:00:00Z'); t += 864e5) { const d = new Date(t).toISOString().slice(0, 10); days.push({ date: d, visits: (byDate.get(d) || {}).visits || 0 }); }
   const max = Math.max(1, ...days.map(d => d.visits));
   const day = d => new Date(d + 'T12:00:00Z').toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' });
   const chart = document.getElementById('visits-chart');
-  chart.setAttribute('aria-label', 'Visites par jour sur 30 jours, au plus ' + max + ' en une journée');
+  document.getElementById('visits-days-title').textContent = 'Visites par jour (' + periodName + ')';
+  chart.setAttribute('aria-label', 'Visites par jour, ' + periodName + ', au plus ' + max + ' en une journée');
   chart.replaceChildren(...days.map(d => { const b = el('span', '', d.visits ? '' : 'zero'); b.style.height = Math.max(2, Math.round(d.visits / max * 100)) + '%'; b.title = day(d.date) + ' : ' + plural(d.visits, 'visite'); return b; }));
   document.getElementById('visits-first').textContent = day(days[0].date);
-  document.getElementById('visits-last').textContent = 'Aujourd’hui';
+  document.getElementById('visits-last').textContent = days.at(-1).date === new Date().toISOString().slice(0, 10) ? 'Aujourd’hui' : day(days.at(-1).date);
   const fill = (id, rows, name, empty) => document.getElementById(id).replaceChildren(...(rows.length ? rows.map(r => { const li = el('li'); li.append(el('span', name(r.label)), el('span', plural(r.visits, 'visite') + ' · ' + plural(r.views, 'page'))); return li; }) : [el('li', empty, 'muted')]));
-  fill('visits-pages', v.pages, p => p === '/' ? 'Accueil (/)' : p, 'Aucune page vue pour le moment.');
-  fill('visits-sources', v.sources, h => h ? h.replace(/^(www|l|lm|m)[.]/, '') : 'Accès direct (lien tapé, favori, appli)', 'Aucune donnée pour le moment.');
+  fill('visits-pages', v.pages, p => p === '/' ? 'Accueil (/)' : p, 'Aucune page vue sur cette période.');
+  fill('visits-sources', v.sources, h => h ? h.replace(/^(www|l|lm|m)[.]/, '') : 'Accès direct (lien tapé, favori, appli)', 'Aucune donnée sur cette période.');
   let regions = null; try { regions = new Intl.DisplayNames(['fr'], { type: 'region' }); } catch {}
-  fill('visits-countries', v.countries, c => { if (!c) return 'Inconnu'; try { return regions && /^[A-Z]{2}$/.test(c) ? regions.of(c) : c; } catch { return c; } }, 'Aucune donnée pour le moment.');
-  fill('visits-devices', v.devices, d => deviceNames[d] || d || 'Inconnu', 'Aucune donnée pour le moment.');
+  fill('visits-countries', v.countries, c => { if (!c) return 'Inconnu'; try { return regions && /^[A-Z]{2}$/.test(c) ? regions.of(c) : c; } catch { return c; } }, 'Aucune donnée sur cette période.');
+  fill('visits-devices', v.devices, d => deviceNames[d] || d || 'Inconnu', 'Aucune donnée sur cette période.');
 }
+const visitsPath = () => '/api/admin/visites' + (document.getElementById('visits-month').value ? '?mois=' + encodeURIComponent(document.getElementById('visits-month').value) : '');
+document.getElementById('visits-month').addEventListener('change', async () => {
+  document.getElementById('visits-status').textContent = 'Chargement…';
+  const v = await getJson(visitsPath(), null);
+  state.visits = v || state.visits; renderVisits(v);
+});
 
 // Onglet Visites ouvert : actualisation chaque minute (les chiffres Cloudflare arrivent avec environ une minute de retard).
 setInterval(async () => {
   if (document.hidden || document.querySelector('[data-panel="visites"]').hidden) return;
-  const v = await getJson('/api/admin/visites', null);
+  const v = await getJson(visitsPath(), null);
   if (v) { state.visits = v; renderVisits(v); }
 }, 60000);
 
@@ -2267,7 +2308,7 @@ const PROFILE_STATES = {
 };
 
 // Tableau de bord : résumé du profil, demandes des familles (et leurs messages), paiements.
-export function partnerDashboard({ profile = null, requests = null, payments = '', photo = false }) {
+export function partnerDashboard({ profile = null, requests = null, payments = '', photo = false, visits = null }) {
   const p = profile?.profile || null;
   const unread = (requests || []).filter(r => !r.read_at).length;
   const total = (requests || []).length;
@@ -2300,6 +2341,7 @@ export function partnerDashboard({ profile = null, requests = null, payments = '
       <p class="note">Acomptes, soldes et virements des réservations faites sur Mon Nzonzi.</p>
       <div class="actions"><a class="link" href="#paiements">Voir mes paiements</a></div>
     </section>` : '';
+  const visitsCard = p ? visitsPanel(profile, visits) : '';
   return layout('Espace nzonzi', `<main class="space" id="main"><div class="shell">
   <div class="space-head">
     <p class="kicker">Espace nzonzi</p>
@@ -2307,13 +2349,43 @@ export function partnerDashboard({ profile = null, requests = null, payments = '
     <p class="lead">${p ? 'Retrouvez ici vos demandes, vos messages et vos paiements.' : 'Commencez par créer votre profil. Vos demandes et vos paiements apparaîtront ensuite ici.'}</p>
   </div>
   ${spaceTabs('dashboard', { unread, payments: Boolean(payments) })}
-  <div class="dash-grid">${profileCard}${requestsCard}${paymentsCard}</div>
+  <div class="dash-grid">${profileCard}${requestsCard}${paymentsCard}${visitsCard}</div>
   ${partnerRequests(requests)}
   ${payments}
 </div></main>${p && photo ? `
 <script>
 (async()=>{try{const r=await fetch('/api/photo',{cache:'no-store'});if(!r.ok)return;const im=document.getElementById('dash-photo');im.src=URL.createObjectURL(await r.blob());im.hidden=false;document.getElementById('dash-initials').hidden=true;}catch{}})();
 </script>` : ''}`, { space: true });
+}
+
+// Visites de la fiche publique (compteur interne sans cookie, worker/index.js) : chiffres clés et 30 derniers jours.
+const shortDay = day => new Date(day + 'T12:00:00Z').toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+const monthName = month => new Date(month + '-15T12:00:00Z').toLocaleDateString('fr-FR', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+function visitsPanel(profile, visits) {
+  const plural = n => n > 1 ? 'visites' : 'visite';
+  const head = `<p class="kicker">Visites de ma fiche</p>`;
+  if (!profile?.published || !visits) return `<section class="panel dash-card dash-visits" id="visites" aria-labelledby="dash-visits-title">${head}
+      <h2 id="dash-visits-title">${icon('eye')} Bientôt vos premières visites</h2>
+      <p class="note">${profile?.published ? 'Les visites de votre fiche ne sont pas disponibles pour le moment. Réessayez plus tard.' : 'Dès que votre fiche sera en ligne dans l’annuaire, vous verrez ici combien de familles la consultent.'}</p>
+    </section>`;
+  const days = visits.days;
+  const max = Math.max(1, ...days.map(d => d.visits));
+  const bars = days.map(d => `<span class="bar${d.day === visits.todayDay ? ' today' : ''}${d.visits ? '' : ' zero'}" style="height:${d.visits ? Math.max(6, Math.round(d.visits / max * 100)) : 3}%" title="${escapeHtml(shortDay(d.day))} : ${d.visits} ${plural(d.visits)}"></span>`).join('');
+  const stat = (n, label) => `<div><strong>${n}</strong><span>${label}</span></div>`;
+  const label = visits.period ? 'en ' + monthName(visits.period) : 'ces 30 derniers jours';
+  const choice = (value, text) => `<option value="${escapeHtml(value)}"${value === visits.period ? ' selected' : ''}>${escapeHtml(text)}</option>`;
+  const options = choice('', '30 derniers jours') + visits.months.map(m => choice(m, monthName(m).replace(/^./, c => c.toUpperCase()))).join('');
+  const last = days.at(-1).day;
+  return `<section class="panel dash-card dash-visits" id="visites" aria-labelledby="dash-visits-title">
+      <div class="visits-head">${head}<form class="visits-period" method="get" action="/partenaire#visites"><label><span class="sr-only">Période</span><select name="visites" onchange="this.form.submit()">${options}</select></label><noscript><button class="btn secondary" type="submit">Afficher</button></noscript></form></div>
+      <div class="visits-top">
+        <h2 id="dash-visits-title"><span class="big">${visits.periodTotal}</span> ${plural(visits.periodTotal)} <span class="muted">${escapeHtml(label)}</span></h2>
+        <div class="visits-stats">${stat(visits.today, 'aujourd’hui')}${stat(visits.week, '7 derniers jours')}${stat(visits.total, 'depuis la mise en ligne')}</div>
+      </div>
+      <div class="visits-chart" role="img" aria-label="${escapeHtml(`Visites par jour du ${shortDay(days[0].day)} au ${shortDay(last)} : ${days.map(d => d.visits).join(', ')}`)}">${bars}</div>
+      <div class="visits-axis" aria-hidden="true"><span>${escapeHtml(shortDay(days[0].day))}</span><span>${last === visits.todayDay ? 'Aujourd’hui' : escapeHtml(shortDay(last))}</span></div>
+      <p class="note">Une visite = une personne qui ouvre votre fiche, comptée une fois par jour. Vos propres visites quand vous êtes connecté·e et les robots ne sont pas comptés. Partagez le lien de votre fiche (Instagram, WhatsApp…) pour en avoir plus.</p>
+    </section>`;
 }
 
 // Page dédiée à la modification du profil.
