@@ -1,5 +1,5 @@
 import { adminEmails, adminPage, layout, catalog, ceremonyDates, partnerDashboard, partnerProfilePage, reviewsAdminApi, sendMail, sendReviewInvitations, spaceGatePage } from './catalog.js';
-import { familyRoute } from './family.js';
+import { familyRoute, familySha256 } from './family.js';
 import { NZONZI_AUTH_PATHS, nzonziAuthRoute, nzonziLoginPath, nzonziSession } from './nzonzi-account.js';
 import { adminPaymentsApi, adminPaymentsSection, bookingRoute, bookingsCron, conversationRoute, partnerBookings, partnerMessagesApi, partnerPaymentsApi, paymentsEnabledFor, stripeWebhook } from './payments.js';
 
@@ -119,6 +119,54 @@ export async function adminVisitsApi(request,env,now=Date.now()){
    countries:list(a.countries,'countryName'),devices:list(a.devices,'deviceType')});
  }catch{return json({configured:true,error:'Statistiques Cloudflare indisponibles pour le moment.'});}
 }
+// Visites des fiches nzonzi (migration 0012), montrées à chaque nzonzi dans son espace. Compteur interne, sans cookie
+// ni traceur : une visite = une personne (adresse IP + navigateur) qui ouvre la fiche, comptée une fois par jour (heure
+// de Paris). L'adresse IP n'est jamais enregistrée : seule une empreinte salée avec un sel aléatoire du jour, effacée
+// (avec le sel) le lendemain. Ne sont pas comptés : robots et aperçus de liens, préchargements, le nzonzi connecté sur
+// sa propre fiche, les rechargements après l'envoi d'une demande.
+export const BOT_AGENT=/bot|crawl|spider|slurp|archiver|facebookexternalhit|meta-external|whatsapp|telegram|skype|discord|slack|preview|embed|curl|wget|python|httpx|go-http|java\/|node|axios|headless|phantom|lighthouse|pagespeed|gtmetrix|monitor|uptime|pingdom|scan|scrap|fetch/i;
+export const parisDay=(time=Date.now())=>new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Paris',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(time));
+const changed=result=>Number(result?.meta?.changes??result?.changes??0);
+async function forgetOldViews(env,day){
+ await env.DB.prepare('DELETE FROM profile_view_seen WHERE day < ?').bind(day).run();
+ await env.DB.prepare('DELETE FROM profile_view_salts WHERE day < ?').bind(day).run();
+}
+export async function recordProfileView(request,env,slug,now=Date.now()){
+ if(!env?.DB||request.method!=='GET')return false;
+ const agent=request.headers.get('User-Agent')||'';
+ if(!/^Mozilla\//.test(agent)||BOT_AGENT.test(agent))return false;
+ if(/prefetch|prerender/i.test((request.headers.get('Sec-Purpose')||'')+(request.headers.get('Purpose')||'')+(request.headers.get('X-Purpose')||'')))return false;
+ try{
+  const owner=await env.DB.prepare('SELECT user_id FROM nzozi_profiles WHERE slug = ? AND published_json IS NOT NULL').bind(slug).first();
+  if(!owner)return false;
+  if(/(^|;\s*)mnz_nzonzi=/.test(request.headers.get('Cookie')||'')){const session=await nzonziSession(request,env);if(session?.id===owner.user_id)return false;}
+  const day=parisDay(now);
+  let row=await env.DB.prepare('SELECT salt FROM profile_view_salts WHERE day = ?').bind(day).first();
+  if(!row){
+   const salt=[...crypto.getRandomValues(new Uint8Array(32))].map(b=>b.toString(16).padStart(2,'0')).join('');
+   if(changed(await env.DB.prepare('INSERT OR IGNORE INTO profile_view_salts (day, salt) VALUES (?, ?)').bind(day,salt).run()))await forgetOldViews(env,day);
+   row=await env.DB.prepare('SELECT salt FROM profile_view_salts WHERE day = ?').bind(day).first();
+  }
+  const hash=await familySha256([row.salt,request.headers.get('CF-Connecting-IP')||'',agent,slug].join('|'));
+  if(!changed(await env.DB.prepare('INSERT OR IGNORE INTO profile_view_seen (hash, day) VALUES (?, ?)').bind(hash,day).run()))return false;
+  await env.DB.prepare('INSERT INTO profile_views (profile_slug, day, visits) VALUES (?, ?, 1) ON CONFLICT(profile_slug, day) DO UPDATE SET visits = visits + 1').bind(slug,day).run();
+  return true;
+ }catch{return false;}
+}
+// Visites d'une fiche : aujourd'hui, 7 et 30 derniers jours (avec le détail jour par jour), et depuis la mise en ligne.
+export async function profileVisits(env,slug,now=Date.now()){
+ if(!env?.DB||!slug)return null;
+ try{
+  const today=Date.parse(parisDay(now)+'T00:00:00Z');
+  const days=Array.from({length:30},(_,i)=>new Date(today-(29-i)*864e5).toISOString().slice(0,10));
+  const {results}=await env.DB.prepare('SELECT day, visits FROM profile_views WHERE profile_slug = ? AND day >= ?').bind(slug,days[0]).all();
+  const byDay=new Map(results.map(r=>[r.day,Number(r.visits)||0]));
+  const series=days.map(day=>({day,visits:byDay.get(day)||0}));
+  const total=await env.DB.prepare('SELECT COALESCE(SUM(visits), 0) AS total FROM profile_views WHERE profile_slug = ?').bind(slug).first();
+  const sum=list=>list.reduce((n,d)=>n+d.visits,0);
+  return {days:series,today:series.at(-1).visits,week:sum(series.slice(-7)),month:sum(series),total:Number(total?.total)||0};
+ }catch{return null;}
+}
 // En-têtes de sécurité ajoutés à toutes les réponses (sans écraser ceux déjà définis par une route).
 // CSP : tout le site est servi par le Worker (polices, images, scripts) ; seuls les formulaires peuvent mener à Stripe
 // (paiement, après redirection). 'unsafe-inline' reste nécessaire : les pages contiennent leurs scripts et styles.
@@ -152,7 +200,7 @@ const notFoundHtml=()=>layout('Page introuvable','<main class="article" id="main
 const app = {
 // Tâche planifiée quotidienne (wrangler.toml, [triggers]) : invitations à donner un avis après la cérémonie.
 // Réservations payantes : versements, emails de solde et de confirmation (sans effet si Stripe n'est pas configuré).
-async scheduled(event,env,ctx){await background(ctx,sendReviewInvitations(env));await background(ctx,bookingsCron(env,undefined,Date.now(),ctx));},
+async scheduled(event,env,ctx){await background(ctx,sendReviewInvitations(env));if(env.DB)await background(ctx,forgetOldViews(env,parisDay()));await background(ctx,bookingsCron(env,undefined,Date.now(),ctx));},
 async fetch(request,env,ctx){return withSecurityHeaders(await withWebAnalytics(request,env,await app.route(request,env,ctx)));},
 async route(request,env,ctx){
  const url=new URL(request.url);
@@ -258,10 +306,15 @@ async route(request,env,ctx){
   // Coordonnées de la famille masquées jusqu'au paiement de l'acompte.
   if(requests)requests=requests.map(r=>({...r,extra:bookings.extras.get(r.reference)||'',masked:bookings.masked(r.reference)}));
   let profile=null;try{if(mine?.profile_json)profile={profile:JSON.parse(mine.profile_json),status:mine.status,published:Boolean(mine.published),slug:mine.published?mine.slug:null};}catch{profile=null;}
-  return page(partnerDashboard({profile,requests,payments:bookings.section,photo:Boolean(env.BUCKET)}),200,true);
+  const visits=profile?.published&&mine?.slug?await profileVisits(env,mine.slug):null;
+  return page(partnerDashboard({profile,requests,payments:bookings.section,photo:Boolean(env.BUCKET),visits}),200,true);
  }
  const catalogPage=await catalog(request,env,regions);
- if(catalogPage)return catalogPage;
+ if(catalogPage){
+  const viewed=/^\/nzonzi\/([a-z0-9-]{1,80})$/.exec(url.pathname);
+  if(viewed&&request.method==='GET'&&catalogPage.status===200&&!url.searchParams.has('envoye')&&!url.searchParams.has('compte'))await background(ctx,recordProfileView(request,env,viewed[1]));
+  return catalogPage;
+ }
  if(!['GET','HEAD'].includes(request.method))return new Response('Méthode non autorisée',{status:405});
  return page(request.method==='HEAD'?null:notFoundHtml(),404,true);
 }};

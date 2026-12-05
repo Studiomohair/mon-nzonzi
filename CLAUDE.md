@@ -33,6 +33,7 @@ node scripts/check-reviews.mjs
 node scripts/check-payments.mjs
 node scripts/check-family.mjs
 node scripts/check-nzonzi-account.mjs
+node scripts/check-visits.mjs
 ```
 Les tests utilisent node:sqlite. Ne pas éditer seulement dist/ : il est régénéré au build. Aucun script npm start/dev n’existe dans la source. Le script de build supprime puis recrée dist/.
 

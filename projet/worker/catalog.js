@@ -85,6 +85,7 @@ export function ceremonyDates(row, format = d => formatDate.format(new Date(d + 
 }
 const safeId = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
 const glyphs = {
+  eye: '<path d="M2.5 12s3.5-6.5 9.5-6.5 9.5 6.5 9.5 6.5-3.5 6.5-9.5 6.5S2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="2.8"/>',
   arrow: '<path d="M4 12h15m-6-6 6 6-6 6"/>',
   back: '<path d="M20 12H5m6-6-6 6 6 6"/>',
   pin: '<path d="M19 10c0 5-7 10-7 10s-7-5-7-10a7 7 0 0 1 14 0Z"/><circle cx="12" cy="10" r="2.2"/>',
@@ -517,6 +518,20 @@ footer a{text-underline-offset:3px}
 .dash-card .big{font-size:44px;font-weight:600;line-height:1;color:var(--bordeaux)}
 .dash-card .actions{margin-top:auto;display:flex;flex-wrap:wrap;align-items:center;gap:10px 18px;padding-top:6px}
 .dash-card .status{margin-top:0}
+.dash-visits{grid-column:1/-1}
+.dash-visits .visits-top{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:14px 28px}
+.dash-visits h2{flex-wrap:wrap;align-items:baseline}
+.dash-visits h2 .muted{font-size:16px;font-weight:400;color:var(--muted)}
+.visits-stats{display:flex;flex-wrap:wrap;gap:10px 26px}
+.visits-stats div{display:flex;flex-direction:column}
+.visits-stats strong{font-size:22px;font-weight:600;color:var(--ink)}
+.visits-stats span{font-size:13px;color:var(--muted)}
+.visits-chart{display:flex;align-items:flex-end;gap:3px;height:96px;padding-top:6px;border-bottom:1px solid rgba(56,45,32,.15)}
+.visits-chart .bar{flex:1 1 0;min-width:2px;background:var(--olive);opacity:.55;border-radius:3px 3px 0 0}
+.visits-chart .bar.zero{background:rgba(56,45,32,.12);opacity:1}
+.visits-chart .bar.today{background:var(--bordeaux);opacity:1}
+@media(max-width:720px){.visits-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;width:100%}.visits-stats span{font-size:12px;line-height:1.3}}
+.visits-axis{display:flex;justify-content:space-between;font-size:12px;color:var(--muted);margin-top:-6px}
 .dash-profile{background:var(--brun);color:var(--blanc)}
 .dash-profile .kicker{color:var(--sage)}
 .dash-profile h2{color:#fff;font-size:clamp(24px,2.4vw,30px)}
@@ -1675,9 +1690,10 @@ const legalPages = {
     <li>Journaux techniques : quelques jours, selon les règles de notre hébergeur.</li>
   </ul>
   <h2>Cookies</h2>
-  <p>Le site n’utilise aucun cookie publicitaire. Seuls des cookies de connexion sont déposés : CF_Authorization quand un nzonzi se connecte à son espace, mnz_famille (30 jours) quand une famille se connecte à son compte. Ils sont nécessaires au fonctionnement du service et ne demandent donc pas de consentement.</p>
+  <p>Le site n’utilise aucun cookie publicitaire. Seuls des cookies de connexion sont déposés : mnz_nzonzi (30 jours) quand un nzonzi se connecte à son espace, mnz_famille (30 jours) quand une famille se connecte à son compte, CF_Authorization pour l’administration du site. Ils sont nécessaires au fonctionnement du service et ne demandent donc pas de consentement.</p>
   <h2>Mesure d’audience</h2>
   <p>Pour connaître la fréquentation du site, nous utilisons Cloudflare Web Analytics, sans cookie et sans identifiant permettant de vous suivre d’un site à l’autre. Nous voyons uniquement des statistiques globales : nombre de visites, pages consultées, pays, type d’appareil et site d’où vient la visite (par exemple Instagram ou Google). Ces données ne servent pas à de la publicité.</p>
+  <p>Pour montrer à chaque nzonzi combien de personnes consultent sa fiche, le site compte aussi les visites des fiches, sans cookie. Votre adresse IP n’est pas enregistrée : seule une empreinte chiffrée et impossible à relier à vous, effacée le lendemain, évite de compter deux fois la même visite dans la journée. Seul le nombre de visites par jour est conservé.</p>
   <h2>Vos droits</h2>
   <p>Vous pouvez demander l’accès à vos données, leur correction, leur suppression, leur portabilité, ou vous opposer à leur utilisation, en écrivant à ${contactLink()}. Nous répondons sous un mois.</p>
   <p>Si vous estimez que vos droits ne sont pas respectés, vous pouvez saisir la CNIL : <a href="https://www.cnil.fr/fr/plaintes" target="_blank" rel="noopener">cnil.fr/fr/plaintes</a>.</p>`),
@@ -2267,7 +2283,7 @@ const PROFILE_STATES = {
 };
 
 // Tableau de bord : résumé du profil, demandes des familles (et leurs messages), paiements.
-export function partnerDashboard({ profile = null, requests = null, payments = '', photo = false }) {
+export function partnerDashboard({ profile = null, requests = null, payments = '', photo = false, visits = null }) {
   const p = profile?.profile || null;
   const unread = (requests || []).filter(r => !r.read_at).length;
   const total = (requests || []).length;
@@ -2300,6 +2316,7 @@ export function partnerDashboard({ profile = null, requests = null, payments = '
       <p class="note">Acomptes, soldes et virements des réservations faites sur Mon Nzonzi.</p>
       <div class="actions"><a class="link" href="#paiements">Voir mes paiements</a></div>
     </section>` : '';
+  const visitsCard = p ? visitsPanel(profile, visits) : '';
   return layout('Espace nzonzi', `<main class="space" id="main"><div class="shell">
   <div class="space-head">
     <p class="kicker">Espace nzonzi</p>
@@ -2307,13 +2324,36 @@ export function partnerDashboard({ profile = null, requests = null, payments = '
     <p class="lead">${p ? 'Retrouvez ici vos demandes, vos messages et vos paiements.' : 'Commencez par créer votre profil. Vos demandes et vos paiements apparaîtront ensuite ici.'}</p>
   </div>
   ${spaceTabs('dashboard', { unread, payments: Boolean(payments) })}
-  <div class="dash-grid">${profileCard}${requestsCard}${paymentsCard}</div>
+  <div class="dash-grid">${profileCard}${requestsCard}${paymentsCard}${visitsCard}</div>
   ${partnerRequests(requests)}
   ${payments}
 </div></main>${p && photo ? `
 <script>
 (async()=>{try{const r=await fetch('/api/photo',{cache:'no-store'});if(!r.ok)return;const im=document.getElementById('dash-photo');im.src=URL.createObjectURL(await r.blob());im.hidden=false;document.getElementById('dash-initials').hidden=true;}catch{}})();
 </script>` : ''}`, { space: true });
+}
+
+// Visites de la fiche publique (compteur interne sans cookie, worker/index.js) : chiffres clés et 30 derniers jours.
+const shortDay = day => new Date(day + 'T12:00:00Z').toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+function visitsPanel(profile, visits) {
+  const plural = n => n > 1 ? 'visites' : 'visite';
+  const head = `<p class="kicker">Visites de ma fiche</p>`;
+  if (!profile?.published || !visits) return `<section class="panel dash-card dash-visits" aria-labelledby="dash-visits-title">${head}
+      <h2 id="dash-visits-title">${icon('eye')} Bientôt vos premières visites</h2>
+      <p class="note">${profile?.published ? 'Les visites de votre fiche ne sont pas disponibles pour le moment. Réessayez plus tard.' : 'Dès que votre fiche sera en ligne dans l’annuaire, vous verrez ici combien de familles la consultent.'}</p>
+    </section>`;
+  const max = Math.max(1, ...visits.days.map(d => d.visits));
+  const bars = visits.days.map((d, i) => `<span class="bar${i === visits.days.length - 1 ? ' today' : ''}${d.visits ? '' : ' zero'}" style="height:${d.visits ? Math.max(6, Math.round(d.visits / max * 100)) : 3}%" title="${escapeHtml(shortDay(d.day))} : ${d.visits} ${plural(d.visits)}"></span>`).join('');
+  const stat = (n, label) => `<div><strong>${n}</strong><span>${label}</span></div>`;
+  return `<section class="panel dash-card dash-visits" aria-labelledby="dash-visits-title">${head}
+      <div class="visits-top">
+        <h2 id="dash-visits-title"><span class="big">${visits.month}</span> ${plural(visits.month)} <span class="muted">ces 30 derniers jours</span></h2>
+        <div class="visits-stats">${stat(visits.today, 'aujourd’hui')}${stat(visits.week, '7 derniers jours')}${stat(visits.total, 'depuis la mise en ligne')}</div>
+      </div>
+      <div class="visits-chart" role="img" aria-label="${escapeHtml(`Visites par jour du ${shortDay(visits.days[0].day)} au ${shortDay(visits.days.at(-1).day)} : ${visits.days.map(d => d.visits).join(', ')}`)}">${bars}</div>
+      <div class="visits-axis" aria-hidden="true"><span>${escapeHtml(shortDay(visits.days[0].day))}</span><span>Aujourd’hui</span></div>
+      <p class="note">Une visite = une personne qui ouvre votre fiche, comptée une fois par jour. Vos propres visites quand vous êtes connecté·e et les robots ne sont pas comptés. Partagez le lien de votre fiche (Instagram, WhatsApp…) pour en avoir plus.</p>
+    </section>`;
 }
 
 // Page dédiée à la modification du profil.
