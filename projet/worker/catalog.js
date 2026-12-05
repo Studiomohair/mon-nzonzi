@@ -277,6 +277,17 @@ svg{width:20px;height:20px;flex:none}
 .nav-links{display:flex;gap:28px;align-items:center;margin-left:auto;font-size:15px}
 .nav-links>a{text-decoration:none;color:var(--muted)}
 .nav-links>a:hover{color:var(--ink)}
+.nav-login{position:relative}
+.nav-login summary{list-style:none;min-height:44px;padding:8px 20px;font-size:15px}
+.nav-login summary::-webkit-details-marker{display:none}
+.nav-login summary svg{width:16px;height:16px}
+.nav-login-menu{position:absolute;right:0;top:calc(100% + 10px);z-index:20;width:300px;padding:10px;background:var(--card);border:1px solid var(--line);border-radius:20px;box-shadow:0 18px 40px #382D2026;display:grid;gap:4px}
+.nav-login-menu>a{display:grid;gap:2px;padding:12px 14px;border-radius:14px;text-decoration:none;color:var(--ink)}
+.nav-login-menu>a:hover,.nav-login-menu>a:focus-visible{background:var(--blanc)}
+.nav-login-menu strong{font-weight:600;font-size:16px}
+.nav-login-menu span{color:var(--muted);font-size:14px;font-weight:300}
+.nav-login-menu p{margin:4px 0 0;padding:10px 14px 4px;border-top:1px solid var(--line);font-size:14px;color:var(--muted)}
+.nav-login-menu p a{color:var(--bordeaux);font-weight:500}
 .link:hover{text-decoration:underline}
 .btn{display:inline-flex;justify-content:center;align-items:center;gap:10px;min-height:50px;padding:10px 24px;background:var(--bordeaux);border:1px solid var(--bordeaux);border-radius:999px;color:#fff;font:600 16px/1.2 var(--font);text-decoration:none;cursor:pointer}
 .btn:hover{background:var(--bordeaux-dark);border-color:var(--bordeaux-dark)}
@@ -606,6 +617,7 @@ legend span{display:grid;place-items:center;width:34px;height:34px;border-radius
   .site-header nav{min-height:66px;gap:12px}
   .nav-links>a{display:none}
   .nav-links .btn{min-height:42px;padding:8px 14px;font-size:14px}
+  .nav-login-menu{width:min(300px,calc(100vw - 32px))}
   .hero{width:calc(100% - 16px);border-radius:26px;padding:28px 0 12px}
   .hero .shell{grid-template-columns:1fr;gap:26px}
   .hero-art{aspect-ratio:1.3;border-radius:20px}
@@ -648,6 +660,17 @@ function seoTags(title, seo) {
 <meta name="twitter:card" content="summary_large_image">
 ${(seo.jsonLd || []).map(jsonLdScript).join('\n')}`;
 }
+// Menu « Se connecter » : un choix entre l'espace famille et l'espace nzonzi (sans JavaScript : <details>).
+const loginMenu = `<details class="nav-login"><summary class="btn">${icon('lock')}Se connecter</summary>
+  <div class="nav-login-menu">
+    <a href="/famille/connexion"><strong>Espace famille</strong><span>Suivre mes demandes et ma réservation</span></a>
+    <a href="/partenaire/connexion"><strong>Espace nzonzi</strong><span>Mon profil, les demandes des familles</span></a>
+    <p>Pas encore de compte ? <a href="/famille/inscription">Famille</a> · <a href="/partenaire/inscription">Nzonzi</a></p>
+  </div></details>
+<script>
+document.addEventListener('click', e => { for (const d of document.querySelectorAll('.nav-login[open]')) if (!d.contains(e.target)) d.open = false; });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') for (const d of document.querySelectorAll('.nav-login[open]')) { d.open = false; d.querySelector('summary').focus(); } });
+</script>`;
 function layout(title, main, options = {}) {
   const { space = false, seo = null } = options;
   const fullTitle = seo?.fullTitle || `${title} · Mon Nzonzi`;
@@ -657,7 +680,7 @@ function layout(title, main, options = {}) {
       ? `<a href="/">Voir les nzonzi</a><a class="btn secondary" href="/cdn-cgi/access/logout">Se déconnecter</a>`
       // Espace nzonzi : compte avec mot de passe (worker/nzonzi-account.js).
       : `<a href="/">Voir les nzonzi</a><form method="post" action="/partenaire/deconnexion" class="nav-logout"><button class="btn secondary" type="submit">Se déconnecter</button></form>`
-    : `<a href="/#nzonzi">Les nzonzi</a><a href="/#comment">Comment ça marche</a><a href="/blog">Blog</a><a href="/famille">Espace famille</a><a class="btn secondary nav-partner" href="/partenaire">Vous êtes nzonzi ?</a>`;
+    : `<a href="/#nzonzi">Les nzonzi</a><a href="/#comment">Comment ça marche</a><a href="/blog">Blog</a>${loginMenu}<a class="btn secondary nav-partner" href="/partenaire/inscription">Vous êtes nzonzi ?</a>`;
   return `<!doctype html>
 <html lang="fr">
 <head>
