@@ -103,14 +103,14 @@ const group=(dim,rows)=>rows.map(([label,visits,count])=>({count,sum:{visits},di
 globalThis.fetch=async(url,init={})=>{
  seen.push({url:String(url),auth:init.headers?.Authorization,body:init.body});
  if(String(url).endsWith('/rum/site_info/list?per_page=100'))return Response.json({success:true,result:[{site_tag:'aaaa1111bbbb2222cccc3333dddd4444',site_token:'0123456789abcdef0123456789abcdef',rules:[{host:'mon-nzonzi.fr'}]}]});
- return Response.json({data:{viewer:{accounts:[{week:[{count:40,sum:{visits:12}}],month:[{count:150,sum:{visits:55}}],
+ return Response.json({data:{viewer:{accounts:[{live:[{count:4,sum:{visits:2}}],today:[{count:20,sum:{visits:7}}],livePages:group('requestPath',[['/blog',1,3]]),week:[{count:40,sum:{visits:12}}],month:[{count:150,sum:{visits:55}}],
   days:group('date',[['2026-12-04',3,9]]),pages:group('requestPath',[['/',30,80]]),
   sources:group('refererHost',[['l.instagram.com',20,40],['mon-nzonzi.fr',10,50],['',5,7]]),
   countries:group('countryName',[['FR',50,140]]),devices:group('deviceType',[['mobile',45,120]])}]}}});
 };
 Object.assign(env,{CF_ANALYTICS_API_TOKEN:'jeton-api-test',CF_ACCOUNT_ID:'0123456789abcdef0123456789abcdef',CF_WEB_ANALYTICS_TOKEN:'0123456789abcdef0123456789abcdef'});
 const visits=await (await call('/api/admin/visites','admin')).json();
-assert.equal(visits.configured,true);assert.deepEqual(visits.week,{visits:12,views:40});assert.deepEqual(visits.month,{visits:55,views:150});
+assert.equal(visits.configured,true);assert.deepEqual(visits.live,{visits:2,views:4});assert.deepEqual(visits.today,{visits:7,views:20});assert.equal(visits.livePages[0].label,'/blog');assert.deepEqual(visits.week,{visits:12,views:40});assert.deepEqual(visits.month,{visits:55,views:150});
 assert.deepEqual(visits.days,[{date:'2026-12-04',visits:3,views:9}]);
 assert.deepEqual(visits.sources.map(s=>s.label),['l.instagram.com','']);
 assert.equal(visits.devices[0].label,'mobile');

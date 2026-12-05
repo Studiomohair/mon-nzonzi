@@ -98,9 +98,10 @@ export async function adminVisitsApi(request,env,now=Date.now()){
   if(!site)return json({configured:true,error:'Site introuvable dans Cloudflare Web Analytics. Ajoute le secret CF_WEB_ANALYTICS_SITE_TAG.'});
   const until=new Date(now).toISOString();const since=days=>new Date(now-days*864e5).toISOString();
   const filter=days=>`{siteTag:${JSON.stringify(site)},datetime_geq:"${since(days)}",datetime_lt:"${until}"}`;
+  const midnight=new Date(new Date(now).toLocaleString('en-US',{timeZone:'Europe/Paris'}));const parisToday=(now-(midnight.getHours()*36e5+midnight.getMinutes()*6e4+midnight.getSeconds()*1e3))/864e5;
   const group=(name,days,limit,dimension,order)=>`${name}:rumPageloadEventsAdaptiveGroups(filter:${filter(days)},limit:${limit}${order?`,orderBy:[${order}]`:''}){count sum{visits}${dimension?` dimensions{${dimension}}`:''}}`;
   const query=`{viewer{accounts(filter:{accountTag:${JSON.stringify(account)}}){${[
-   group('week',7,1),group('month',30,1),group('days',30,40,'date','date_ASC'),
+   group('live',30/1440,1),group('today',parisToday,1),group('livePages',30/1440,5,'requestPath','count_DESC'),group('week',7,1),group('month',30,1),group('days',30,40,'date','date_ASC'),
    group('pages',30,10,'requestPath','count_DESC'),group('sources',30,12,'refererHost','count_DESC'),
    group('countries',30,8,'countryName','count_DESC'),group('devices',30,5,'deviceType','count_DESC'),
   ].join(' ')}}}}`;
@@ -113,7 +114,7 @@ export async function adminVisitsApi(request,env,now=Date.now()){
   const a=data?.data?.viewer?.accounts?.[0]||{};
   const num=g=>({visits:Number(g?.sum?.visits)||0,views:Number(g?.count)||0});
   const list=(rows,key)=>(rows||[]).map(r=>({label:String(r.dimensions?.[key]??''),...num(r)}));
-  return json({configured:true,week:num(a.week?.[0]),month:num(a.month?.[0]),days:list(a.days,'date').map(d=>({date:d.label,visits:d.visits,views:d.views})),
+  return json({configured:true,at:until,live:num(a.live?.[0]),today:num(a.today?.[0]),livePages:list(a.livePages,'requestPath'),week:num(a.week?.[0]),month:num(a.month?.[0]),days:list(a.days,'date').map(d=>({date:d.label,visits:d.visits,views:d.views})),
    pages:list(a.pages,'requestPath'),sources:list(a.sources,'refererHost').filter(r=>!/(^|\.)mon-nzonzi\.fr$/.test(r.label)),
    countries:list(a.countries,'countryName'),devices:list(a.devices,'deviceType')});
  }catch{return json({configured:true,error:'Statistiques Cloudflare indisponibles pour le moment.'});}
