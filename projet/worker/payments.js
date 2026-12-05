@@ -1,4 +1,4 @@
-import { PAYMENT_RULES, SITE_ORIGIN, adminEmails, bookingsActiveFor, conversationToken, mailColors, maskContacts, stripeKeyMode, catalogHeaders, escapeHtml, formatDate, icon, layout, mailButton, mailDetails, paymentRulesHtml, sendMail } from './catalog.js';
+import { CEREMONY_TYPES, PAYMENT_RULES, SITE_ORIGIN, adminEmails, bookingsActiveFor, ceremonyDates, ceremonyPhrase, ceremonyType, conversationToken, mailColors, maskContacts, stripeKeyMode, catalogHeaders, escapeHtml, formatDate, icon, layout, mailButton, mailDetails, paymentRulesHtml, sendMail } from './catalog.js';
 
 // ——— Réservation et paiement sur la plateforme (Stripe Connect, comptes Express) ———
 // 1. La famille envoie une demande depuis la fiche (formulaire existant).
@@ -201,13 +201,21 @@ export async function partnerBookings(env, url, userId, email, requests) {
     const again = b ? `<p class="note">${b.status === 'declined' ? 'Vous avez refusé cette demande.' : 'La réservation précédente a été annulée.'}</p>` : '';
     if (!ready) { extras.set(r.reference, `<div class="booking">${again}<p class="note">Pour accepter cette demande et que la famille réserve sur Mon Nzonzi, <a class="link" href="#paiements">activez d’abord vos paiements</a>.</p></div>`); continue; }
     const date = /^\d{4}-\d{2}-\d{2}$/.test(r.ceremony_date || '') ? r.ceremony_date : '';
+    const engagement = /^\d{4}-\d{2}-\d{2}$/.test(r.engagement_date || '') ? r.engagement_date : '';
+    const kind = ceremonyType(r.ceremony_type);
+    const dateField = kind === 'both'
+      ? `<label class="field"><span>Date des fiançailles</span><input type="date" name="engagement" required value="${escapeHtml(engagement)}" min="${payToday()}"></label>
+          <label class="field"><span>Date de la dot</span><input type="date" name="date" required value="${escapeHtml(date)}" min="${payToday()}"></label>`
+      : `<label class="field"><span>Date ${kind === 'fiancailles' ? 'des fiançailles' : 'de la dot'}</span><input type="date" name="date" required value="${escapeHtml(date)}" min="${payToday()}"></label>`;
+    const priceHelp = kind === 'both' ? '' : `<p class="note">La famille ne demande que ${kind === 'fiancailles' ? 'les fiançailles' : 'la dot'} : adaptez le prix de votre forfait si besoin.</p>`;
     extras.set(r.reference, `<div class="booking">${again}
       <details class="booking-accept"><summary class="btn">Accepter et fixer le prix</summary>
       <form class="booking-form" data-ref="${escapeHtml(r.reference)}" novalidate>
         <div class="two-fields">
-          <label class="field"><span>Date de la cérémonie</span><input type="date" name="date" required value="${escapeHtml(date)}" min="${payToday()}"></label>
-          <label class="field"><span>Prix de votre fiche (€)</span><input name="base" inputmode="decimal" required value="${fiche ? String(fiche / 100).replace('.', ',') : ''}"></label>
+          ${dateField}
+          <label class="field"><span>${kind === 'both' ? 'Votre forfait fiançailles + dot (€)' : 'Prix (€)'}</span><input name="base" inputmode="decimal" required value="${fiche ? String(fiche / 100).replace('.', ',') : ''}"></label>
         </div>
+        ${priceHelp}${kind === 'both' ? '<p class="note">Une seule réservation pour les deux cérémonies. Le solde se paie avant la dot et vous est versé après la dot.</p>' : ''}
         <label class="field"><span>Frais de déplacement ou options (€) <span class="optional">(facultatif)</span></span><input name="extra" inputmode="decimal" placeholder="0"></label>
         <p class="price-box" aria-live="polite"><span>La famille paie <strong class="b-total">—</strong><br><span class="note">acompte à la réservation : <span class="b-deposit">—</span> · vous recevez au total <span class="b-net">—</span> (commission 15 % : <span class="b-fee">—</span>)</span></span></p>
         <label class="field"><span>Message pour la famille <span class="optional">(facultatif)</span></span><textarea name="note" maxlength="${PAY_NOTE_MAX}" placeholder="Ex. Je serai présent dès 14 h pour préparer l’échange avec la famille de la mariée."></textarea></label>
@@ -269,10 +277,11 @@ export async function partnerBookings(env, url, userId, email, requests) {
         event.preventDefault();
         const status = form.querySelector('.b-status'), button = form.querySelector('button[type=submit]');
         if (!form.elements.date.value) { say(status, 'Indiquez la date de la cérémonie.'); form.elements.date.focus(); return; }
+        if (form.elements.engagement && !form.elements.engagement.value) { say(status, 'Indiquez la date des fiançailles.'); form.elements.engagement.focus(); return; }
         const total = (cents(form.elements.base.value) || 0) + (cents(form.elements.extra.value) || 0);
         if (!cents(form.elements.base.value) || cents(form.elements.extra.value) === null || total < ${PAY_MIN_CENTS} || total > ${PAY_MAX_CENTS}) { say(status, 'Vérifiez les montants (total entre ${PAY_MIN_CENTS / 100} € et ${PAY_MAX_CENTS / 100} €).'); return; }
         button.disabled = true; say(status, 'Envoi…');
-        try { await post('/api/reservations', { action: 'accept', reference: form.dataset.ref, date: form.elements.date.value, base: form.elements.base.value, extra: form.elements.extra.value, note: form.elements.note.value }); window.location.reload(); }
+        try { await post('/api/reservations', { action: 'accept', reference: form.dataset.ref, date: form.elements.date.value, engagement: form.elements.engagement ? form.elements.engagement.value : '', base: form.elements.base.value, extra: form.elements.extra.value, note: form.elements.note.value }); window.location.reload(); }
         catch (error) { say(status, error.message); button.disabled = false; }
       });
     }
@@ -300,9 +309,9 @@ function payBookingState(b) {
     : `Acompte de ${payEuro(b.deposit_cents)} payé le ${day(b.deposit_paid_at)} : ${payEuro(partNet(b, 'deposit'))} vous seront versés le ${day(depositDueAt(b))}.`;
   const balanceOpen = payWindowOpen(b.ceremony_date) ? 'dès maintenant' : 'à partir du ' + payFmtDay(payOpensOn(b.ceremony_date));
   const lines = {
-    accepted: `Réservation acceptée pour ${payEuro(b.amount_cents)} (cérémonie du ${payFmtDay(b.ceremony_date)}). La famille a reçu le lien pour payer l’acompte de ${payEuro(b.deposit_cents)}.`,
+    accepted: `Réservation acceptée pour ${payEuro(b.amount_cents)} (${ceremonyDates(b, payFmtDay)}). La famille a reçu le lien pour payer l’acompte de ${payEuro(b.deposit_cents)}.`,
     reserved: `${depositLine} Solde de ${payEuro(b.balance_cents)} : la famille peut le payer ${balanceOpen}.`,
-    paid: `${depositLine} Solde de ${payEuro(b.balance_cents)} payé le ${b.balance_paid_at ? day(b.balance_paid_at) : ''} : ${payEuro(partNet(b, 'balance'))} vous seront versés après la cérémonie du ${payFmtDay(b.ceremony_date)}, quand la famille l’aura confirmée.`,
+    paid: `${depositLine} Solde de ${payEuro(b.balance_cents)} payé le ${b.balance_paid_at ? day(b.balance_paid_at) : ''} : ${payEuro(partNet(b, 'balance'))} vous seront versés après ${payAfter(b)} du ${payFmtDay(b.ceremony_date)}, quand la famille l’aura confirmée.`,
     disputed: `La famille a signalé un problème après la cérémonie. L’équipe Mon Nzonzi vous contacte. Le versement de ${payEuro(partNet(b, 'balance'))} est suspendu.`,
     released: `Tout vous a été versé : ${payEuro(payNetAll(b))}.`,
     refunded: `La famille a été remboursée (${payEuro(payRefundedAll(b))}).`,
@@ -349,7 +358,7 @@ export async function partnerPaymentsApi(request, env, url, ctx, userId, email) 
           created = await stripeCall(env, 'POST', '/accounts', {
             type: 'express', country: 'FR', email, default_currency: 'eur',
             capabilities: { card_payments: { requested: true }, transfers: { requested: true } },
-            business_profile: { mcc: '7299', product_description: 'Accompagnement des cérémonies de dot (nzonzi) réservé via Mon Nzonzi', url: mine?.published_json && mine.slug ? url.origin + '/nzonzi/' + mine.slug : undefined },
+            business_profile: { mcc: '7299', product_description: 'Accompagnement des fiançailles et cérémonies de dot (nzonzi) réservé via Mon Nzonzi', url: mine?.published_json && mine.slug ? url.origin + '/nzonzi/' + mine.slug : undefined },
             metadata: { user_id: userId },
           }, 'account-' + livemode + '-' + userId);
         } catch (err) {
@@ -397,16 +406,16 @@ export async function partnerPaymentsApi(request, env, url, ctx, userId, email) 
     if (input.action !== 'accept' && input.action !== 'decline') return payJson({ error: 'Requête invalide.' }, 400);
     const { reference } = input;
     if (typeof reference !== 'string' || !reference || reference.length > 100) return payJson({ error: 'Requête invalide.' }, 400);
-    const req = await env.DB.prepare("SELECT c.reference, c.family_name, c.family_email, c.ceremony_city, c.ceremony_date, p.slug, p.published_json, p.profile_json FROM contact_requests c JOIN nzozi_profiles p ON p.slug = c.profile_slug WHERE c.reference = ? AND p.user_id = ? AND c.status != 'pending'").bind(reference, userId).first();
+    const req = await env.DB.prepare("SELECT c.reference, c.family_name, c.family_email, c.ceremony_city, c.ceremony_date, c.ceremony_type, c.engagement_date, p.slug, p.published_json, p.profile_json FROM contact_requests c JOIN nzozi_profiles p ON p.slug = c.profile_slug WHERE c.reference = ? AND p.user_id = ? AND c.status != 'pending'").bind(reference, userId).first();
     if (!req) return payJson({ error: 'Demande introuvable.' }, 404);
     const active = await env.DB.prepare("SELECT id FROM bookings WHERE reference = ? AND status NOT IN ('cancelled', 'declined')").bind(reference).first();
     if (active) return payJson({ error: 'Cette demande a déjà une réservation en cours.' }, 409);
     const now = new Date().toISOString();
-    const base = { id: crypto.randomUUID(), token: payToken(), reference, profile_slug: req.slug, user_id: userId, family_name: req.family_name, family_email: req.family_email, ceremony_city: req.ceremony_city, livemode, created_at: now, published_json: req.published_json, profile_json: req.profile_json };
-    const insert = (b, status) => env.DB.prepare('INSERT INTO bookings (id, token, reference, profile_slug, user_id, family_name, family_email, ceremony_date, ceremony_city, base_cents, extra_cents, amount_cents, deposit_cents, balance_cents, note, livemode, account_id, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-      .bind(b.id, b.token, b.reference, b.profile_slug, b.user_id, b.family_name, b.family_email, b.ceremony_date, b.ceremony_city, b.base_cents, b.extra_cents, b.amount_cents, b.deposit_cents, b.balance_cents, b.note, b.livemode, b.account_id, status, b.created_at).run();
+    const base = { id: crypto.randomUUID(), token: payToken(), reference, profile_slug: req.slug, user_id: userId, family_name: req.family_name, family_email: req.family_email, ceremony_city: req.ceremony_city, ceremony_type: ceremonyType(req.ceremony_type), engagement_date: '', livemode, created_at: now, published_json: req.published_json, profile_json: req.profile_json };
+    const insert = (b, status) => env.DB.prepare('INSERT INTO bookings (id, token, reference, profile_slug, user_id, family_name, family_email, ceremony_date, ceremony_type, engagement_date, ceremony_city, base_cents, extra_cents, amount_cents, deposit_cents, balance_cents, note, livemode, account_id, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .bind(b.id, b.token, b.reference, b.profile_slug, b.user_id, b.family_name, b.family_email, b.ceremony_date, b.ceremony_type, b.engagement_date, b.ceremony_city, b.base_cents, b.extra_cents, b.amount_cents, b.deposit_cents, b.balance_cents, b.note, b.livemode, b.account_id, status, b.created_at).run();
     if (input.action === 'decline') {
-      await insert({ ...base, ceremony_date: req.ceremony_date || '', base_cents: 0, extra_cents: 0, amount_cents: 0, deposit_cents: 0, balance_cents: 0, note: '', account_id: '' }, 'declined');
+      await insert({ ...base, ceremony_date: req.ceremony_date || '', engagement_date: req.engagement_date || '', base_cents: 0, extra_cents: 0, amount_cents: 0, deposit_cents: 0, balance_cents: 0, note: '', account_id: '' }, 'declined');
       await payLater(ctx, sendMail(env, payFamilyMail(base, 'declined', url.origin)));
       return payJson({ status: 'declined' });
     }
@@ -416,6 +425,13 @@ export async function partnerPaymentsApi(request, env, url, ctx, userId, email) 
     const note = typeof input.note === 'string' ? input.note.trim() : '';
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(payDay(date)) || new Date(payDay(date)).toISOString().slice(0, 10) !== date) return payJson({ error: 'Vérifiez la date de la cérémonie.' }, 400);
     if (date < payToday() || payDay(date) - Date.now() > 3 * 365 * PAY_DAY_MS) return payJson({ error: 'La date de la cérémonie doit être à venir (3 ans au plus).' }, 400);
+    // Fiançailles et dot : la date des fiançailles est indiquée pour information ; les paiements suivent la date de la dot.
+    let engagement = '';
+    if (base.ceremony_type === 'both') {
+      engagement = String(input.engagement || '');
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(engagement) || Number.isNaN(payDay(engagement)) || new Date(payDay(engagement)).toISOString().slice(0, 10) !== engagement) return payJson({ error: 'Vérifiez la date des fiançailles.' }, 400);
+      if (engagement < payToday() || engagement > date) return payJson({ error: 'Les fiançailles doivent être à venir et avoir lieu avant la dot (ou le même jour).' }, 400);
+    }
     if (!baseCents || extraCents === null) return payJson({ error: 'Vérifiez les montants.' }, 400);
     const amount = baseCents + extraCents;
     if (amount < PAY_MIN_CENTS || amount > PAY_MAX_CENTS) return payJson({ error: `Le total doit être entre ${PAY_MIN_CENTS / 100} € et ${PAY_MAX_CENTS / 100} €.` }, 400);
@@ -424,7 +440,7 @@ export async function partnerPaymentsApi(request, env, url, ctx, userId, email) 
     if (account && !payAccountReady(account)) account = await payRefreshAccount(env, account);
     if (!payAccountReady(account)) return payJson({ error: 'Terminez d’abord votre inscription Stripe.' }, 409);
     const deposit = payDeposit(amount);
-    const booking = { ...base, ceremony_date: date, base_cents: baseCents, extra_cents: extraCents, amount_cents: amount, deposit_cents: deposit, balance_cents: amount - deposit, note, account_id: account.account_id, status: 'accepted' };
+    const booking = { ...base, ceremony_date: date, engagement_date: engagement, base_cents: baseCents, extra_cents: extraCents, amount_cents: amount, deposit_cents: deposit, balance_cents: amount - deposit, note, account_id: account.account_id, status: 'accepted' };
     await insert(booking, 'accepted');
     const sent = await sendMail(env, payFamilyMail(booking, 'accepted', url.origin));
     return payJson({ id: booking.id, status: 'accepted', emailed: sent, link: url.origin + '/reservation/' + booking.token });
@@ -440,6 +456,11 @@ export async function partnerPaymentsApi(request, env, url, ctx, userId, email) 
 async function payBooking(env, where, ...args) {
   return env.DB.prepare(`SELECT b.*, p.published_json, p.profile_json, c.family_phone, t.token AS talk_token FROM bookings b LEFT JOIN nzozi_profiles p ON p.user_id = b.user_id LEFT JOIN contact_requests c ON c.reference = b.reference LEFT JOIN conversations t ON t.reference = b.reference WHERE ${where}`).bind(...args).first();
 }
+// Fiançailles et dot : une seule réservation (forfait). Le calendrier des paiements suit ceremony_date, la date de la dot.
+const payCeremonyLine = row => [ceremonyDates(row, payFmtDay), row.ceremony_city].filter(Boolean).join(' · ');
+// « la cérémonie de dot du 14 août 2027 », « les fiançailles du 3 mai 2027 », « les fiançailles et la dot (dot du 14 août 2027) ».
+const payWhat = row => { const d = payFmtDay(row.ceremony_date); return ({ dot: 'la cérémonie de dot du ' + d, fiancailles: 'les fiançailles du ' + d, both: 'les fiançailles et la dot (dot du ' + d + ')' })[ceremonyType(row.ceremony_type)]; };
+const payAfter = row => ceremonyType(row.ceremony_type) === 'both' ? 'la dot' : ceremonyType(row.ceremony_type) === 'fiancailles' ? 'les fiançailles' : 'la cérémonie';
 const payNz = row => { try { return JSON.parse(row.published_json || row.profile_json); } catch { return { firstName: 'Votre nzonzi', lastName: '' }; } };
 const testLine = test => test ? '<p style="margin:0 0 14px;padding:10px 14px;border:1px dashed #8C3D20;border-radius:10px;background:#F3E1D9;font-size:13px"><strong>Mode test</strong> · aucun vrai paiement.</p>' : '';
 const payH1 = (lead, strong) => `<h1 style="margin:0 0 14px;font-size:26px;line-height:1.2;font-weight:normal">${lead} <strong>${strong}</strong></h1>`;
@@ -453,19 +474,19 @@ function payFamilyMail(row, step, origin) {
   const tag = test ? '[TEST] ' : '';
   const hi = `Bonjour ${escapeHtml(row.family_name)},`;
   const date = row.ceremony_date && !Number.isNaN(payDay(row.ceremony_date)) ? payFmtDay(row.ceremony_date) : '';
-  const summary = () => mailDetails([['Nzonzi', who], ['Cérémonie', [date, row.ceremony_city].filter(Boolean).join(' · ')], ['Prix', row.base_cents ? payEuro(row.base_cents) : ''], ['Frais', row.extra_cents ? payEuro(row.extra_cents) : ''], ['Total', payEuro(row.amount_cents)], ['Acompte', payEuro(row.deposit_cents) + ' à la réservation'], ['Solde', payEuro(row.balance_cents) + (date ? ' à partir du ' + payFmtDay(payOpensOn(row.ceremony_date)) : '')], ['Référence', payRef(row.id)]]);
+  const summary = () => mailDetails([['Nzonzi', who], ['Cérémonie', payCeremonyLine(row)], ['Prix', row.base_cents ? payEuro(row.base_cents) : ''], ['Frais', row.extra_cents ? payEuro(row.extra_cents) : ''], ['Total', payEuro(row.amount_cents)], ['Acompte', payEuro(row.deposit_cents) + ' à la réservation'], ['Solde', payEuro(row.balance_cents) + (date ? ' à partir du ' + payFmtDay(payOpensOn(row.ceremony_date)) : '')], ['Référence', payRef(row.id)]]);
   const note = row.note ? `<div style="margin:0 0 22px;padding:16px 18px;border-left:4px solid #8C3D20;background:#F6F4EF;border-radius:0 12px 12px 0;white-space:pre-wrap">${escapeHtml(row.note)}</div>` : '';
   const end = 'L’équipe Mon Nzonzi';
   if (step === 'accepted') {
-    const line = `Pour réserver, payez l’acompte de ${payEuro(row.deposit_cents)} sur Mon Nzonzi. Le solde (${payEuro(row.balance_cents)}) se paie à partir du ${payFmtDay(payOpensOn(row.ceremony_date))} : il reste bloqué et n’est versé à ${nz.firstName} qu’après la cérémonie, quand vous aurez confirmé que tout s’est bien passé.`;
+    const line = `Pour réserver, payez l’acompte de ${payEuro(row.deposit_cents)} sur Mon Nzonzi. Le solde (${payEuro(row.balance_cents)}) se paie à partir du ${payFmtDay(payOpensOn(row.ceremony_date))} : il reste bloqué et n’est versé à ${nz.firstName} qu’après ${payAfter(row)}, quand vous aurez confirmé que tout s’est bien passé.`;
     return {
       to: [row.family_email], subject: `${tag}${nz.firstName} a accepté votre demande`,
       html: `${testLine(test)}${payH1(hi, `${escapeHtml(nz.firstName)} a accepté votre demande.`)}${summary()}${note}<p style="margin:0 0 18px">${escapeHtml(line)}</p><p style="margin:0">${mailButton('Payer l’acompte de ' + payEuro(row.deposit_cents), link)}</p>`,
-      text: payText([`Bonjour ${row.family_name},`, '', `${who} a accepté votre demande.`, '', date ? `Cérémonie : ${date}` : '', `Total : ${payEuro(row.amount_cents)} (acompte ${payEuro(row.deposit_cents)}, solde ${payEuro(row.balance_cents)})`, row.note ? `Message : ${row.note}` : '', '', line, link, '', end]),
+      text: payText([`Bonjour ${row.family_name},`, '', `${who} a accepté votre demande.`, '', `Cérémonie : ${payCeremonyLine(row)}`, `Total : ${payEuro(row.amount_cents)} (acompte ${payEuro(row.deposit_cents)}, solde ${payEuro(row.balance_cents)})`, row.note ? `Message : ${row.note}` : '', '', line, link, '', end]),
     };
   }
   if (step === 'payable') {
-    const line = `Le solde de votre réservation (${payEuro(row.balance_cents)}) peut maintenant être réglé. Il reste bloqué et n’est versé à ${nz.firstName} qu’après la cérémonie, quand vous aurez confirmé que tout s’est bien passé.`;
+    const line = `Le solde de votre réservation (${payEuro(row.balance_cents)}) peut maintenant être réglé. Il reste bloqué et n’est versé à ${nz.firstName} qu’après ${payAfter(row)}, quand vous aurez confirmé que tout s’est bien passé.`;
     return {
       to: [row.family_email], subject: `${tag}Réglez le solde de votre réservation avec ${nz.firstName}`,
       html: `${testLine(test)}${payH1(hi, `vous pouvez régler le solde de votre réservation avec ${escapeHtml(nz.firstName)}.`)}<p style="margin:0 0 18px">${escapeHtml(line)}</p><p style="margin:0">${mailButton('Payer le solde de ' + payEuro(row.balance_cents), link)}</p>`,
@@ -492,15 +513,15 @@ function payFamilyMail(row, step, origin) {
     const when = formatDate.format(new Date(row[part + '_paid_at'] || Date.now()));
     const protect = part === 'deposit'
       ? `Votre réservation est confirmée. L’acompte est versé à ${nz.firstName} dans ${DEPOSIT_RELEASE_DAYS} jours (fin du délai de rétractation) pour préparer la cérémonie. Le solde (${payEuro(row.balance_cents)}) se paie à partir du ${payFmtDay(payOpensOn(row.ceremony_date))} : nous vous enverrons un email.`
-      : `Votre argent est protégé : le solde reste bloqué chez notre partenaire de paiement Stripe. ${nz.firstName} ne le reçoit qu’après la cérémonie, quand vous aurez confirmé que tout s’est bien passé. En cas de problème, vous pourrez nous le signaler.`;
+      : `Votre argent est protégé : le solde reste bloqué chez notre partenaire de paiement Stripe. ${nz.firstName} ne le reçoit qu’après ${payAfter(row)}, quand vous aurez confirmé que tout s’est bien passé. En cas de problème, vous pourrez nous le signaler.`;
     const contact = part === 'deposit' && (nz.contactEmail || nz.phone) ? `Pour préparer la cérémonie, vous pouvez joindre ${nz.firstName} : ${[nz.contactEmail, nz.phone].filter(Boolean).join(' · ')}.` : '';
     return {
       to: [row.family_email], subject: `${tag}Reçu de votre paiement · ${PART_LABEL[part]} · ${payEuro(amount)}`,
       html: `${testLine(test)}<p style="margin:0 0 6px;font-size:13px;letter-spacing:2px;text-transform:uppercase;color:#726B4F">Reçu de paiement</p>${payH1(`Merci ${escapeHtml(row.family_name)},`, part === 'deposit' ? 'votre réservation est confirmée.' : 'votre réservation est entièrement réglée.')}
-${mailDetails([['Référence', payRef(row.id)], ['Payé le', when], ['Objet', PART_LABEL[part] + ' · cérémonie de dot'], ['Nzonzi', who], ['Cérémonie', [date, row.ceremony_city].filter(Boolean).join(' · ')], ['Montant payé', payEuro(amount)], ['Dont commission', payEuro(payFee(amount)) + ' (Mon Nzonzi, 15 %)']])}
+${mailDetails([['Référence', payRef(row.id)], ['Payé le', when], ['Objet', PART_LABEL[part] + ' · ' + ceremonyPhrase(row.ceremony_type)], ['Nzonzi', who], ['Cérémonie', payCeremonyLine(row)], ['Montant payé', payEuro(amount)], ['Dont commission', payEuro(payFee(amount)) + ' (Mon Nzonzi, 15 %)']])}
 <p style="margin:0 0 18px">${escapeHtml(protect)}</p>${contact ? `<p style="margin:0 0 18px">${escapeHtml(contact)}</p>` : ''}
 <p style="margin:0">${mailButton('Voir ma réservation', link, true)}</p>`,
-      text: payText([`Bonjour ${row.family_name},`, '', 'Votre paiement est bien reçu. Merci !', '', `Référence : ${payRef(row.id)}`, `Payé le : ${when}`, `Objet : ${PART_LABEL[part]} · cérémonie de dot`, `Nzonzi : ${who}`, date ? `Cérémonie : ${date}` : '', `Montant payé : ${payEuro(amount)} (dont commission Mon Nzonzi 15 % : ${payEuro(payFee(amount))})`, '', protect, contact, '', `Votre réservation : ${link}`, '', end]),
+      text: payText([`Bonjour ${row.family_name},`, '', 'Votre paiement est bien reçu. Merci !', '', `Référence : ${payRef(row.id)}`, `Payé le : ${when}`, `Objet : ${PART_LABEL[part]} · ${ceremonyPhrase(row.ceremony_type)}`, `Nzonzi : ${who}`, `Cérémonie : ${payCeremonyLine(row)}`, `Montant payé : ${payEuro(amount)} (dont commission Mon Nzonzi 15 % : ${payEuro(payFee(amount))})`, '', protect, contact, '', `Votre réservation : ${link}`, '', end]),
     };
   }
   if (step === 'confirm') {
@@ -520,11 +541,11 @@ function payNzonziMail(env, row, step, origin) {
   const date = payFmtDay(row.ceremony_date);
   const space = origin + '/partenaire#demandes';
   const messages = {
-    'paid-deposit': [`${row.family_name} a réservé`, `${row.family_name} a payé l’acompte de ${payEuro(row.deposit_cents)} : la cérémonie du ${date} est réservée. Vous recevrez ${payEuro(partNet(row, 'deposit'))} le ${row.deposit_paid_at ? formatDate.format(new Date(depositDueAt(row))) : ''} (après le délai de rétractation de la famille). Coordonnées de la famille pour préparer la cérémonie : ${[row.family_email, row.family_phone].filter(Boolean).join(' · ')}.`],
-    'paid-balance': [`${row.family_name} a payé le solde`, `${row.family_name} a payé le solde de ${payEuro(row.balance_cents)} pour la cérémonie du ${date}. Vous recevrez ${payEuro(partNet(row, 'balance'))} après la cérémonie, dès que la famille l’aura confirmée (ou automatiquement ${RELEASE_AFTER_DAYS} jours après, sans réponse de sa part).`],
+    'paid-deposit': [`${row.family_name} a réservé`, `${row.family_name} a payé l’acompte de ${payEuro(row.deposit_cents)} : la réservation pour ${payWhat(row)} est confirmée. Vous recevrez ${payEuro(partNet(row, 'deposit'))} le ${row.deposit_paid_at ? formatDate.format(new Date(depositDueAt(row))) : ''} (après le délai de rétractation de la famille). Coordonnées de la famille pour préparer la cérémonie : ${[row.family_email, row.family_phone].filter(Boolean).join(' · ')}.`],
+    'paid-balance': [`${row.family_name} a payé le solde`, `${row.family_name} a payé le solde de ${payEuro(row.balance_cents)} pour ${payWhat(row)}. Vous recevrez ${payEuro(partNet(row, 'balance'))} après ${payAfter(row)}, dès que la famille l’aura confirmée (ou automatiquement ${RELEASE_AFTER_DAYS} jours après, sans réponse de sa part).`],
     'released-deposit': [`Acompte versé : ${payEuro(partNet(row, 'deposit'))}`, `L’acompte de la cérémonie avec ${row.family_name} (${date}) vous a été versé : ${payEuro(partNet(row, 'deposit'))}. Il arrive sur votre compte bancaire selon le calendrier de virement Stripe.`],
     released: [`Solde versé : ${payEuro(partNet(row, 'balance'))}`, `Le solde de la cérémonie avec ${row.family_name} (${date}) vous a été versé : ${payEuro(partNet(row, 'balance'))}. Il arrive sur votre compte bancaire selon le calendrier de virement Stripe (en général quelques jours).`],
-    disputed: [`${row.family_name} a signalé un problème`, `${row.family_name} a signalé un problème pour la cérémonie du ${date}. Le versement du solde est suspendu le temps que l’équipe Mon Nzonzi échange avec vous et la famille. Nous vous contactons rapidement.`],
+    disputed: [`${row.family_name} a signalé un problème`, `${row.family_name} a signalé un problème pour ${payWhat(row)}. Le versement du solde est suspendu le temps que l’équipe Mon Nzonzi échange avec vous et la famille. Nous vous contactons rapidement.`],
     refunded: [`Remboursement de ${row.family_name}`, `Un remboursement de ${payEuro(row.last_refund || payRefundedAll(row))} a été fait à ${row.family_name} (cérémonie du ${date}). Motif : ${row.refund_reason || 'non précisé'}.`],
   };
   const [title, body] = messages[step];
@@ -552,7 +573,7 @@ function payView(row, state = {}) {
   const test = !row.livemode;
   const date = payFmtDay(row.ceremony_date);
   const paidLabel = part => row[part + '_paid_at'] ? ' · payé le ' + formatDate.format(new Date(row[part + '_paid_at'])) : '';
-  const details = [['Famille', row.family_name], ['Nzonzi', who], ['Cérémonie', [date, row.ceremony_city].filter(Boolean).join(' · ')], ['Prix', payEuro(row.base_cents)], ['Frais de déplacement ou options', row.extra_cents ? payEuro(row.extra_cents) : ''],
+  const details = [['Famille', row.family_name], ['Nzonzi', who], ['Cérémonie', payCeremonyLine(row)], ['Prix', payEuro(row.base_cents)], ['Frais de déplacement ou options', row.extra_cents ? payEuro(row.extra_cents) : ''],
     ['Acompte (' + PAYMENT_RULES.depositPercent + ' %)', payEuro(row.deposit_cents) + paidLabel('deposit')], ['Solde', payEuro(row.balance_cents) + (paidLabel('balance') || ' · à partir du ' + payFmtDay(payOpensOn(row.ceremony_date)))], ['Référence', payRef(row.id)]]
     .filter(([, v]) => v).map(([k, v]) => `<dt>${k}</dt><dd>${escapeHtml(v)}</dd>`).join('');
   const error = state.error ? `<div class="feedback error" role="alert">${escapeHtml(state.error)}</div>` : '';
@@ -563,8 +584,8 @@ function payView(row, state = {}) {
   } else if (due) {
     const amount = row[due + '_cents'];
     const intro = due === 'deposit'
-      ? `<p>Pour réserver ${escapeHtml(nz.firstName)}, payez l’acompte de <strong>${payEuro(amount)}</strong>. Il lui est versé ${DEPOSIT_RELEASE_DAYS} jours plus tard pour préparer la cérémonie. Le solde se paiera à partir du ${payFmtDay(payOpensOn(row.ceremony_date))} et restera bloqué jusqu’après la cérémonie.</p>`
-      : `<p>Acompte payé, merci. Vous pouvez maintenant régler le solde de <strong>${payEuro(amount)}</strong>. Il reste bloqué et n’est versé à ${escapeHtml(nz.firstName)} qu’après la cérémonie, quand vous aurez confirmé que tout s’est bien passé.</p>`;
+      ? `<p>Pour réserver ${escapeHtml(nz.firstName)}, payez l’acompte de <strong>${payEuro(amount)}</strong>. Il lui est versé ${DEPOSIT_RELEASE_DAYS} jours plus tard pour préparer la cérémonie. Le solde se paiera à partir du ${payFmtDay(payOpensOn(row.ceremony_date))} et restera bloqué jusqu’après ${payAfter(row)}.</p>`
+      : `<p>Acompte payé, merci. Vous pouvez maintenant régler le solde de <strong>${payEuro(amount)}</strong>. Il reste bloqué et n’est versé à ${escapeHtml(nz.firstName)} qu’après ${payAfter(row)}, quand vous aurez confirmé que tout s’est bien passé.</p>`;
     action = `${error}${state.cancelled ? '<div class="feedback" role="status">Paiement interrompu. Vous pouvez réessayer quand vous le souhaitez.</div>' : ''}
       <form method="post" class="pay-box"><input type="hidden" name="action" value="pay"><input type="hidden" name="part" value="${due}">
         ${intro}
@@ -584,7 +605,7 @@ function payView(row, state = {}) {
         <p class="note">Le solde reste bloqué. L’équipe Mon Nzonzi vous contacte, ainsi que ${escapeHtml(nz.firstName)}, pour trouver une solution (remboursement total ou partiel si besoin).</p>
       </form></details></div>`;
   } else if (row.status === 'paid') {
-    action = `<div class="feedback" role="status"><p><strong>Réservation entièrement réglée. Merci !</strong></p><p>Le solde reste bloqué chez Stripe jusqu’après la cérémonie. Le lendemain, nous vous demanderons si tout s’est bien passé avant de le verser à ${escapeHtml(nz.firstName)}.</p>${nz.contactEmail || nz.phone ? `<p>Pour préparer la cérémonie : ${escapeHtml([nz.contactEmail, nz.phone].filter(Boolean).join(' · '))}</p>` : ''}</div>`;
+    action = `<div class="feedback" role="status"><p><strong>Réservation entièrement réglée. Merci !</strong></p><p>Le solde reste bloqué chez Stripe jusqu’après ${payAfter(row)}. Le lendemain, nous vous demanderons si tout s’est bien passé avant de le verser à ${escapeHtml(nz.firstName)}.</p>${nz.contactEmail || nz.phone ? `<p>Pour préparer la cérémonie : ${escapeHtml([nz.contactEmail, nz.phone].filter(Boolean).join(' · '))}</p>` : ''}</div>`;
   } else {
     const texts = {
       accepted: 'La date de la cérémonie est passée sans réservation.',
@@ -690,7 +711,7 @@ export async function bookingRoute(request, env, token, ctx) {
       payment_method_types: ['card'],
       expires_at: Math.floor(Date.now() / 1000) + 3600,
       success_url: self + '?retour=ok', cancel_url: self + '?retour=annule',
-      line_items: [{ quantity: 1, price_data: { currency: 'eur', unit_amount: row[part + '_cents'], product_data: { name: `${PART_LABEL[part]} · cérémonie de dot du ${payFmtDay(row.ceremony_date)} avec ${nz.firstName} ${nz.lastName}`, description: 'Réservation via Mon Nzonzi, commission incluse. Référence ' + payRef(row.id) } } }],
+      line_items: [{ quantity: 1, price_data: { currency: 'eur', unit_amount: row[part + '_cents'], product_data: { name: `${PART_LABEL[part]} · ${payWhat(row)} avec ${nz.firstName} ${nz.lastName}`, description: 'Réservation via Mon Nzonzi, commission incluse. Référence ' + payRef(row.id) } } }],
       payment_intent_data: { description: `Mon Nzonzi · ${PART_LABEL[part].toLowerCase()} · réservation ${payRef(row.id)} · ${nz.firstName} ${nz.lastName}`, transfer_group: 'booking_' + row.id, metadata: { booking_id: row.id, part } },
       metadata: { booking_id: row.id, part },
     });
@@ -888,7 +909,7 @@ export async function adminPaymentsApi(request, env, url, ctx) {
       const part = (b, p) => ({ amount: b[p + '_cents'], paidAt: b[p + '_paid_at'], releasedAt: b[p + '_released_at'], refunded: b[p + '_refunded'], net: partNet(b, p), intent: b[p + '_intent'], dueAt: p === 'deposit' && b.deposit_paid_at && !b.deposit_released_at ? new Date(depositDueAt(b)).toISOString() : null });
       return payJson({
         mode, live: mode === 'live', enabledForAll: env.PAYMENTS_ENABLED === 'true', webhook: Boolean(env.STRIPE_WEBHOOK_SECRET), reasons: PAY_REFUND_REASONS, windowDays: PAY_WINDOW_DAYS, depositPercent: PAYMENT_RULES.depositPercent,
-        bookings: bookings.map(b => ({ id: b.id, ref: payRef(b.id), family: b.family_name, email: b.family_email, nzonzi: name(b), date: b.ceremony_date, city: b.ceremony_city, amount: b.amount_cents, status: b.status, createdAt: b.created_at, releasedBy: b.released_by, refunded: payRefundedAll(b), refundable: payRefundable(b), reason: b.refund_reason, dispute: b.dispute_message, disputedAt: b.disputed_at, note: b.note, deposit: part(b, 'deposit'), balance: part(b, 'balance'), canRelease: b.status === 'paid' || b.status === 'disputed' })),
+        bookings: bookings.map(b => ({ id: b.id, ref: payRef(b.id), family: b.family_name, email: b.family_email, nzonzi: name(b), date: b.ceremony_date, ceremony: ceremonyDates(b), city: b.ceremony_city, amount: b.amount_cents, status: b.status, createdAt: b.created_at, releasedBy: b.released_by, refunded: payRefundedAll(b), refundable: payRefundable(b), reason: b.refund_reason, dispute: b.dispute_message, disputedAt: b.disputed_at, note: b.note, deposit: part(b, 'deposit'), balance: part(b, 'balance'), canRelease: b.status === 'paid' || b.status === 'disputed' })),
         accounts: accounts.map(a => ({ nzonzi: name(a), email: a.email, account: a.account_id, ready: payAccountReady(a), payouts: Boolean(a.payouts_enabled), updatedAt: a.updated_at })),
       });
     }
@@ -958,7 +979,7 @@ export function adminPaymentsSection(env) {
       if (b.status === 'disputed') a.classList.add('late');
       a.append(mk('span', (states[b.status] || b.status) + (b.refunded ? ' · ' + eur(b.refunded) + ' remboursé' : ''), 'admin-state'), mk('h3', b.family + ' → ' + b.nzonzi));
       const dl = document.createElement('dl');
-      for (const [k, v] of [['Référence', b.ref], ['Cérémonie', [day(b.date), b.city].filter(Boolean).join(' · ')], ['Total', eur(b.amount)], ['Acompte', partLine(b.deposit, '')], ['Solde', partLine(b.balance, '')], ['Email famille', b.email], ['Acceptée le', date(b.createdAt)], ['Problème signalé', b.dispute ? date(b.disputedAt) + ' · ' + b.dispute : ''], ['Fin', b.releasedBy ? by[b.releasedBy] : ''], ['Motif du remboursement', b.reason], ['Message du nzonzi', b.note]]) if (v) dl.append(mk('dt', k), mk('dd', v.trim()));
+      for (const [k, v] of [['Référence', b.ref], ['Cérémonie', [b.ceremony || day(b.date), b.city].filter(Boolean).join(' · ')], ['Total', eur(b.amount)], ['Acompte', partLine(b.deposit, '')], ['Solde', partLine(b.balance, '')], ['Email famille', b.email], ['Acceptée le', date(b.createdAt)], ['Problème signalé', b.dispute ? date(b.disputedAt) + ' · ' + b.dispute : ''], ['Fin', b.releasedBy ? by[b.releasedBy] : ''], ['Motif du remboursement', b.reason], ['Message du nzonzi', b.note]]) if (v) dl.append(mk('dt', k), mk('dd', v.trim()));
       a.append(dl);
       const actions = mk('div', '', 'admin-actions');
       for (const [p, label] of [[b.deposit, 'acompte'], [b.balance, 'solde']]) if (p.intent) { const l = mk('a', 'Stripe : ' + label, 'btn secondary'); l.href = 'https://dashboard.stripe.com/' + (data.live ? '' : 'test/') + 'payments/' + encodeURIComponent(p.intent); l.target = '_blank'; l.rel = 'noopener'; actions.append(l); }

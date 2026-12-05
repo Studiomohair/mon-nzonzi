@@ -389,6 +389,36 @@ saved = db.prepare('SELECT * FROM messages WHERE reference = ? ORDER BY id DESC'
 assert.equal(saved.masked, 0);
 assert.match(saved.body, /06 11 22 33 44/);
 
+// Fiançailles et dot avec le même nzonzi : une seule réservation (forfait), paiements calés sur la date de la dot.
+const pair = await contact({ email: 'cinq@example.test', nom: 'Famille Malonga', ceremonie: 'both', date_fiancailles: isoDay(40), date: isoDay(150) });
+html = await page('/partenaire', 'nzonzi');
+assert.match(html, /Fiançailles le .+ · Dot le /);
+assert.match(html, /name="engagement"/);
+assert.match(html, /Votre forfait fiançailles \+ dot/);
+for (const bad of [{ engagement: '' }, { engagement: isoDay(200) }, { engagement: '2020-01-01' }]) {
+  assert.equal((await api('/api/reservations', 'nzonzi', 'POST', { action: 'accept', reference: pair, date: isoDay(150), base: '500', ...bad })).status, 400, JSON.stringify(bad));
+}
+sent.length = 0;
+r = await api('/api/reservations', 'nzonzi', 'POST', { action: 'accept', reference: pair, date: isoDay(150), engagement: isoDay(45), base: '500' });
+assert.equal(r.status, 200);
+b = booking((await r.json()).id);
+assert.equal(b.ceremony_type, 'both');
+assert.equal(b.engagement_date, isoDay(45));
+assert.equal(b.ceremony_date, isoDay(150));
+assert.equal(b.deposit_cents, 15000);
+assert.match(sent[0].textContent, /Cérémonie : Fiançailles le .+ · Dot le /);
+assert.match(sent[0].textContent, /qu’après la dot/);
+assert.match(await page('/reservation/' + b.token), /Fiançailles le /);
+assert.equal((await api('/api/reservations', 'nzonzi', 'POST', { action: 'accept', reference: pair, date: isoDay(150), engagement: isoDay(45), base: '500' })).status, 409, 'une seule réservation pour les deux cérémonies');
+// Fiançailles seules : le nzonzi adapte son prix, une seule date.
+const engagedOnly = await contact({ email: 'six@example.test', nom: 'Famille Nkounkou', ceremonie: 'fiancailles', date_fiancailles: isoDay(70) });
+assert.match(await page('/partenaire', 'nzonzi'), /La famille ne demande que les fiançailles/);
+r = await api('/api/reservations', 'nzonzi', 'POST', { action: 'accept', reference: engagedOnly, date: isoDay(70), base: '200' });
+assert.equal(r.status, 200);
+b = booking((await r.json()).id);
+assert.equal(b.ceremony_type, 'fiancailles');
+assert.equal(b.engagement_date, '');
+
 // CGU : section paiement seulement quand les paiements sont ouverts à tous.
 assert.match(await page('/cgu', null, { ...env, PAYMENTS_ENABLED: 'true' }), /Paiement, annulation et remboursement/);
 assert.doesNotMatch(await page('/cgu', null, env), /Paiement, annulation et remboursement/);

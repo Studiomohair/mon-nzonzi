@@ -136,3 +136,12 @@ Pour envoyer une demande depuis une fiche, la famille crée un compte gratuit : 
 - 01/12/2026 : `/famille` devient un tableau de bord à onglets (« Tableau de bord / Mon profil / Mes demandes », comme l’espace nzonzi) ; la page dédiée `/famille/profil` regroupe nom et téléphone, changement d’adresse email (mot de passe demandé, code à 6 chiffres envoyé à la nouvelle adresse et lié à elle ; l’ancienne adresse est prévenue ; les demandes, réservations et avis de la famille passent à la nouvelle adresse ; autres appareils déconnectés), mot de passe, déconnexion et suppression du compte. Aucune migration.
 - Aucun réglage Cloudflare : `/famille` ne doit **pas** être protégé par Cloudflare Access (l’application « Espace nzonzi » couvre seulement `/partenaire` et `/api`). Sans Brevo, l’espace famille et le formulaire de contact restent fermés.
 - Les liens personnels déjà envoyés par email (`/reservation/…`, `/echange/…`, `/avis/…`) fonctionnent toujours sans connexion.
+
+## Fiançailles et dot (05/12/2026)
+
+Un nzonzi accompagne souvent la même famille aux fiançailles puis à la dot. Choix de la propriétaire : **forfait unique**.
+
+- Fiche : le prix affiché est le « Forfait fiançailles + dot ». Les nzonzi déjà inscrits doivent vérifier que leur montant correspond bien aux deux cérémonies.
+- Demande de la famille : « Pour quelle cérémonie ? » Dot, Fiançailles, ou Fiançailles et dot, avec la date de chacune (facultatives). Les anciens formulaires sans ce choix comptent comme « Dot ».
+- Réservation : **une seule** par demande, même pour les deux cérémonies. Le calendrier des paiements suit la date de la dot (`ceremony_date`) : acompte de 30 % à la réservation, solde à partir de J-80 avant la dot, versé après la dot quand la famille confirme. La date des fiançailles (`engagement_date`) est indiquée pour information. Pour une seule cérémonie, le nzonzi adapte le prix en acceptant.
+- Migration `0010_ceremony_type.sql` (ajout de colonnes, appliquée automatiquement au déploiement). Aucun réglage Cloudflare ni Stripe. Contrôles : `node scripts/check-contact.mjs`, `node scripts/check-payments.mjs`.

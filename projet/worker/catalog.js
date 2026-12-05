@@ -66,6 +66,23 @@ const siteAssetRoutes = new Map([
 const commissionShare = 0.85;
 const formatEuro = new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR', maximumFractionDigits: 2, minimumFractionDigits: 0 });
 const formatDate = new Intl.DateTimeFormat('fr-FR', { dateStyle: 'long', timeZone: 'Europe/Paris' });
+// Cérémonies d'une demande : la dot, les fiançailles, ou les deux avec le même nzonzi (forfait unique).
+// Pour « both », ceremony_date est la date de la dot (calendrier des paiements) et engagement_date celle des fiançailles.
+export const CEREMONY_TYPES = { dot: 'Dot', fiancailles: 'Fiançailles', both: 'Fiançailles et dot' };
+export const ceremonyType = value => Object.hasOwn(CEREMONY_TYPES, value || '') ? value : 'dot';
+// « cérémonie de dot », « fiançailles », « fiançailles et dot » (dans une phrase).
+export const ceremonyPhrase = value => ({ dot: 'cérémonie de dot', fiancailles: 'fiançailles', both: 'fiançailles et dot' })[ceremonyType(value)];
+// Dates lisibles d'une demande ou d'une réservation : « Fiançailles le 3 mai 2027 · Dot le 14 août 2027 ».
+export function ceremonyDates(row, format = d => formatDate.format(new Date(d + 'T12:00:00Z'))) {
+  const type = ceremonyType(row.ceremony_type);
+  const valid = d => /^\d{4}-\d{2}-\d{2}$/.test(d || '');
+  const main = valid(row.ceremony_date) ? format(row.ceremony_date) : '';
+  if (type === 'both') {
+    const engagement = valid(row.engagement_date) ? format(row.engagement_date) : '';
+    return [engagement ? 'Fiançailles le ' + engagement : 'Fiançailles : date à définir', main ? 'Dot le ' + main : 'Dot : date à définir'].join(' · ');
+  }
+  return CEREMONY_TYPES[type] + (main ? ' le ' + main : ' : date à définir');
+}
 const safeId = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
 const glyphs = {
   arrow: '<path d="M4 12h15m-6-6 6 6-6 6"/>',
@@ -429,6 +446,13 @@ footer a{text-underline-offset:3px}
 .contact form{display:grid;gap:14px;border-top:1px solid #E7E5DD33;margin-top:20px;padding-top:18px}
 .contact .field{color:var(--blanc)}
 .contact .btn{justify-self:start}
+.ceremony-choice{border:0;padding:0;margin:0}.ceremony-choice legend{padding:0;margin-bottom:6px;font-size:14px;font-weight:500;font-family:inherit;letter-spacing:0;color:var(--blanc)}
+.choice-row{display:flex;flex-wrap:wrap;gap:8px}
+.choice{position:relative;display:inline-flex}.choice input{position:absolute;opacity:0;inset:0;margin:0;cursor:pointer}
+.choice span{display:inline-flex;align-items:center;min-height:42px;padding:8px 16px;border-radius:999px;border:1px solid #E7E5DD66;font-weight:400}
+.choice input:checked+span{background:var(--blanc);color:var(--brun);border-color:var(--blanc);font-weight:600}
+.choice input:focus-visible+span{outline:2px solid var(--sage);outline-offset:2px}
+.ceremony-dates .field[hidden]{display:none}
 .two-fields{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .feedback{margin-top:16px;padding:12px 14px;background:var(--success);color:var(--brun);border-radius:12px}
 .feedback p+p{margin-top:6px}
@@ -493,7 +517,8 @@ legend span{display:grid;place-items:center;width:34px;height:34px;border-radius
 .inbox h2{font-size:clamp(28px,3vw,38px);margin-bottom:8px}
 .request{padding:clamp(18px,3vw,26px);margin-top:14px}
 .request-head{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:4px 16px}
-.request .location{margin:6px 0 10px}
+.request-kind{margin:8px 0 0;color:var(--bordeaux)}
+.request .location{margin:4px 0 10px}
 .request-address{margin:-4px 0 10px 23px}
 .request-message{white-space:pre-wrap;overflow-wrap:anywhere}
 .request.unread{border-left:5px solid var(--bordeaux)}
@@ -642,7 +667,7 @@ function card(profile, query) {
     <div class="card-content"><h3><a href="/nzonzi/${profile.slug}${query}">${escapeHtml(profile.name)}</a></h3>${location(profile)}${profile.rating ? ratingLine(profile.rating) : ''}
     ${pills([profile.community, ...profile.languages].filter(Boolean))}
     <p>${escapeHtml(profile.summary)}</p>
-    <div class="card-bottom"><div><strong class="price">${profilePrice(profile)}</strong><small>Prix total</small></div>
+    <div class="card-bottom"><div><strong class="price">${profilePrice(profile)}</strong><small>Forfait fiançailles + dot</small></div>
     <span class="more" aria-hidden="true">Voir le profil ${icon('arrow')}</span></div></div>
   </article>`;
 }
@@ -661,11 +686,11 @@ function directoryPage(filters, regions, profiles) {
     : filtered.length
       ? `<div class="cards">${filtered.map(profile => card(profile, query)).join('')}</div>`
       : '<div class="panel empty"><h3>Aucun profil pour ces critères</h3><p>Essayez une autre ville, une autre langue ou une autre région.</p><a class="btn secondary" href="/#nzonzi">Voir tous les nzonzi</a></div>';
-  return layout('Trouver un nzonzi pour votre cérémonie de dot', `<main id="main">
+  return layout('Trouver un nzonzi pour vos fiançailles et votre dot', `<main id="main">
 <section class="hero" aria-labelledby="hero-title"><div class="shell">
-  <div class="hero-copy"><p class="kicker">Cérémonie de dot</p>
+  <div class="hero-copy"><p class="kicker">Fiançailles et dot</p>
   <h1 id="hero-title">Trouvez <strong>le nzonzi</strong> de votre famille.</h1>
-  <p class="lead">Un porte-parole qui parle vos langues et connaît vos coutumes, près de chez vous.</p>
+  <p class="lead">Un porte-parole qui parle vos langues et connaît vos coutumes, des fiançailles à la dot, près de chez vous.</p>
   <div class="hero-actions"><a class="btn" href="#nzonzi">Voir les nzonzi ${icon('arrow')}</a><a class="link" href="#comment">Comment ça marche ?</a></div></div>
   <figure class="hero-art">${motionScene}
     <figcaption>Une parole qui rassemble.</figcaption>
@@ -699,7 +724,7 @@ function directoryPage(filters, regions, profiles) {
   <div class="section-heading"><p class="kicker">Simple et sans engagement</p><h2 id="method-title">Comment <strong>ça marche ?</strong></h2></div>
   <ol class="steps">
     <li><h3>Cherchez</h3><p>Filtrez par région, langue ou communauté.</p></li>
-    <li><h3>Choisissez</h3><p>Lisez sa présentation, ses prestations et son prix total.</p></li>
+    <li><h3>Choisissez</h3><p>Lisez sa présentation, ses prestations et son forfait fiançailles + dot.</p></li>
     <li><h3>Contactez</h3><p>Échangez avec le nzonzi pour préparer votre cérémonie.</p></li>
   </ol>
 </div></section>
@@ -708,7 +733,7 @@ ${blogTeaser()}
   <div><h2 id="join-title">Vous êtes <strong>nzonzi ?</strong></h2><p>Créez votre profil gratuitement. Il apparaît dans l’annuaire après notre validation.</p></div>
   <a class="btn light" href="/partenaire/profil">Créer mon profil ${icon('arrow')}</a>
 </div></section>
-</main>`, { seo: { path: '/', fullTitle: 'Mon Nzonzi · Trouver un nzonzi pour votre cérémonie de dot', description: 'Trouvez un nzonzi, porte-parole de votre famille pour la cérémonie de dot : profils vérifiés, langues, coutumes et prix affichés, près de chez vous.', jsonLd: [
+</main>`, { seo: { path: '/', fullTitle: 'Mon Nzonzi · Trouver un nzonzi pour vos fiançailles et votre dot', description: 'Trouvez un nzonzi, porte-parole de votre famille pour les fiançailles et la cérémonie de dot : profils vérifiés, langues, coutumes et prix affichés, près de chez vous.', jsonLd: [
     { '@context': 'https://schema.org', '@type': 'WebSite', name: 'Mon Nzonzi', url: SITE_ORIGIN + '/', inLanguage: 'fr-FR', publisher },
   ] } });
 }
@@ -885,7 +910,13 @@ function contactForm(profile, url, state) {
             <label class="field">Lieu<select name="lieu" required><option value="">Choisir</option>${options(VENUES, values.venue || '')}</select></label>
           </div>
           <label class="field" id="address-field"${ADDRESS_VENUES.includes(values.venue) ? '' : ' hidden'}><span id="address-label">${values.venue === 'Domicile familial' ? 'Adresse du domicile' : 'Adresse de la salle'}</span><input name="adresse" maxlength="200" autocomplete="street-address" placeholder="Numéro, rue, code postal" value="${escapeHtml(values.address || '')}"></label>
-          <label class="field"><span>Date <span class="optional">(facultatif)</span></span><input type="date" name="date" value="${escapeHtml(values.date || '')}"></label>
+          <fieldset class="field ceremony-choice"><legend>Pour quelle cérémonie ?</legend>
+            <div class="choice-row">${Object.entries(CEREMONY_TYPES).map(([value, label]) => `<label class="choice"><input type="radio" name="ceremonie" value="${value}" required${values.type === value ? ' checked' : ''}><span>${label}</span></label>`).join('')}</div>
+          </fieldset>
+          <div class="two-fields ceremony-dates">
+            <label class="field" id="engagement-date"${values.type === 'fiancailles' || values.type === 'both' ? '' : ' hidden'}><span>Date des fiançailles <span class="optional">(facultatif)</span></span><input type="date" name="date_fiancailles" value="${escapeHtml((values.type === 'fiancailles' ? values.date : values.engagementDate) || '')}"></label>
+            <label class="field" id="dot-date"${values.type === 'fiancailles' ? ' hidden' : ''}><span>Date de la dot <span class="optional">(facultatif)</span></span><input type="date" name="date" value="${escapeHtml((values.type === 'fiancailles' ? '' : values.date) || '')}"></label>
+          </div>
           <label class="field">Votre message<textarea name="message" maxlength="2000" required placeholder="Présentez votre famille et votre projet de cérémonie.">${escapeHtml(values.message || '')}</textarea></label>
           ${state.masked ? `<p class="muted">Pour votre sécurité, votre email et votre téléphone ne sont transmis à ${firstName} qu’après la réservation (paiement de l’acompte sur Mon Nzonzi). Inutile de les écrire dans le message.</p>` : ''}
           <label class="check"><input type="checkbox" name="accord" value="oui" required${values.consent ? ' checked' : ''}><span>J’accepte que mes coordonnées et mon message soient transmis à ${firstName} et à l’équipe Mon Nzonzi. <a href="/confidentialite" target="_blank">En savoir plus</a></span></label>
@@ -903,15 +934,24 @@ function contactForm(profile, url, state) {
             label.textContent = venue.value === 'Domicile familial' ? 'Adresse du domicile' : 'Adresse de la salle';
           };
           venue.addEventListener('change', sync);
+          // Dates à demander selon la cérémonie choisie.
+          const kinds = [...document.querySelectorAll('input[name="ceremonie"]')];
+          const syncDates = () => {
+            const kind = (kinds.find(k => k.checked) || {}).value || '';
+            document.getElementById('engagement-date').hidden = !(kind === 'fiancailles' || kind === 'both');
+            document.getElementById('dot-date').hidden = kind === 'fiancailles';
+          };
+          for (const k of kinds) k.addEventListener('change', syncDates);
           // Brouillon gardé dans ce navigateur pendant la création du compte famille (effacé après l'envoi).
           const form = venue.form; const key = 'mnz-demande:${profile.slug}';
-          const names = ['nom', 'telephone', 'ville', 'lieu', 'adresse', 'date', 'message'];
+          const names = ['nom', 'telephone', 'ville', 'lieu', 'adresse', 'date', 'date_fiancailles', 'message'];
           try {
             const draft = JSON.parse(localStorage.getItem(key) || 'null');
             if (draft) for (const n of names) { const el = form.elements.namedItem(n); if (el && draft[n] && (!el.value || n === 'message' || n === 'lieu')) el.value = draft[n]; }
+            if (draft?.ceremonie && !kinds.some(k => k.checked)) for (const k of kinds) k.checked = k.value === draft.ceremonie;
           } catch {}
-          sync();
-          const save = () => { try { localStorage.setItem(key, JSON.stringify(Object.fromEntries(names.map(n => [n, form.elements.namedItem(n)?.value || ''])))); } catch {} };
+          sync(); syncDates();
+          const save = () => { try { localStorage.setItem(key, JSON.stringify({ ...Object.fromEntries(names.map(n => [n, form.elements.namedItem(n)?.value || ''])), ceremonie: (kinds.find(k => k.checked) || {}).value || '' })); } catch {} };
           form.addEventListener('input', save); form.addEventListener('submit', save);
         })();
         </script>`;
@@ -925,8 +965,8 @@ function contactSection(profile, url, state, env) {
       ? contactForm(profile, url, { ...state, masked: state.masked ?? paymentsPublic(env) })
       : `<h2 id="contact-title">Contacter ${firstName}</h2><p class="muted">La prise de contact en ligne ouvre très bientôt.</p>`;
   return `<section class="panel contact" id="contact" aria-labelledby="contact-title">
-        <p class="kicker">Prix total</p><strong class="price">${profilePrice(profile)}</strong>
-        <p>Commission incluse.${profile.duration ? ' Durée : ' + escapeHtml(profile.duration) + '.' : ''} Déplacements à convenir.</p>
+        <p class="kicker">Forfait fiançailles + dot</p><strong class="price">${profilePrice(profile)}</strong>
+        <p>Commission incluse.${profile.duration ? ' Durée : ' + escapeHtml(profile.duration) + '.' : ''} Déplacements à convenir. Pour une seule des deux cérémonies, ${firstName} adapte son prix en répondant à votre demande.</p>
         ${body}
       </section>`;
 }
@@ -987,21 +1027,27 @@ async function sendContactRequest(request, env, profile, query) {
     // Email : celui du compte famille, vérifié par code.
     name: get('nom', 100), email: family.email, phone: get('telephone', 40),
     city: get('ville', 100), venue: get('lieu', 40), address: get('adresse', 200), date: get('date', 10), message: get('message', 2000),
+    // Cérémonie : dot par défaut (anciens formulaires) ; pour les fiançailles seules, leur date devient la date de la demande.
+    type: fields.has('ceremonie') ? get('ceremonie', 20) : 'dot', engagementDate: get('date_fiancailles', 10),
     consent: fields.get('accord') === 'oui',
   };
+  if (values.type === 'fiancailles') { values.date = values.engagementDate; values.engagementDate = ''; }
+  else if (values.type !== 'both') values.engagementDate = '';
   const sentUrl = '/nzonzi/' + profile.slug + (query ? query.replace(/&amp;/g, '&') + '&' : '?') + 'envoye=1#contact';
   const done = () => new Response(null, { status: 303, headers: { ...catalogHeaders, Location: sentUrl } });
   // Champ piège invisible : les robots le remplissent, on fait semblant d'avoir envoyé.
   if (get('site', 200)) return done();
   const error = message => show({ values, error: message }, 400);
-  const { date } = values;
-  const validDate = !date || (/^\d{4}-\d{2}-\d{2}$/.test(date) && !Number.isNaN(Date.parse(date)) && new Date(date).toISOString().slice(0, 10) === date);
+  const isDate = date => !date || (/^\d{4}-\d{2}-\d{2}$/.test(date) && !Number.isNaN(Date.parse(date)) && new Date(date).toISOString().slice(0, 10) === date);
+  const validDate = isDate(values.date) && isDate(values.engagementDate);
   if (!values.reference || !values.name || !values.city || !values.message) return error('Complétez votre nom, la ville et votre message.');
+  if (!Object.hasOwn(CEREMONY_TYPES, values.type)) return error('Choisissez la cérémonie : dot, fiançailles ou les deux.');
   if (!VENUES.includes(values.venue)) return error('Choisissez le lieu de la cérémonie.');
   if (!ADDRESS_VENUES.includes(values.venue)) values.address = '';
   else if (!values.address) return error(values.venue === 'Domicile familial' ? 'Indiquez l’adresse du domicile.' : 'Indiquez l’adresse de la salle.');
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(values.email)) return error('Vérifiez votre adresse email.');
   if (!validDate) return error('Vérifiez la date de la cérémonie.');
+  if (values.type === 'both' && values.date && values.engagementDate && values.engagementDate > values.date) return error('Les fiançailles ont lieu avant la dot : vérifiez les dates.');
   if (!values.consent) return error('Cochez la case pour accepter la transmission de votre demande.');
   const now = new Date();
   try {
@@ -1017,8 +1063,8 @@ async function sendContactRequest(request, env, profile, query) {
       .bind(ipHash, new Date(now - 3600 * 1000).toISOString()).first();
     if (Number(recent?.count || 0) >= CONTACT_LIMIT_PER_HOUR) return show({ values, error: 'Trop de demandes envoyées. Réessayez dans une heure.' }, 429);
     await env.DB.prepare('DELETE FROM contact_requests WHERE created_at < ?').bind(new Date(now - CONTACT_RETENTION_MS).toISOString()).run();
-    const inserted = await env.DB.prepare("INSERT INTO contact_requests (reference, profile_slug, family_name, family_email, family_phone, ceremony_city, ceremony_venue, ceremony_address, ceremony_date, message, ip_hash, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?) ON CONFLICT(reference) DO NOTHING")
-      .bind(values.reference, profile.slug, values.name, values.email, values.phone, values.city, values.venue, values.address, values.date, values.message, ipHash, now.toISOString()).run();
+    const inserted = await env.DB.prepare("INSERT INTO contact_requests (reference, profile_slug, family_name, family_email, family_phone, ceremony_city, ceremony_venue, ceremony_address, ceremony_date, ceremony_type, engagement_date, message, ip_hash, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?) ON CONFLICT(reference) DO NOTHING")
+      .bind(values.reference, profile.slug, values.name, values.email, values.phone, values.city, values.venue, values.address, values.date, values.type, values.engagementDate, values.message, ipHash, now.toISOString()).run();
     // Double clic ou rechargement : la demande est déjà partie.
     if (!changes(inserted)) return done();
     const firstName = profile.name.split(' ')[0];
@@ -1027,14 +1073,14 @@ async function sendContactRequest(request, env, profile, query) {
     const text = [
       `Bonjour ${firstName},`,
       '',
-      `Une famille vous contacte via Mon Nzonzi pour une cérémonie de dot.`,
+      values.type === 'both' ? 'Une famille vous contacte via Mon Nzonzi pour ses fiançailles et sa dot.' : values.type === 'fiancailles' ? 'Une famille vous contacte via Mon Nzonzi pour ses fiançailles.' : 'Une famille vous contacte via Mon Nzonzi pour une cérémonie de dot.',
       '',
       `Nom : ${values.name}`,
       masked ? '' : `Email : ${values.email}`,
       values.phone && !masked ? `Téléphone : ${values.phone}` : '',
       `Lieu de la cérémonie : ${venueLabel(values.venue, values.city)}`,
       values.address ? `Adresse : ${values.address}` : '',
-      values.date ? `Date : ${formatDate.format(new Date(values.date))}` : '',
+      `Cérémonie : ${ceremonyDates({ ceremony_type: values.type, ceremony_date: values.date, engagement_date: values.engagementDate })}`,
       '',
       'Message :',
       values.message,
@@ -1045,13 +1091,13 @@ async function sendContactRequest(request, env, profile, query) {
       'L’équipe Mon Nzonzi',
     ].filter((line, index, lines) => line !== '' || lines[index - 1] !== '').join('\n');
     const origin = new URL(request.url).origin;
-    const dateLabel = values.date ? formatDate.format(new Date(values.date)) : 'À définir';
     const details = mailDetails([
       ['Famille', values.name], ['Email', masked ? '' : values.email], ['Téléphone', masked ? '' : values.phone],
-      ['Ville', values.city], ['Lieu', values.venue], ['Adresse', values.address], ['Date', dateLabel],
+      ['Ville', values.city], ['Lieu', values.venue], ['Adresse', values.address],
+      ['Cérémonie', ceremonyDates({ ceremony_type: values.type, ceremony_date: values.date, engagement_date: values.engagementDate })],
     ]);
     const html = `<p style="margin:0 0 6px;font-size:13px;letter-spacing:2px;text-transform:uppercase;color:${mailColors.olive}">Nouvelle demande</p>
-<h1 style="margin:0 0 14px;font-size:26px;line-height:1.2;font-weight:normal">Bonjour ${escapeHtml(firstName)}, <strong>une famille souhaite vous confier sa cérémonie de dot.</strong></h1>
+<h1 style="margin:0 0 14px;font-size:26px;line-height:1.2;font-weight:normal">Bonjour ${escapeHtml(firstName)}, <strong>une famille souhaite vous confier ${values.type === 'both' ? 'ses fiançailles et sa dot' : values.type === 'fiancailles' ? 'ses fiançailles' : 'sa cérémonie de dot'}.</strong></h1>
 <p style="margin:0">${escapeHtml(values.name)} vous a écrit depuis votre fiche Mon Nzonzi.</p>
 ${details}
 <p style="margin:0 0 8px;color:${mailColors.olive};font-size:13px">Son message</p>
@@ -1062,7 +1108,7 @@ ${masked ? `<p style="margin:0 0 22px">${mailButton('Répondre à la famille', o
 <p style="margin:0;color:${mailColors.olive};font-size:13px">Vous pouvez aussi simplement répondre à cet email : votre réponse arrive directement chez la famille. En confirmant la réception depuis votre espace, la famille est rassurée.</p>`}`;
     const sent = await sendMail(env, {
       to: [to], bcc: adminEmails(env),
-      subject: `Nouvelle demande de ${values.name} · ${values.city}`,
+      subject: `Nouvelle demande de ${values.name} · ${CEREMONY_TYPES[values.type]} · ${values.city}`,
       text, html, ...(masked ? {} : { replyTo: { email: values.email, name: values.name } }),
     });
     await env.DB.prepare('UPDATE contact_requests SET status = ? WHERE reference = ?').bind(sent ? 'sent' : 'failed', values.reference).run();
@@ -1076,7 +1122,7 @@ ${masked ? `<p style="margin:0 0 22px">${mailButton('Répondre à la famille', o
       subject: `Votre demande a bien été transmise à ${firstName}`,
       html: `<h1 style="margin:0 0 14px;font-size:26px;line-height:1.2;font-weight:normal">Merci ${escapeHtml(values.name)}, <strong>votre demande est bien partie.</strong></h1>
 <p style="margin:0 0 6px">${masked ? `${escapeHtml(firstName)} l’a reçue et vous répondra sur Mon Nzonzi : vous recevrez un email dès qu’il ou elle aura accepté (avec la date et le prix) ou décliné votre demande. Vos coordonnées ne lui sont transmises qu’après votre réservation.` : `${escapeHtml(firstName)} l’a reçue par email et vous répondra directement${values.phone ? ' par email ou par téléphone' : ' par email'}. Vous recevrez aussi un message dès qu’il ou elle aura confirmé la réception.`}</p>
-${mailDetails([['Nzonzi', profile.name], ['Ville', values.city], ['Lieu', values.venue], ['Adresse', values.address], ['Date', dateLabel]])}
+${mailDetails([['Nzonzi', profile.name], ['Ville', values.city], ['Lieu', values.venue], ['Adresse', values.address], ['Cérémonie', ceremonyDates({ ceremony_type: values.type, ceremony_date: values.date, engagement_date: values.engagementDate })]])}
 <p style="margin:0 0 8px;color:${mailColors.olive};font-size:13px">Votre message</p>
 <div style="margin:0 0 22px;padding:16px 18px;border-left:4px solid ${mailColors.bordeaux};background:${mailColors.fond};border-radius:0 12px 12px 0;white-space:pre-wrap">${escapeHtml(values.message)}</div>
 <p style="margin:0">${talk ? mailButton('Écrire à ' + firstName, talk) + ' ' : ''}${mailButton('Suivre ma demande', origin + '/famille', true)}</p>`,
@@ -1089,7 +1135,7 @@ ${mailDetails([['Nzonzi', profile.name], ['Ville', values.city], ['Lieu', values
         'Récapitulatif :',
         `Lieu de la cérémonie : ${venueLabel(values.venue, values.city)}`,
         values.address ? `Adresse : ${values.address}` : '',
-        values.date ? `Date : ${formatDate.format(new Date(values.date))}` : '',
+        `Cérémonie : ${ceremonyDates({ ceremony_type: values.type, ceremony_date: values.date, engagement_date: values.engagementDate })}`,
         `Message : ${values.message}`,
         '',
         talk ? `Pour échanger avec ${firstName} sur Mon Nzonzi : ${talk}` : '',
@@ -1560,12 +1606,12 @@ const legalPages = {
 
   '/cgu': env => legalPage('Conditions d’utilisation', `
   <h2>1. Le service</h2>
-  <p>Mon Nzonzi est un annuaire qui aide les familles à trouver un nzonzi (porte-parole ou médiateur) pour préparer une cérémonie de dot, dans le respect des coutumes de chacun. Mon Nzonzi met en relation les familles et les nzonzi. Il n’organise pas la cérémonie et n’est pas partie à l’accord conclu entre une famille et un nzonzi.</p>
+  <p>Mon Nzonzi est un annuaire qui aide les familles à trouver un nzonzi (porte-parole ou médiateur) pour préparer les fiançailles et la cérémonie de dot, dans le respect des coutumes de chacun. Mon Nzonzi met en relation les familles et les nzonzi. Il n’organise pas la cérémonie et n’est pas partie à l’accord conclu entre une famille et un nzonzi.</p>
   <h2>2. Pour les familles</h2>
   <ul>
     <li>La consultation de l’annuaire et l’envoi d’une demande sont gratuits et sans engagement.</li>
     <li>Pour envoyer une demande, la famille crée un compte gratuit avec son email (confirmé par un code) et un mot de passe personnel, qu’elle garde secret. Elle peut supprimer son compte à tout moment depuis son espace.</li>
-    <li>Le prix affiché sur une fiche est un prix total indicatif, commission Mon Nzonzi incluse. Les détails (durée, déplacements, déroulé) se décident directement avec le nzonzi.</li>
+    <li>Le prix affiché sur une fiche est un forfait indicatif qui couvre les fiançailles et la dot avec le même nzonzi, commission Mon Nzonzi incluse. Pour une seule des deux cérémonies, le nzonzi adapte son prix en répondant à la demande. Les détails (durée, déplacements, déroulé) se décident directement avec le nzonzi.</li>
     <li>${paymentsPublic(env) ? 'Le paiement en ligne est décrit dans la section « Paiement, annulation et remboursement » ci-dessous.' : 'Mon Nzonzi n’encaisse aucun paiement à ce jour. Les modalités de paiement en ligne seront précisées ici avant leur ouverture.'}</li>
     <li>Merci de rester courtois et d’utiliser le formulaire uniquement pour une demande réelle.</li>
   </ul>
@@ -1573,7 +1619,7 @@ const legalPages = {
   <ul>
     <li>L’inscription et la création du profil sont gratuites. Le profil est publié après vérification par l’équipe Mon Nzonzi, qui peut refuser ou retirer un profil, notamment s’il est incomplet, trompeur ou contraire à ces conditions.</li>
     <li>Le nzonzi garantit que les informations de son profil sont exactes et qu’il a le droit de publier sa photo.</li>
-    <li>Il fixe librement la rémunération qu’il souhaite recevoir. Le prix affiché aux familles inclut la commission Mon Nzonzi (15 % du prix total).</li>
+    <li>Il fixe librement la rémunération qu’il souhaite recevoir pour accompagner une famille aux fiançailles et à la dot (forfait). Le prix affiché aux familles inclut la commission Mon Nzonzi (15 % du prix total).</li>
     <li>Il s’engage à répondre aux familles avec respect et à utiliser leurs coordonnées uniquement pour leur demande.</li>
     <li>Il exerce son activité en toute indépendance et reste responsable de ses obligations (déclarations, assurances, impôts).</li>
     <li>Il peut modifier son profil à tout moment depuis son espace, ou demander sa suppression à ${contactLink()}.</li>
@@ -1711,7 +1757,7 @@ function renderRequests(requests) {
     if (isLate(r) || r.status === 'failed') article.classList.add('late');
     article.append(el('span', requestState(r), 'admin-state'), el('h3', r.name + ' → ' + r.slug));
     const dl = document.createElement('dl');
-    for (const [label, value] of [['Reçue le', new Date(r.createdAt).toLocaleString('fr-FR')], ['Email', r.email], ['Téléphone', r.phone], ['Ville', r.city], ['Lieu', r.venue], ['Adresse', r.address], ['Date', r.date], ['Message', r.message]]) if (value) dl.append(el('dt', label), el('dd', value));
+    for (const [label, value] of [['Reçue le', new Date(r.createdAt).toLocaleString('fr-FR')], ['Email', r.email], ['Téléphone', r.phone], ['Ville', r.city], ['Lieu', r.venue], ['Adresse', r.address], ['Cérémonie', r.ceremony], ['Message', r.message]]) if (value) dl.append(el('dt', label), el('dd', value));
     article.append(dl);
     return article;
   }) : [el('p', 'Aucune demande pour le moment.', 'muted')]));
@@ -1828,7 +1874,6 @@ function partnerRequests(requests) {
   const intro = '<h2 id="requests-title">Mes <strong>demandes</strong></h2>';
   if (!requests) return `<section class="inbox" id="demandes" aria-labelledby="requests-title">${intro}<p class="note">Les familles pourront vous contacter dès que votre fiche sera en ligne.</p></section>`;
   const items = requests.map(r => {
-    const when = r.ceremony_date ? ' · le ' + formatDate.format(new Date(r.ceremony_date)) : '';
     const place = r.ceremony_venue && r.ceremony_venue !== 'Pas encore défini' ? r.ceremony_venue + ' à ' + r.ceremony_city : r.ceremony_city + (r.ceremony_venue ? ' (lieu à définir)' : '');
     const email = escapeHtml(r.family_email);
     const phone = r.family_phone ? ` · <a class="link" href="tel:${escapeHtml(r.family_phone.replace(/[^+\d]/g, ''))}">${escapeHtml(r.family_phone)}</a>` : '';
@@ -1836,7 +1881,8 @@ function partnerRequests(requests) {
       ? `<p class="request-read">Réception confirmée à la famille le ${formatDate.format(new Date(r.read_at))}</p>`
       : `<p class="request-read"><button type="button" class="btn secondary mark-read" data-ref="${escapeHtml(r.reference)}">Indiquer à la famille que j’ai reçu la demande</button><span class="note">La famille reçoit un email pour être rassurée.</span></p>`;
     return `<article class="request panel${r.read_at ? '' : ' unread'}"><div class="request-head"><h3>${escapeHtml(r.family_name)}</h3><span class="note">Reçue le ${formatDate.format(new Date(r.created_at))}</span></div>
-      <p class="location">${icon('pin')}Cérémonie : ${escapeHtml(place)}${escapeHtml(when)}</p>
+      <p class="request-kind"><strong>${escapeHtml(ceremonyDates(r))}</strong></p>
+      <p class="location">${icon('pin')}${escapeHtml(place)}</p>
       ${r.ceremony_address ? `<p class="note request-address">Adresse : ${escapeHtml(r.ceremony_address)}</p>` : ''}
       <p class="request-message">${escapeHtml(r.message)}</p>
       ${r.masked ? '<p class="note request-contact">Email et téléphone de la famille visibles dès qu’elle aura payé l’acompte.</p>' : `<p class="request-contact"><a class="link" href="mailto:${email}">${email}</a>${phone}</p>`}${read}${r.extra || ''}</article>`;
@@ -1969,8 +2015,9 @@ export function partnerProfilePage({ regions, photo = false, payments = false, u
         ${field('Où vous déplacez-vous ?' + opt, 'travelArea', 'maxlength="250" placeholder="Ex. Île-de-France"')}
       </fieldset>
       <fieldset><legend><span>3</span>Votre tarif</legend>
-        <label class="field"><span>Ce que vous souhaitez recevoir (€)${req}</span><input id="net" name="rate" type="number" min="1" max="100000" step="0.01" inputmode="decimal" required aria-describedby="calc-error"></label>
+        <label class="field"><span>Votre forfait fiançailles + dot : ce que vous souhaitez recevoir (€)${req}</span><input id="net" name="rate" type="number" min="1" max="100000" step="0.01" inputmode="decimal" required aria-describedby="calc-error"></label>
         ${field('Durée incluse' + opt, 'duration', 'maxlength="120" placeholder="Ex. 3 heures"')}
+        <p class="note full">Les familles gardent en général le même nzonzi pour les fiançailles et la dot : indiquez votre prix pour les deux. Si une famille ne demande qu’une des deux cérémonies, vous adaptez le prix en acceptant sa demande.</p>
         <div class="price-box" aria-live="polite"><span>Prix affiché aux familles<br><span class="note">dont commission Mon Nzonzi (15 %) : <span id="fee-value">—</span></span></span><strong id="total-value">—</strong></div>
         <p id="calc-error" class="error full" role="alert" hidden>Indiquez un montant entre 1 € et 100 000 €.</p>
         <label class="field full"><span>Conditions${opt}</span><textarea name="conditions" maxlength="1500" placeholder="Frais de déplacement, disponibilités…"></textarea></label>
@@ -1985,7 +2032,7 @@ export function partnerProfilePage({ regions, photo = false, payments = false, u
         <p class="location" id="preview-location">Votre ville</p>
         <ul class="pills" id="preview-pills"><li>Vos langues</li></ul>
         <p id="preview-bio">Votre présentation apparaîtra ici.</p>
-        <div class="card-bottom"><div><strong class="price" id="preview-rate">—</strong><small>Prix total</small></div></div>
+        <div class="card-bottom"><div><strong class="price" id="preview-rate">—</strong><small>Forfait fiançailles + dot</small></div></div>
       </div>
     </aside>
   </div>

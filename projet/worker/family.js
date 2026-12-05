@@ -1,4 +1,4 @@
-import { catalogHeaders, escapeHtml, formatDate, icon, layout, mailButton, mailColors, mailEnabled, sendMail } from './catalog.js';
+import { catalogHeaders, ceremonyDates, escapeHtml, formatDate, icon, layout, mailButton, mailColors, mailEnabled, sendMail } from './catalog.js';
 
 // ——— Compte famille (29/11/2026) ———
 // Une famille crée son compte (email + mot de passe) pour envoyer une demande à un nzonzi.
@@ -233,11 +233,11 @@ const familyDay = value => /^\d{4}-\d{2}-\d{2}$/.test(value || '') ? formatDate.
 const nzName = row => { try { const nz = JSON.parse(row.published_json || row.profile_json); return [nz.firstName, nz.lastName].filter(Boolean).join(' ') || 'Votre nzonzi'; } catch { return 'Votre nzonzi'; } };
 
 async function familyRequests(env, email) {
-  const { results: requests } = await env.DB.prepare(`SELECT c.reference, c.profile_slug, c.ceremony_city, c.ceremony_date, c.created_at, c.read_at, c.status, p.published_json, p.profile_json, p.slug AS live_slug, t.token AS talk_token, r.status AS review_status
+  const { results: requests } = await env.DB.prepare(`SELECT c.reference, c.profile_slug, c.ceremony_city, c.ceremony_date, c.ceremony_type, c.engagement_date, c.created_at, c.read_at, c.status, p.published_json, p.profile_json, p.slug AS live_slug, t.token AS talk_token, r.status AS review_status
     FROM contact_requests c LEFT JOIN nzozi_profiles p ON p.slug = c.profile_slug LEFT JOIN conversations t ON t.reference = c.reference LEFT JOIN reviews r ON r.reference = c.reference
     WHERE lower(c.family_email) = ? AND c.status != 'pending' ORDER BY c.created_at DESC LIMIT 50`).bind(email).all();
   let bookings = [];
-  try { ({ results: bookings } = await env.DB.prepare('SELECT reference, token, status, amount_cents, deposit_cents, balance_cents, ceremony_date, created_at FROM bookings WHERE lower(family_email) = ? ORDER BY created_at').bind(email).all()); } catch { bookings = []; }
+  try { ({ results: bookings } = await env.DB.prepare('SELECT reference, token, status, amount_cents, deposit_cents, balance_cents, ceremony_date, ceremony_type, engagement_date, created_at FROM bookings WHERE lower(family_email) = ? ORDER BY created_at').bind(email).all()); } catch { bookings = []; }
   const latest = new Map(bookings.map(b => [b.reference, b]));
   return requests.map(r => ({ ...r, booking: latest.get(r.reference) || null }));
 }
@@ -253,8 +253,7 @@ function requestItem(r) {
   } else if (r.status === 'failed') state = 'L’envoi a échoué. Renvoyez votre demande depuis la fiche du nzonzi.';
   else if (r.read_at) state = `Lue par ${who.split(' ')[0]} le ${formatDate.format(new Date(r.read_at))} · en attente de sa réponse`;
   else state = 'Envoyée · en attente de lecture';
-  const date = familyDay(b?.ceremony_date || r.ceremony_date);
-  const facts = [date ? 'Cérémonie le ' + date : 'Date à définir', r.ceremony_city, b?.amount_cents ? 'Total ' + familyEuro.format(b.amount_cents / 100) : ''].filter(Boolean).join(' · ');
+  const facts = [ceremonyDates(b && b.status !== 'declined' ? b : r, familyDay), r.ceremony_city, b?.amount_cents ? 'Total ' + familyEuro.format(b.amount_cents / 100) : ''].filter(Boolean).join(' · ');
   const actions = [
     b && !['declined', 'cancelled'].includes(b.status) ? `<a class="btn${todo ? '' : ' secondary'}" href="/reservation/${escapeHtml(b.token)}">${b.status === 'accepted' ? 'Payer l’acompte · ' + familyEuro.format(b.deposit_cents / 100) : 'Voir ma réservation'}</a>` : '',
     r.talk_token ? `<a class="btn secondary" href="/echange/${escapeHtml(r.talk_token)}">Messages</a>` : '',
