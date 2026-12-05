@@ -1,4 +1,4 @@
-import { adminEmails, adminPage, catalog, ceremonyDates, partnerDashboard, partnerProfilePage, reviewsAdminApi, sendMail, sendReviewInvitations, spaceGatePage } from './catalog.js';
+import { adminEmails, adminPage, layout, catalog, ceremonyDates, partnerDashboard, partnerProfilePage, reviewsAdminApi, sendMail, sendReviewInvitations, spaceGatePage } from './catalog.js';
 import { familyRoute } from './family.js';
 import { NZONZI_AUTH_PATHS, nzonziAuthRoute, nzonziLoginPath, nzonziSession } from './nzonzi-account.js';
 import { adminPaymentsApi, adminPaymentsSection, bookingRoute, bookingsCron, conversationRoute, partnerBookings, partnerMessagesApi, partnerPaymentsApi, paymentsEnabledFor, stripeWebhook } from './payments.js';
@@ -66,12 +66,26 @@ async function adminFamiliesApi(request,env){
   return json({families:results.map(r=>({email:r.email,name:r.name,phone:r.phone,verified:Boolean(r.verified_at),createdAt:r.created_at,requests:requests.get(r.email)?.n||0,lastRequest:requests.get(r.email)?.last||null,bookings:bookings.get(r.email)?.n||0}))});
  }catch{return json({families:[],error:'Comptes famille indisponibles.'});}
 }
-export default {
+// En-têtes de sécurité ajoutés à toutes les réponses (sans écraser ceux déjà définis par une route).
+// CSP : tout le site est servi par le Worker (polices, images, scripts) ; seuls les formulaires peuvent mener à Stripe
+// (paiement, après redirection). 'unsafe-inline' reste nécessaire : les pages contiennent leurs scripts et styles.
+export const CONTENT_SECURITY_POLICY="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self' https://*.stripe.com; upgrade-insecure-requests";
+const SECURITY_HEADERS={'Strict-Transport-Security':'max-age=31536000','X-Frame-Options':'DENY','X-Content-Type-Options':'nosniff','Referrer-Policy':'same-origin','Permissions-Policy':'camera=(), microphone=(), geolocation=(), usb=(), interest-cohort=()','Cross-Origin-Opener-Policy':'same-origin'};
+export function withSecurityHeaders(response){
+ const secured=new Response(response.body,response);
+ for(const [name,value] of Object.entries(SECURITY_HEADERS))if(!secured.headers.has(name))secured.headers.set(name,value);
+ if((secured.headers.get('Content-Type')||'').startsWith('text/html')&&!secured.headers.has('Content-Security-Policy'))secured.headers.set('Content-Security-Policy',CONTENT_SECURITY_POLICY);
+ return secured;
+}
+const notFoundHtml=()=>layout('Page introuvable','<main class="article" id="main"><div class="shell"><h1>Page introuvable</h1><p>Cette page n’existe pas ou a été déplacée.</p><div style="display:flex;flex-wrap:wrap;align-items:center;gap:14px 22px;margin:24px 0 64px"><a class="btn" href="/">Voir les nzonzi</a><a class="link" href="/blog">Lire le blog</a></div></div></main>');
+const app = {
 // Tâche planifiée quotidienne (wrangler.toml, [triggers]) : invitations à donner un avis après la cérémonie.
 // Réservations payantes : versements, emails de solde et de confirmation (sans effet si Stripe n'est pas configuré).
 async scheduled(event,env,ctx){await background(ctx,sendReviewInvitations(env));await background(ctx,bookingsCron(env,undefined,Date.now(),ctx));},
-async fetch(request,env,ctx){
- const url=new URL(request.url);const readApi=url.pathname==='/api/demandes';const photo=url.pathname==='/api/photo';const api=url.pathname==='/api/profil';const profileView=url.pathname==='/partenaire/profil'||url.pathname==='/partenaire/profil/';const partner=url.pathname==='/partenaire'||url.pathname==='/partenaire/'||profileView;
+async fetch(request,env,ctx){return withSecurityHeaders(await app.route(request,env,ctx));},
+async route(request,env,ctx){
+ const url=new URL(request.url);
+ if(url.pathname==='/favicon.ico')return new Response(null,{status:301,headers:{Location:'/assets/favicon.png','Cache-Control':'public, max-age=86400'}});const readApi=url.pathname==='/api/demandes';const photo=url.pathname==='/api/photo';const api=url.pathname==='/api/profil';const profileView=url.pathname==='/partenaire/profil'||url.pathname==='/partenaire/profil/';const partner=url.pathname==='/partenaire'||url.pathname==='/partenaire/'||profileView;
  const adminView=url.pathname==='/partenaire/admin';const reviewsApiPath=url.pathname==='/api/admin/avis';const paymentsAdminPath=url.pathname==='/api/admin/paiements';const familiesAdminPath=url.pathname==='/api/admin/familles';const adminApiPath=url.pathname==='/api/admin/profils'||reviewsApiPath||paymentsAdminPath||familiesAdminPath;
  const messagesApi=url.pathname==='/api/messages';
  const paymentsApi=url.pathname==='/api/reservations'||url.pathname==='/api/paiements/stripe'||messagesApi;
@@ -177,5 +191,6 @@ async fetch(request,env,ctx){
  const catalogPage=await catalog(request,env,regions);
  if(catalogPage)return catalogPage;
  if(!['GET','HEAD'].includes(request.method))return new Response('Méthode non autorisée',{status:405});
- return page('<!doctype html><html lang="fr"><meta charset="utf-8"><title>Page introuvable</title><p>Page introuvable. <a href="/">Retour à Mon Nzonzi</a></p></html>',404,true);
+ return page(request.method==='HEAD'?null:notFoundHtml(),404,true);
 }};
+export default app;

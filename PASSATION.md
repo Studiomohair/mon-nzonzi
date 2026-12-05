@@ -88,3 +88,7 @@ Prochain objectif fonctionnel ; maintien ou changement d’hébergement ; authen
 ## Mise à jour du 05/12/2026 (compte nzonzi avec mot de passe)
 - Les nzonzi ont un vrai compte (email + mot de passe, adresse confirmée par code email) : `/partenaire/inscription`, `/partenaire/connexion`, `/partenaire/mot-de-passe-oublie`. Code `projet/worker/nzonzi-account.js` (réutilise les fonctions de `family.js`), migration `0011_nzonzi_accounts.sql`, contrôle `scripts/check-nzonzi-account.mjs`.
 - Cloudflare Access ne protège plus que l'admin (`/partenaire/admin`, `/api/admin/…`) ; `cloudflare/entry.js` ignore les jetons Access ailleurs. Les anciens nzonzi retrouvent leur profil en créant leur mot de passe avec la même adresse. Réglage Access dans `projet/DEPLOIEMENT.md`.
+
+## Mise à jour du 05/12/2026 (audit avant lancement)
+- En-têtes de sécurité sur toutes les réponses (`withSecurityHeaders` dans `worker/index.js`) : HSTS, anti-iframe (X-Frame-Options + `frame-ancestors`), Permissions-Policy, COOP, et une Content-Security-Policy sur les pages HTML (tout vient du site ; formulaires autorisés vers `*.stripe.com` pour le paiement). Ajouter un service externe (script, police, image) demande de modifier `CONTENT_SECURITY_POLICY`.
+- Page 404 à la charte, `/favicon.ico` redirigé, ressources (`/assets/*`) en cache navigateur 1 jour.
