@@ -1777,7 +1777,7 @@ export function adminPage(extra = '') {
   <p class="kicker">Administration</p>
   <h1>Tableau de bord</h1>
   <p id="admin-status" class="muted" role="status" aria-live="polite">Chargement…</p>
-  <nav class="space-tabs admin-tabs" aria-label="Administration">${tab('apercu', 'Vue d’ensemble')}${tab('nzonzi', 'Nzonzi')}${tab('familles', 'Familles')}${tab('demandes', 'Demandes')}${payments ? tab('paiements', 'Paiements') : ''}${tab('avis', 'Avis')}</nav>
+  <nav class="space-tabs admin-tabs" aria-label="Administration">${tab('apercu', 'Vue d’ensemble')}${tab('nzonzi', 'Nzonzi')}${tab('familles', 'Familles')}${tab('demandes', 'Demandes')}${payments ? tab('paiements', 'Paiements') : ''}${tab('avis', 'Avis')}${tab('visites', 'Visites')}</nav>
 
   <div class="admin-panel" data-panel="apercu">
     <section aria-labelledby="todo-title" class="admin-first"><h2 id="todo-title">À faire</h2><ul id="todo" class="admin-todo"></ul></section>
@@ -1814,6 +1814,24 @@ export function adminPage(extra = '') {
   <div class="admin-actions"><button class="btn secondary" type="button" id="send-invitations">Envoyer maintenant les invitations prévues</button><span id="invited-count" class="muted"></span></div>
   <div id="list-reviews" class="admin-list"></div></section>
   </div>
+
+  <div class="admin-panel" data-panel="visites" hidden>
+  <section aria-labelledby="visits-title" class="admin-first"><h2 id="visits-title">Visiteurs du site</h2><p class="muted">Chiffres de Cloudflare Web Analytics, sans cookie : une visite correspond à une personne qui arrive sur le site (depuis Instagram, Google, un lien…), les pages vues comptent chaque page ouverte. Le bloc « En direct » s’actualise tout seul chaque minute tant que l’onglet est ouvert (environ une minute de décalage).</p>
+  <p id="visits-status" class="muted" role="status"></p>
+  <div id="visits" hidden>
+    <div class="kpi-group visits-live"><h3><span><i class="live-dot" aria-hidden="true"></i>En direct</span><span id="visits-updated"></span></h3><div id="visits-live" class="kpi-row"></div><p id="visits-live-pages" class="muted"></p></div>
+    <div class="kpi-group"><div id="visits-kpis" class="kpi-row"></div></div>
+    <section aria-labelledby="visits-days-title"><h3 id="visits-days-title" class="visits-h">Visites par jour (30 derniers jours)</h3><div id="visits-chart" class="visits-chart" role="img"></div><div class="visits-axis"><span id="visits-first"></span><span id="visits-last"></span></div></section>
+    <div class="visits-lists">
+      <section><h3 class="visits-h">Pages les plus vues</h3><ol id="visits-pages" class="visits-list"></ol></section>
+      <section><h3 class="visits-h">D’où viennent les visiteurs</h3><ol id="visits-sources" class="visits-list"></ol></section>
+      <section><h3 class="visits-h">Pays</h3><ol id="visits-countries" class="visits-list"></ol></section>
+      <section><h3 class="visits-h">Appareils</h3><ol id="visits-devices" class="visits-list"></ol></section>
+    </div>
+  </div>
+  <div class="admin-actions"><a class="link" href="https://dash.cloudflare.com/?to=/:account/web-analytics" target="_blank" rel="noopener">Voir le détail dans Cloudflare ↗</a></div>
+  </section>
+  </div>
 </div></main>
 <style>
 .admin h1{margin:14px 0 6px}.admin section{margin-top:34px}.admin .admin-first,.admin section.admin-first{margin-top:0}.admin h2{margin-bottom:14px}
@@ -1844,6 +1862,17 @@ export function adminPage(extra = '') {
 .activity{list-style:none;margin:0;padding:0;display:grid;gap:0;background:var(--card);border:1px solid var(--line);border-radius:18px;overflow:hidden}
 .activity li{display:grid;grid-template-columns:150px 1fr;gap:14px;padding:12px 18px;border-top:1px solid var(--line)}.activity li:first-child{border-top:0}
 .activity time{color:var(--muted);font-size:14px}.activity a{color:var(--ink)}
+.visits-h{font-size:16px;font-weight:600;margin:0 0 10px;color:var(--brun)}
+#visits section{margin-top:28px}
+.visits-chart{display:flex;align-items:flex-end;gap:3px;height:160px;padding:12px;border-radius:18px;background:var(--card);border:1px solid var(--line)}
+.visits-chart span{flex:1;min-width:2px;background:var(--bordeaux);border-radius:4px 4px 0 0;min-height:2px}.visits-chart span.zero{background:var(--line)}
+.visits-axis{display:flex;justify-content:space-between;color:var(--muted);font-size:13px;margin-top:6px}
+.visits-lists{display:grid;gap:8px 24px;grid-template-columns:repeat(auto-fit,minmax(min(100%,380px),1fr))}
+#visits>.kpi-group{margin-top:8px}#visits>.kpi-group+.kpi-group{margin-top:16px}
+.visits-live p{margin:10px 0 0;font-size:14px}.live-dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--bordeaux);margin-right:8px;vertical-align:middle;animation:live 2s ease-in-out infinite}@keyframes live{50%{opacity:.3}}@media(prefers-reduced-motion:reduce){.live-dot{animation:none}}
+.visits-list{list-style:none;margin:0;padding:0;background:var(--card);border:1px solid var(--line);border-radius:18px;overflow:hidden}
+.visits-list li{display:flex;justify-content:space-between;gap:12px;padding:10px 16px;border-top:1px solid var(--line);font-size:15px}.visits-list li:first-child{border-top:0}
+.visits-list li span:first-child{overflow-wrap:anywhere}.visits-list li span:last-child{color:var(--muted);white-space:nowrap}
 @media(max-width:640px){.admin-card dl{grid-template-columns:1fr}.admin-card dt{margin-top:6px}.activity li{grid-template-columns:1fr;gap:2px}.admin-filters .field{min-width:0;width:100%}.admin-todo a span:last-child{display:none}}
 </style>
 <script>
@@ -1870,7 +1899,7 @@ const fields = [
 function el(tag, text, className) { const node = document.createElement(tag); if (text) node.textContent = text; if (className) node.className = className; return node; }
 const plural = (n, word) => n + ' ' + word + (n > 1 ? 's' : '');
 
-// Onglets : #apercu, #nzonzi, #familles, #demandes, #paiements, #avis.
+// Onglets : #apercu, #nzonzi, #familles, #demandes, #paiements, #avis, #visites.
 const tabs = [...document.querySelectorAll('.admin-tabs a')];
 function showTab(id) {
   if (!document.querySelector('[data-panel="' + id + '"]')) id = 'apercu';
@@ -2039,7 +2068,7 @@ function confirmRemoval(p) { return window.confirm('Retirer ' + p.profile.firstN
 
 // Vue d'ensemble : à faire, chiffres clés, dernières activités.
 function renderOverview() {
-  const { profiles, requests, families, reviews, payments } = state;
+  const { profiles, requests, families, reviews, payments, visits } = state;
   const bookings = (payments && payments.bookings) || [];
   const pending = profiles.filter(p => p.status === 'pending').length;
   const late = requests.filter(isLate).length;
@@ -2075,6 +2104,7 @@ function renderOverview() {
     groups.push(['Argent' + (payments.live ? '' : ' (test)'), 'paiements', [['Bloqué', eur(held)], ['Versé aux nzonzi', eur(paidOut)], ['Commission', eur(fees)]]]);
   }
   groups.push(['Avis', 'avis', [['Publiés', approvedReviews.length], ['Note moyenne', avg], ['À valider', pendingReviews, pendingReviews > 0]]]);
+  if (visits && visits.configured && !visits.error) groups.push(['Visiteurs', 'visites', [['Visites (7 j)', visits.week.visits], ['Visites (30 j)', visits.month.visits], ['Pages vues (30 j)', visits.month.views]]]);
   document.getElementById('kpis').replaceChildren(...groups.map(([title, tab, items]) => {
     const g = el('div', '', 'kpi-group' + (title.startsWith('Argent') ? ' money' : '')); const h = el('h3'); const link = el('a', 'Gérer'); link.href = '#' + tab; h.append(el('span', title), link); g.append(h);
     const row = el('div', '', 'kpi-row');
@@ -2098,6 +2128,46 @@ function renderOverview() {
   }) : [el('li', 'Aucune activité pour le moment.', 'muted')]));
 }
 
+// Visiteurs (Cloudflare Web Analytics, via /api/admin/visites).
+const deviceNames = { desktop: 'Ordinateur', mobile: 'Téléphone', tablet: 'Tablette' };
+function renderVisits(v) {
+  const status = document.getElementById('visits-status'); const box = document.getElementById('visits');
+  box.hidden = true;
+  if (!v) { status.textContent = 'Chargement des visites impossible. Rechargez la page.'; return; }
+  if (!v.configured) { status.textContent = 'Pas encore relié à Cloudflare : il manque les secrets CF_ANALYTICS_API_TOKEN et CF_ACCOUNT_ID (voir DEPLOIEMENT.md). Le compteur tourne déjà, les chiffres apparaîtront ici dès qu’ils seront ajoutés.'; return; }
+  if (v.error) { status.textContent = v.error; return; }
+  status.textContent = '';
+  box.hidden = false;
+  const n = x => x.toLocaleString('fr-FR');
+  document.getElementById('visits-live').replaceChildren(...[['Visites (30 min)', v.live.visits], ['Pages vues (30 min)', v.live.views], ['Visites aujourd’hui', v.today.visits], ['Pages vues aujourd’hui', v.today.views]].map(([label, value]) => { const k = el('div', '', 'kpi'); k.append(el('strong', n(value)), el('span', label)); return k; }));
+  document.getElementById('visits-updated').textContent = 'Mis à jour à ' + new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+  document.getElementById('visits-live-pages').textContent = v.livePages.length ? 'En ce moment : ' + v.livePages.map(p => (p.label === '/' ? 'accueil' : p.label) + ' (' + p.views + ')').join(', ') + '.' : 'Personne sur le site dans les 30 dernières minutes.';
+  document.getElementById('visits-kpis').replaceChildren(...[['Visites (7 j)', v.week.visits], ['Pages vues (7 j)', v.week.views], ['Visites (30 j)', v.month.visits], ['Pages vues (30 j)', v.month.views]].map(([label, value]) => { const k = el('div', '', 'kpi'); k.append(el('strong', n(value)), el('span', label)); return k; }));
+  const byDate = new Map(v.days.map(d => [d.date, d]));
+  const days = [];
+  for (let i = 29; i >= 0; i--) { const d = new Date(Date.now() - i * 864e5).toISOString().slice(0, 10); days.push({ date: d, visits: (byDate.get(d) || {}).visits || 0 }); }
+  const max = Math.max(1, ...days.map(d => d.visits));
+  const day = d => new Date(d + 'T12:00:00Z').toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' });
+  const chart = document.getElementById('visits-chart');
+  chart.setAttribute('aria-label', 'Visites par jour sur 30 jours, au plus ' + max + ' en une journée');
+  chart.replaceChildren(...days.map(d => { const b = el('span', '', d.visits ? '' : 'zero'); b.style.height = Math.max(2, Math.round(d.visits / max * 100)) + '%'; b.title = day(d.date) + ' : ' + plural(d.visits, 'visite'); return b; }));
+  document.getElementById('visits-first').textContent = day(days[0].date);
+  document.getElementById('visits-last').textContent = 'Aujourd’hui';
+  const fill = (id, rows, name, empty) => document.getElementById(id).replaceChildren(...(rows.length ? rows.map(r => { const li = el('li'); li.append(el('span', name(r.label)), el('span', plural(r.visits, 'visite') + ' · ' + plural(r.views, 'page'))); return li; }) : [el('li', empty, 'muted')]));
+  fill('visits-pages', v.pages, p => p === '/' ? 'Accueil (/)' : p, 'Aucune page vue pour le moment.');
+  fill('visits-sources', v.sources, h => h ? h.replace(/^(www|l|lm|m)[.]/, '') : 'Accès direct (lien tapé, favori, appli)', 'Aucune donnée pour le moment.');
+  let regions = null; try { regions = new Intl.DisplayNames(['fr'], { type: 'region' }); } catch {}
+  fill('visits-countries', v.countries, c => { if (!c) return 'Inconnu'; try { return regions && /^[A-Z]{2}$/.test(c) ? regions.of(c) : c; } catch { return c; } }, 'Aucune donnée pour le moment.');
+  fill('visits-devices', v.devices, d => deviceNames[d] || d || 'Inconnu', 'Aucune donnée pour le moment.');
+}
+
+// Onglet Visites ouvert : actualisation chaque minute (les chiffres Cloudflare arrivent avec environ une minute de retard).
+setInterval(async () => {
+  if (document.hidden || document.querySelector('[data-panel="visites"]').hidden) return;
+  const v = await getJson('/api/admin/visites', null);
+  if (v) { state.visits = v; renderVisits(v); }
+}, 60000);
+
 async function getJson(path, fallback) {
   try { const r = await fetch(path, { cache: 'no-store' }); if (r.ok) return await r.json(); } catch {}
   return fallback;
@@ -2107,17 +2177,19 @@ async function load(message) {
     const r = await fetch('/api/admin/profils', { cache: 'no-store' });
     const data = await r.json();
     if (!r.ok) throw new Error(data.error || 'Chargement impossible.');
-    const [reviewsData, familiesData, payments] = await Promise.all([
+    const [reviewsData, familiesData, payments, visits] = await Promise.all([
       getJson('/api/admin/avis', { reviews: [] }),
       getJson('/api/admin/familles', { families: [] }),
       document.querySelector('[data-panel="paiements"]') ? getJson('/api/admin/paiements', null) : null,
+      getJson('/api/admin/visites', null),
     ]);
-    state = { profiles: data.profiles, requests: data.requests || [], families: familiesData.families || [], reviews: reviewsData.reviews || [], payments };
+    state = { profiles: data.profiles, requests: data.requests || [], families: familiesData.families || [], reviews: reviewsData.reviews || [], payments, visits };
     render(state.profiles);
     renderRequests(state.requests);
     renderFamilies(state.families);
     renderReviews(reviewsData);
     renderOverview();
+    renderVisits(visits);
     const pending = state.profiles.filter(p => p.status === 'pending').length;
     const late = state.requests.filter(isLate).length;
     const pendingReviews = state.reviews.filter(r => r.status === 'pending').length;

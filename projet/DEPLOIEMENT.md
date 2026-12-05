@@ -187,3 +187,17 @@ Gratuit, sans cookie (pas de bandeau de consentement ; mentionné dans la politi
 Le Worker ajoute alors le script avant `</body>` sur les pages HTML publiques (pas sur
 `/partenaire/admin`). La CSP autorise `static.cloudflareinsights.com` (script) et
 `cloudflareinsights.com` (envoi des mesures). Un jeton mal formé est ignoré.
+
+### Visiteurs dans le tableau de bord (onglet « Visites » de /partenaire/admin)
+
+Le Worker lit les chiffres de Web Analytics par l'API GraphQL de Cloudflare (`/api/admin/visites`, admin seulement).
+
+1. Cloudflare → icône profil → **Profil** → **Jetons d'API** → **Créer un jeton** → **Jeton personnalisé**.
+   Autorisation : `Compte` · `Account Analytics` · `Lecture`. Ressources du compte : inclure le compte Mon Nzonzi.
+2. Worker `mon-nzonzi` → Settings → Variables and Secrets, en type **Secret** :
+   - `CF_ANALYTICS_API_TOKEN` : le jeton créé ;
+   - `CF_ACCOUNT_ID` : l'identifiant du compte (32 caractères, page d'accueil du compte → « ID de compte »).
+3. Facultatif : `CF_WEB_ANALYTICS_SITE_TAG`, si l'onglet indique « Site introuvable » (l'identifiant
+   `siteTag` visible dans l'adresse de la page Web Analytics du site).
+
+Sans ces secrets, l'onglet explique ce qu'il manque ; rien d'autre ne change.
