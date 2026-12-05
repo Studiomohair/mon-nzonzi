@@ -446,6 +446,9 @@ footer a{text-underline-offset:3px}
 .contact form{display:grid;gap:14px;border-top:1px solid #E7E5DD33;margin-top:20px;padding-top:18px}
 .contact .field{color:var(--blanc)}
 .contact .btn{justify-self:start}
+.pay-how{margin-top:14px;padding:12px 16px;border-radius:12px;background:#ffffff14}.pay-how summary{cursor:pointer;font-weight:600}
+.pay-steps{margin:12px 0 0;padding-left:20px;display:grid;gap:8px}.pay-example{margin:12px 0 0;font-size:14px}
+.contact .pay-steps,.contact .pay-example{color:#D9D5C8}.contact .pay-steps strong,.contact .pay-example strong{color:var(--blanc)}
 .ceremony-choice{border:0;padding:0;margin:0}.ceremony-choice legend{padding:0;margin-bottom:6px;font-size:14px;font-weight:500;font-family:inherit;letter-spacing:0;color:var(--blanc)}
 .choice-row{display:flex;flex-wrap:wrap;gap:8px}
 .choice{position:relative;display:inline-flex}.choice input{position:absolute;opacity:0;inset:0;margin:0;cursor:pointer}
@@ -918,7 +921,7 @@ function contactForm(profile, url, state) {
             <label class="field" id="dot-date"${values.type === 'fiancailles' ? ' hidden' : ''}><span>Date de la dot <span class="optional">(facultatif)</span></span><input type="date" name="date" value="${escapeHtml((values.type === 'fiancailles' ? '' : values.date) || '')}"></label>
           </div>
           <label class="field">Votre message<textarea name="message" maxlength="2000" required placeholder="Présentez votre famille et votre projet de cérémonie.">${escapeHtml(values.message || '')}</textarea></label>
-          ${state.masked ? `<p class="muted">Pour votre sécurité, votre email et votre téléphone ne sont transmis à ${firstName} qu’après la réservation (paiement de l’acompte sur Mon Nzonzi). Inutile de les écrire dans le message.</p>` : ''}
+          ${state.masked ? `<p class="muted">Pour votre sécurité, votre email et votre téléphone ne sont transmis à ${firstName} qu’après la réservation (paiement sur Mon Nzonzi). Inutile de les écrire dans le message.</p>` : ''}
           <label class="check"><input type="checkbox" name="accord" value="oui" required${values.consent ? ' checked' : ''}><span>J’accepte que mes coordonnées et mon message soient transmis à ${firstName} et à l’équipe Mon Nzonzi. <a href="/confidentialite" target="_blank">En savoir plus</a></span></label>
           <button class="btn" type="submit">${family ? 'Envoyer' : 'Créer mon compte et continuer'} ${icon('arrow')}</button>
         </form>
@@ -967,6 +970,7 @@ function contactSection(profile, url, state, env) {
   return `<section class="panel contact" id="contact" aria-labelledby="contact-title">
         <p class="kicker">Forfait fiançailles + dot</p><strong class="price">${profilePrice(profile)}</strong>
         <p>Commission incluse.${profile.duration ? ' Durée : ' + escapeHtml(profile.duration) + '.' : ''} Déplacements à convenir. Pour une seule des deux cérémonies, ${firstName} adapte son prix en répondant à votre demande.</p>
+        ${paymentsPublic(env) ? `<details class="pay-how"><summary>Comment se passe le paiement ?</summary>${paymentStepsHtml()}</details>` : ''}
         ${body}
       </section>`;
 }
@@ -1086,7 +1090,7 @@ async function sendContactRequest(request, env, profile, query) {
       values.message,
       '',
       masked ? `Pour répondre à la famille, lui poser des questions, puis accepter la demande (date et prix) ou la refuser, rendez-vous dans votre espace : ${new URL(request.url).origin}/partenaire#demandes` : 'Pour répondre, utilisez simplement le bouton « Répondre » de votre messagerie.',
-      masked ? 'L’email et le téléphone de la famille vous seront communiqués dès qu’elle aura payé l’acompte sur Mon Nzonzi.' : `Pour rassurer la famille, indiquez-lui que vous avez bien reçu sa demande depuis votre espace : ${new URL(request.url).origin}/partenaire#demandes`,
+      masked ? 'L’email et le téléphone de la famille vous seront communiqués dès qu’elle aura payé sa réservation sur Mon Nzonzi.' : `Pour rassurer la famille, indiquez-lui que vous avez bien reçu sa demande depuis votre espace : ${new URL(request.url).origin}/partenaire#demandes`,
       '',
       'L’équipe Mon Nzonzi',
     ].filter((line, index, lines) => line !== '' || lines[index - 1] !== '').join('\n');
@@ -1103,7 +1107,7 @@ ${details}
 <p style="margin:0 0 8px;color:${mailColors.olive};font-size:13px">Son message</p>
 <div style="margin:0 0 22px;padding:16px 18px;border-left:4px solid ${mailColors.bordeaux};background:${mailColors.fond};border-radius:0 12px 12px 0;white-space:pre-wrap">${escapeHtml(values.message)}</div>
 ${masked ? `<p style="margin:0 0 22px">${mailButton('Répondre à la famille', origin + '/partenaire#demandes')}</p>
-<p style="margin:0;color:${mailColors.olive};font-size:13px">Depuis votre espace, échangez avec la famille par messages, puis confirmez la date et le prix : la famille réserve en payant l’acompte sur Mon Nzonzi. Son email et son téléphone vous sont alors communiqués.</p>` : `<p style="margin:0 0 10px">${mailButton('Répondre à la famille', `mailto:${values.email}?subject=${encodeURIComponent('Votre demande sur Mon Nzonzi')}`)}</p>
+<p style="margin:0;color:${mailColors.olive};font-size:13px">Depuis votre espace, échangez avec la famille par messages, puis confirmez la date et le prix : la famille paie sa réservation sur Mon Nzonzi. Son email et son téléphone vous sont alors communiqués.</p>` : `<p style="margin:0 0 10px">${mailButton('Répondre à la famille', `mailto:${values.email}?subject=${encodeURIComponent('Votre demande sur Mon Nzonzi')}`)}</p>
 <p style="margin:0 0 22px">${mailButton('Confirmer la réception à la famille', origin + '/partenaire#demandes', true)}</p>
 <p style="margin:0;color:${mailColors.olive};font-size:13px">Vous pouvez aussi simplement répondre à cet email : votre réponse arrive directement chez la famille. En confirmant la réception depuis votre espace, la famille est rassurée.</p>`}`;
     const sent = await sendMail(env, {
@@ -1486,26 +1490,37 @@ export function paymentsPublic(env) {
   return env?.PAYMENTS_ENABLED === 'true' && Boolean(env?.STRIPE_SECRET_KEY);
 }
 export const PAYMENT_RULES = {
-  depositPercent: 30,     // acompte payé à la réservation, versé au nzonzi après le délai de rétractation
-  balanceDays: 80,        // solde payable à partir de 80 jours avant la cérémonie (Stripe : fonds conservés 90 jours au plus)
+  depositPercent: 30,     // ancien acompte (réservations créées avant le 05/12/2026) ; les nouvelles n'en ont plus
+  balanceDays: 80,        // paiement possible à partir de 80 jours avant la cérémonie (Stripe : fonds conservés 90 jours au plus)
   autoReleaseDays: 5,     // sans réponse de la famille après la cérémonie : versement automatique du solde
   fullRefundDays: 30,     // annulation par la famille plus de 30 jours avant : remboursement intégral
   halfRefundDays: 8,      // entre 30 et 8 jours avant : 50 % ; moins de 8 jours : rien (sauf accord du nzonzi)
   withdrawalDays: 14,     // droit de rétractation après le paiement
 };
+// Le paiement expliqué simplement (fiche du nzonzi, page de réservation), avec un exemple fiançailles + dot.
+export function paymentStepsHtml() {
+  const r = PAYMENT_RULES;
+  return `<ol class="pay-steps">
+    <li><strong>Le nzonzi accepte</strong> votre demande et fixe son prix. Rien à payer à ce moment-là.</li>
+    <li><strong>Vous payez la cérémonie en entier</strong>, à partir de ${r.balanceDays} jours avant (environ 2 mois et demi). Pas d’acompte.</li>
+    <li><strong>L’argent reste bloqué</strong> jusqu’à la cérémonie. Le lendemain, vous confirmez que tout s’est bien passé : le nzonzi est payé.</li>
+  </ol>
+  <p class="pay-example"><strong>Exemple</strong> : fiançailles le 15 janvier, dot le 15 août, forfait de 1 000 €. Vous payez 500 € fin octobre pour les fiançailles, puis 500 € fin mai pour la dot. Le nzonzi reçoit chaque moitié après la cérémonie.</p>`;
+}
 export function paymentRulesHtml() {
   const r = PAYMENT_RULES;
   return `<ul>
     <li><strong>Réserver</strong> : la famille envoie sa demande depuis la fiche du nzonzi. Le nzonzi l’accepte en confirmant la date et le prix (prix de sa fiche, plus d’éventuels frais de déplacement). Tous les paiements se font sur Mon Nzonzi, par carte bancaire, sur la page sécurisée de notre prestataire Stripe. Mon Nzonzi ne voit jamais les numéros de carte.</li>
-    <li><strong>Fiançailles et dot</strong> : quand la famille confie les deux cérémonies au même nzonzi, le forfait est partagé en deux réservations liées : une moitié pour les fiançailles, une moitié pour la dot. Chacune suit les règles ci-dessous (acompte, solde, confirmation, annulation) avec la date de sa propre cérémonie.</li>
-    <li><strong>Acompte</strong> : la famille réserve en payant un acompte de ${r.depositPercent} % du prix. Il est versé au nzonzi ${r.withdrawalDays} jours après le paiement (ou le jour de la cérémonie si elle a lieu avant), pour couvrir ses frais de préparation et de déplacement.</li>
-    <li><strong>Solde et protection de la famille</strong> : le solde se paie à partir de ${r.balanceDays} jours avant la cérémonie. Il reste bloqué chez Stripe jusqu’après la cérémonie. Le lendemain, la famille confirme que tout s’est bien passé et le solde est versé au nzonzi. Si le nzonzi ne s’est pas présenté ou en cas de problème, la famille le signale : le solde reste bloqué et l’équipe Mon Nzonzi examine la situation avec les deux parties avant de décider d’un remboursement total ou partiel, ou du versement. Sans réponse de la famille dans les ${r.autoReleaseDays} jours, le solde est versé au nzonzi.</li>
+    <li><strong>Paiement</strong> : il n’y a pas d’acompte. La famille paie la totalité du prix de la cérémonie à partir de ${r.balanceDays} jours avant celle-ci (tout de suite si elle a lieu plus tôt) : la réservation est alors confirmée. Avant ce paiement, la réservation n’est pas garantie.</li>
+    <li><strong>Fiançailles et dot</strong> : quand la famille confie les deux cérémonies au même nzonzi, le forfait est partagé en deux réservations liées : une moitié pour les fiançailles, une moitié pour la dot. Chaque moitié se paie à partir de ${r.balanceDays} jours avant sa cérémonie et suit les règles ci-dessous avec la date de sa propre cérémonie.</li>
+    <li><strong>Protection de la famille</strong> : l’argent reste bloqué chez Stripe jusqu’après la cérémonie. Le lendemain, la famille confirme que tout s’est bien passé et la somme est versée au nzonzi. Si le nzonzi ne s’est pas présenté ou en cas de problème, la famille le signale : l’argent reste bloqué et l’équipe Mon Nzonzi examine la situation avec les deux parties avant de décider d’un remboursement total ou partiel, ou du versement. Sans réponse de la famille dans les ${r.autoReleaseDays} jours, la somme est versée au nzonzi.</li>
     <li><strong>Où va l’argent</strong> : les paiements sont encaissés par Mon Nzonzi pour le compte du nzonzi, via Stripe. 85 % sont versés au nzonzi, 15 % correspondent à la commission Mon Nzonzi, déjà incluse dans le prix. La famille ne paie aucun frais supplémentaire.</li>
     <li><strong>Paiement en dehors du site</strong> : une famille et un nzonzi qui se sont trouvés sur Mon Nzonzi s’engagent à réserver et payer la prestation sur Mon Nzonzi. Un paiement fait en dehors du site n’est pas protégé.</li>
     <li><strong>Reçu</strong> : la famille et le nzonzi reçoivent un email de confirmation à chaque paiement.</li>
     <li><strong>Droit de rétractation</strong> : la famille peut se rétracter dans les ${r.withdrawalDays} jours qui suivent le paiement et être remboursée intégralement. Si la cérémonie a lieu avant la fin de ce délai, la famille demande, en payant, que la prestation soit réalisée avant cette date : une fois la cérémonie passée, la rétractation n’est plus possible.</li>
-    <li><strong>Annulation ou absence du nzonzi</strong> : la famille est remboursée intégralement (acompte et solde), quelle que soit la date.</li>
-    <li><strong>Annulation par la famille</strong> : pendant le délai de rétractation, tout est remboursé. Ensuite, l’acompte reste acquis au nzonzi, qui a déjà engagé des frais. Le solde déjà payé est remboursé intégralement si l’annulation a lieu plus de ${r.fullRefundDays} jours avant la cérémonie, à 50 % entre ${r.fullRefundDays} et ${r.halfRefundDays} jours avant, et n’est pas remboursé à moins de ${r.halfRefundDays} jours, sauf accord du nzonzi.</li>
+    <li><strong>Annulation ou absence du nzonzi</strong> : la famille est remboursée intégralement, quelle que soit la date.</li>
+    <li><strong>Annulation par la famille</strong> : avant le paiement, la famille peut annuler sans frais. Après le paiement, tout est remboursé pendant le délai de rétractation. Ensuite, la somme payée est remboursée intégralement si l’annulation a lieu plus de ${r.fullRefundDays} jours avant la cérémonie, à 50 % entre ${r.fullRefundDays} et ${r.halfRefundDays} jours avant, et n’est pas remboursée à moins de ${r.halfRefundDays} jours, sauf accord du nzonzi.</li>
+    <li><strong>Réservations avec acompte</strong> : les réservations acceptées avant le 5 décembre 2026 gardent leur acompte de ${r.depositPercent} %, versé au nzonzi ${r.withdrawalDays} jours après le paiement et acquis au nzonzi en cas d’annulation par la famille après le délai de rétractation.</li>
     <li><strong>Demander un remboursement</strong> : écrivez à ${contactLink()} en indiquant la référence du paiement. Le remboursement est fait sur la carte utilisée, en général sous 14 jours. Le délai d’arrivée sur le compte dépend ensuite de la banque.</li>
   </ul>`;
 }
@@ -1886,7 +1901,7 @@ function partnerRequests(requests) {
       <p class="location">${icon('pin')}${escapeHtml(place)}</p>
       ${r.ceremony_address ? `<p class="note request-address">Adresse : ${escapeHtml(r.ceremony_address)}</p>` : ''}
       <p class="request-message">${escapeHtml(r.message)}</p>
-      ${r.masked ? '<p class="note request-contact">Email et téléphone de la famille visibles dès qu’elle aura payé l’acompte.</p>' : `<p class="request-contact"><a class="link" href="mailto:${email}">${email}</a>${phone}</p>`}${read}${r.extra || ''}</article>`;
+      ${r.masked ? '<p class="note request-contact">Email et téléphone de la famille visibles dès qu’elle aura payé sa réservation.</p>' : `<p class="request-contact"><a class="link" href="mailto:${email}">${email}</a>${phone}</p>`}${read}${r.extra || ''}</article>`;
   }).join('');
   return `<section class="inbox" id="demandes" aria-labelledby="requests-title">${intro}
     <p class="note">Les familles qui vous contactent depuis votre fiche. Vous recevez aussi chaque demande par email. Elles restent ici 12 mois.</p>

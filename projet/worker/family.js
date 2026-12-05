@@ -1,4 +1,4 @@
-import { CEREMONY_TYPES, catalogHeaders, ceremonyDates, escapeHtml, formatDate, icon, layout, mailButton, mailColors, mailEnabled, sendMail } from './catalog.js';
+import { CEREMONY_TYPES, PAYMENT_RULES, catalogHeaders, ceremonyDates, escapeHtml, formatDate, icon, layout, mailButton, mailColors, mailEnabled, sendMail } from './catalog.js';
 
 // ——— Compte famille (29/11/2026) ———
 // Une famille crée son compte (email + mot de passe) pour envoyer une demande à un nzonzi.
@@ -251,8 +251,13 @@ async function familyRequests(env, email) {
   });
 }
 // État d'une réservation pour la famille : [texte, à faire ?].
+// Sans acompte : la famille paie tout à partir de 80 jours avant la cérémonie (PAYMENT_RULES.balanceDays).
+const payOpens = b => /^\d{4}-\d{2}-\d{2}$/.test(b.ceremony_date || '') ? new Date(new Date(b.ceremony_date + 'T12:00:00Z').getTime() - PAYMENT_RULES.balanceDays * 864e5).toISOString().slice(0, 10) : '';
+const noDeposit = b => !Number(b.deposit_cents);
 function bookingState(b) {
   const today = new Date().toISOString().slice(0, 10);
+  if (b.status === 'accepted' && noDeposit(b)) return today >= payOpens(b) ? ['Acceptée · payez pour confirmer la réservation', true] : [`Acceptée · paiement à partir du ${familyDay(payOpens(b))}`, false];
+  if (b.status === 'paid' && noDeposit(b) && !(b.ceremony_date && today > b.ceremony_date)) return ['Payée · l’argent reste bloqué jusqu’après la cérémonie', false];
   if (b.status === 'paid' && b.ceremony_date && today > b.ceremony_date) return ['À confirmer : la cérémonie s’est-elle bien passée ?', true];
   return familyBookingState[b.status] || ['', false];
 }
@@ -274,7 +279,7 @@ function requestItem(r) {
   const bookingLink = x => {
     if (['declined', 'cancelled'].includes(x.status)) return '';
     const [, xTodo] = bookingState(x);
-    return `<a class="btn${xTodo ? '' : ' secondary'}" href="/reservation/${escapeHtml(x.token)}">${escapeHtml(label(x))}${x.status === 'accepted' ? 'Payer l’acompte · ' + familyEuro.format(x.deposit_cents / 100) : 'Voir ma réservation'}</a>`;
+    return `<a class="btn${xTodo ? '' : ' secondary'}" href="/reservation/${escapeHtml(x.token)}">${escapeHtml(label(x))}${x.status === 'accepted' && !noDeposit(x) ? 'Payer l’acompte · ' + familyEuro.format(x.deposit_cents / 100) : x.status === 'accepted' && xTodo ? 'Payer · ' + familyEuro.format(x.balance_cents / 100) : 'Voir ma réservation'}</a>`;
   };
   // Fiançailles + dot : une ligne d'état par réservation.
   const states = pair ? list.map(x => { const [text, xTodo] = bookingState(x); return `<p class="state${xTodo ? ' todo' : ''}">${escapeHtml(CEREMONY_TYPES[x.ceremony_type] + ' (' + familyDay(x.ceremony_date) + ') : ' + text)}</p>`; }).join('') : `<p class="state${todo ? ' todo' : ''}">${escapeHtml(state)}</p>`;
@@ -349,7 +354,7 @@ function dashboardPage(account, requests, state = {}) {
   </div>
   <section id="demandes" class="famille-section" aria-labelledby="demandes-title">
     <h2 id="demandes-title">Mes demandes</h2>
-    <p class="muted">Quand un nzonzi accepte votre demande, vous la réservez ici en payant l’acompte. Vous recevez aussi chaque étape par email.</p>
+    <p class="muted">Quand un nzonzi accepte votre demande, vous la payez ici à partir de 80 jours avant la cérémonie (l’argent reste bloqué jusqu’après la cérémonie). Vous recevez aussi chaque étape par email.</p>
     ${list}
   </section>`);
 }
