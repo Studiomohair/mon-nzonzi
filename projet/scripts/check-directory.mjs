@@ -98,6 +98,17 @@ assert.match(secured.headers.get('Content-Security-Policy'), /form-action 'self'
 assert.equal(secured.headers.get('X-Frame-Options'), 'DENY');
 assert.equal(secured.headers.get('Strict-Transport-Security'), 'max-age=31536000');
 assert.match(secured.headers.get('Permissions-Policy'), /camera=\(\)/);
+assert.match(secured.headers.get('Content-Security-Policy'), /script-src 'self' 'unsafe-inline' https:\/\/static\.cloudflareinsights\.com/);
+assert.match(secured.headers.get('Content-Security-Policy'), /connect-src 'self' https:\/\/cloudflareinsights\.com/);
+// Compteur Cloudflare Web Analytics : absent sans jeton, ajouté avant </body> avec un jeton valide, jamais sur l'admin.
+assert.doesNotMatch(await secured.text(), /cloudflareinsights/);
+const token = '0123456789abcdef0123456789abcdef';
+const counted = await (await visit('/', {}, { ...env, CF_WEB_ANALYTICS_TOKEN: token })).text();
+assert.match(counted, new RegExp(`beacon\\.min\\.js" data-cf-beacon='\\{"token": "${token}"\\}'></script></body>`));
+assert.equal((counted.match(/beacon\.min\.js/g) || []).length, 1);
+assert.doesNotMatch(await (await visit('/', {}, { ...env, CF_WEB_ANALYTICS_TOKEN: 'x"><script>alert(1)</script>' })).text(), /cloudflareinsights/);
+assert.doesNotMatch(await (await visit('/nexiste-pas', {}, { ...env, CF_WEB_ANALYTICS_TOKEN: token })).text(), /cloudflareinsights/);
+assert.doesNotMatch(await (await visit('/partenaire/admin', {}, { ...env, CF_WEB_ANALYTICS_TOKEN: token })).text(), /cloudflareinsights/);
 const missing = await visit('/nexiste-pas');
 assert.equal(missing.status, 404);
 assert.equal(missing.headers.get('X-Robots-Tag'), 'noindex, nofollow');

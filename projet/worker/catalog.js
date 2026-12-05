@@ -1675,7 +1675,9 @@ const legalPages = {
     <li>Journaux techniques : quelques jours, selon les règles de notre hébergeur.</li>
   </ul>
   <h2>Cookies</h2>
-  <p>Le site n’utilise ni cookie publicitaire ni outil de mesure d’audience. Seuls des cookies de connexion sont déposés : CF_Authorization quand un nzonzi se connecte à son espace, mnz_famille (30 jours) quand une famille se connecte à son compte. Il est nécessaire au fonctionnement du service et ne demande donc pas de consentement.</p>
+  <p>Le site n’utilise aucun cookie publicitaire. Seuls des cookies de connexion sont déposés : CF_Authorization quand un nzonzi se connecte à son espace, mnz_famille (30 jours) quand une famille se connecte à son compte. Ils sont nécessaires au fonctionnement du service et ne demandent donc pas de consentement.</p>
+  <h2>Mesure d’audience</h2>
+  <p>Pour connaître la fréquentation du site, nous utilisons Cloudflare Web Analytics, sans cookie et sans identifiant permettant de vous suivre d’un site à l’autre. Nous voyons uniquement des statistiques globales : nombre de visites, pages consultées, pays, type d’appareil et site d’où vient la visite (par exemple Instagram ou Google). Ces données ne servent pas à de la publicité.</p>
   <h2>Vos droits</h2>
   <p>Vous pouvez demander l’accès à vos données, leur correction, leur suppression, leur portabilité, ou vous opposer à leur utilisation, en écrivant à ${contactLink()}. Nous répondons sous un mois.</p>
   <p>Si vous estimez que vos droits ne sont pas respectés, vous pouvez saisir la CNIL : <a href="https://www.cnil.fr/fr/plaintes" target="_blank" rel="noopener">cnil.fr/fr/plaintes</a>.</p>`),
