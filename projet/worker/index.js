@@ -34,8 +34,8 @@ async function adminApi(request,env,url,ctx){
  try{
   if(request.method==='GET'){
    const {results}=await env.DB.prepare("SELECT user_id, email, status, profile_json, published_json IS NOT NULL AS published, slug, updated_at, reviewed_at FROM nzozi_profiles ORDER BY CASE status WHEN 'pending' THEN 0 ELSE 1 END, updated_at DESC LIMIT 500").bind().all();
-   let requests=[];try{({results:requests}=await env.DB.prepare('SELECT profile_slug, family_name, family_email, family_phone, ceremony_city, ceremony_venue, ceremony_address, ceremony_date, ceremony_type, engagement_date, message, status, created_at, read_at FROM contact_requests ORDER BY created_at DESC LIMIT 50').bind().all());}catch{requests=[];}
-   return json({profiles:results.map(r=>({userId:r.user_id,email:r.email,status:r.status,profile:JSON.parse(r.profile_json),published:Boolean(r.published),slug:r.slug,updatedAt:r.updated_at,reviewedAt:r.reviewed_at})),requests:requests.map(r=>({slug:r.profile_slug,name:r.family_name,email:r.family_email,phone:r.family_phone,city:r.ceremony_city,venue:r.ceremony_venue,address:r.ceremony_address,date:r.ceremony_date,ceremony:ceremonyDates(r),message:r.message,status:r.status,createdAt:r.created_at,readAt:r.read_at}))});
+   let requests=[];try{({results:requests}=await env.DB.prepare('SELECT reference, profile_slug, family_name, family_email, family_phone, ceremony_city, ceremony_venue, ceremony_address, ceremony_date, ceremony_type, engagement_date, message, status, created_at, read_at FROM contact_requests ORDER BY created_at DESC LIMIT 500').bind().all());}catch{requests=[];}
+   return json({profiles:results.map(r=>({userId:r.user_id,email:r.email,status:r.status,profile:JSON.parse(r.profile_json),published:Boolean(r.published),slug:r.slug,updatedAt:r.updated_at,reviewedAt:r.reviewed_at})),requests:requests.map(r=>({reference:r.reference,slug:r.profile_slug,ceremonyType:r.ceremony_type,name:r.family_name,email:r.family_email,phone:r.family_phone,city:r.ceremony_city,venue:r.ceremony_venue,address:r.ceremony_address,date:r.ceremony_date,ceremony:ceremonyDates(r),message:r.message,status:r.status,createdAt:r.created_at,readAt:r.read_at}))});
   }
   if(request.method!=='POST')return json({error:'Méthode non autorisée.'},405);
   if(request.headers.get('Origin')!==url.origin)return json({error:'Origine non autorisée.'},403);
@@ -53,13 +53,25 @@ async function adminApi(request,env,url,ctx){
   await env.DB.prepare("UPDATE nzozi_profiles SET status = 'rejected', published_json = NULL, reviewed_at = ? WHERE user_id = ?").bind(now,userId).run();return json({status:'rejected'});
  }catch{return json({error:'Action impossible pour le moment. Réessayez.'},503);}
 }
+// Tableau de bord admin : comptes famille (lecture seule), avec le nombre de demandes et de réservations de chacun.
+async function adminFamiliesApi(request,env){
+ if(request.method!=='GET')return json({error:'Méthode non autorisée.'},405);
+ if(!env.DB)return json({error:'Base de données indisponible.'},503);
+ try{
+  const {results}=await env.DB.prepare('SELECT id, email, name, phone, verified_at, created_at FROM family_accounts ORDER BY created_at DESC LIMIT 1000').bind().all();
+  const count=async sql=>{try{const {results:rows}=await env.DB.prepare(sql).bind().all();return new Map(rows.map(r=>[String(r.email).toLowerCase(),{n:r.n,last:r.last}]));}catch{return new Map();}};
+  const requests=await count('SELECT lower(family_email) AS email, COUNT(*) AS n, MAX(created_at) AS last FROM contact_requests GROUP BY lower(family_email)');
+  const bookings=await count("SELECT lower(family_email) AS email, COUNT(*) AS n, MAX(created_at) AS last FROM bookings WHERE status NOT IN ('declined','cancelled') GROUP BY lower(family_email)");
+  return json({families:results.map(r=>({email:r.email,name:r.name,phone:r.phone,verified:Boolean(r.verified_at),createdAt:r.created_at,requests:requests.get(r.email)?.n||0,lastRequest:requests.get(r.email)?.last||null,bookings:bookings.get(r.email)?.n||0}))});
+ }catch{return json({families:[],error:'Comptes famille indisponibles.'});}
+}
 export default {
 // Tâche planifiée quotidienne (wrangler.toml, [triggers]) : invitations à donner un avis après la cérémonie.
 // Réservations payantes : versements, emails de solde et de confirmation (sans effet si Stripe n'est pas configuré).
 async scheduled(event,env,ctx){await background(ctx,sendReviewInvitations(env));await background(ctx,bookingsCron(env,undefined,Date.now(),ctx));},
 async fetch(request,env,ctx){
  const url=new URL(request.url);const readApi=url.pathname==='/api/demandes';const photo=url.pathname==='/api/photo';const api=url.pathname==='/api/profil';const profileView=url.pathname==='/partenaire/profil'||url.pathname==='/partenaire/profil/';const partner=url.pathname==='/partenaire'||url.pathname==='/partenaire/'||profileView;
- const adminView=url.pathname==='/partenaire/admin';const reviewsApiPath=url.pathname==='/api/admin/avis';const paymentsAdminPath=url.pathname==='/api/admin/paiements';const adminApiPath=url.pathname==='/api/admin/profils'||reviewsApiPath||paymentsAdminPath;
+ const adminView=url.pathname==='/partenaire/admin';const reviewsApiPath=url.pathname==='/api/admin/avis';const paymentsAdminPath=url.pathname==='/api/admin/paiements';const familiesAdminPath=url.pathname==='/api/admin/familles';const adminApiPath=url.pathname==='/api/admin/profils'||reviewsApiPath||paymentsAdminPath||familiesAdminPath;
  const messagesApi=url.pathname==='/api/messages';
  const paymentsApi=url.pathname==='/api/reservations'||url.pathname==='/api/paiements/stripe'||messagesApi;
  // Pages publiques des réservations (lien personnel de la famille) et webhook Stripe (signé) : hors de Cloudflare Access.
@@ -74,6 +86,7 @@ async fetch(request,env,ctx){
   if(!emailSet(env.NZOZI_ADMIN_EMAILS).has(email))return adminApiPath?json({error:'Accès non autorisé.'},403):page(spaceGatePage('denied'),403,true);
   if(reviewsApiPath)return reviewsAdminApi(request,env,url);
   if(paymentsAdminPath)return adminPaymentsApi(request,env,url,ctx);
+  if(familiesAdminPath)return adminFamiliesApi(request,env);
   if(adminApiPath)return adminApi(request,env,url,ctx);
   if(!['GET','HEAD'].includes(request.method))return new Response('Méthode non autorisée',{status:405});
   return page(request.method==='HEAD'?null:adminPage(adminPaymentsSection(env)),200,true);

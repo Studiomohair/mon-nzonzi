@@ -81,3 +81,6 @@ Prochain objectif fonctionnel ; maintien ou changement d’hébergement ; authen
 
 ## Mise à jour du 01/12/2026 (espace famille)
 - `/famille` devient un tableau de bord (profil, demandes, annuaire) avec onglets ; page dédiée `/famille/profil` : informations, changement d’email vérifié par code, mot de passe, suppression du compte. Code `projet/worker/family.js`, contrôle `scripts/check-family.mjs`. Aucune migration ni réglage Cloudflare.
+
+## Mise à jour du 05/12/2026 (tableau de bord admin)
+- `/partenaire/admin` devient un tableau de bord à onglets (`#apercu`, `#nzonzi`, `#familles`, `#demandes`, `#paiements`, `#avis`) : vue d'ensemble (à faire, chiffres clés, dernières activités), recherche dans chaque liste. Nouvelle API en lecture seule `/api/admin/familles` (comptes famille avec nombre de demandes et de réservations). Les liens des emails (`#avis`, `#paiements`) ouvrent le bon onglet.
