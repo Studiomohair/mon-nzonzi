@@ -1727,7 +1727,8 @@ export async function catalog(request, env, regions) {
     const source = siteAssets[file];
     if (!isRead || !source) return new Response(null, { status: isRead ? 404 : 405, headers: catalogHeaders });
     return new Response(request.method === 'HEAD' ? null : Uint8Array.from(atob(source), byte => byte.charCodeAt(0)), {
-      headers: { ...catalogHeaders, 'Content-Type': type },
+      // Logo, police, images : mis en cache un jour par le navigateur (pages plus rapides).
+      headers: { ...catalogHeaders, 'Cache-Control': 'public, max-age=86400', 'Content-Type': type },
     });
   }
   if (pathname === '/robots.txt' || pathname === '/sitemap.xml') {
