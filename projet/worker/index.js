@@ -153,18 +153,28 @@ export async function recordProfileView(request,env,slug,now=Date.now()){
   return true;
  }catch{return false;}
 }
-// Visites d'une fiche : aujourd'hui, 7 et 30 derniers jours (avec le détail jour par jour), et depuis la mise en ligne.
-export async function profileVisits(env,slug,now=Date.now()){
+// Visites d'une fiche : aujourd'hui, 7 et 30 derniers jours, depuis la mise en ligne, et le détail jour par jour de la
+// période choisie (month = « AAAA-MM » : un mois passé ou en cours ; sinon les 30 derniers jours).
+export async function profileVisits(env,slug,now=Date.now(),month=''){
  if(!env?.DB||!slug)return null;
  try{
-  const today=Date.parse(parisDay(now)+'T00:00:00Z');
-  const days=Array.from({length:30},(_,i)=>new Date(today-(29-i)*864e5).toISOString().slice(0,10));
-  const {results}=await env.DB.prepare('SELECT day, visits FROM profile_views WHERE profile_slug = ? AND day >= ?').bind(slug,days[0]).all();
+  const todayDay=parisDay(now);
+  const today=Date.parse(todayDay+'T00:00:00Z');
+  const dayAt=t=>new Date(t).toISOString().slice(0,10);
+  const last30=Array.from({length:30},(_,i)=>dayAt(today-(29-i)*864e5));
+  const {results:months}=await env.DB.prepare('SELECT DISTINCT substr(day, 1, 7) AS month FROM profile_views WHERE profile_slug = ? ORDER BY month DESC LIMIT 24').bind(slug).all();
+  const monthList=[...new Set([todayDay.slice(0,7),...months.map(r=>r.month)])].filter(m=>m<=todayDay.slice(0,7)).sort().reverse();
+  const period=/^\d{4}-(0[1-9]|1[0-2])$/.test(month||'')&&monthList.includes(month)?month:'';
+  let days=last30;
+  if(period){const first=Date.parse(period+'-01T00:00:00Z');days=[];for(let t=first;dayAt(t).startsWith(period)&&t<=today;t+=864e5)days.push(dayAt(t));}
+  const from=days[0]<last30[0]?days[0]:last30[0];
+  const {results}=await env.DB.prepare('SELECT day, visits FROM profile_views WHERE profile_slug = ? AND day >= ?').bind(slug,from).all();
   const byDay=new Map(results.map(r=>[r.day,Number(r.visits)||0]));
-  const series=days.map(day=>({day,visits:byDay.get(day)||0}));
+  const series=list=>list.map(day=>({day,visits:byDay.get(day)||0}));
   const total=await env.DB.prepare('SELECT COALESCE(SUM(visits), 0) AS total FROM profile_views WHERE profile_slug = ?').bind(slug).first();
   const sum=list=>list.reduce((n,d)=>n+d.visits,0);
-  return {days:series,today:series.at(-1).visits,week:sum(series.slice(-7)),month:sum(series),total:Number(total?.total)||0};
+  const recent=series(last30);const chosen=series(days);
+  return {period,months:monthList,days:chosen,periodTotal:sum(chosen),today:recent.at(-1).visits,week:sum(recent.slice(-7)),month:sum(recent),total:Number(total?.total)||0,todayDay};
  }catch{return null;}
 }
 // En-têtes de sécurité ajoutés à toutes les réponses (sans écraser ceux déjà définis par une route).
@@ -306,7 +316,7 @@ async route(request,env,ctx){
   // Coordonnées de la famille masquées jusqu'au paiement de l'acompte.
   if(requests)requests=requests.map(r=>({...r,extra:bookings.extras.get(r.reference)||'',masked:bookings.masked(r.reference)}));
   let profile=null;try{if(mine?.profile_json)profile={profile:JSON.parse(mine.profile_json),status:mine.status,published:Boolean(mine.published),slug:mine.published?mine.slug:null};}catch{profile=null;}
-  const visits=profile?.published&&mine?.slug?await profileVisits(env,mine.slug):null;
+  const visits=profile?.published&&mine?.slug?await profileVisits(env,mine.slug,Date.now(),url.searchParams.get('visites')||''):null;
   return page(partnerDashboard({profile,requests,payments:bookings.section,photo:Boolean(env.BUCKET),visits}),200,true);
  }
  const catalogPage=await catalog(request,env,regions);

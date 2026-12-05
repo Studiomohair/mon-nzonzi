@@ -205,6 +205,7 @@ Sans ces secrets, l'onglet explique ce qu'il manque ; rien d'autre ne change.
 ### Visites des fiches dans l'espace nzonzi (05/12/2026)
 
 Chaque nzonzi voit sur son tableau de bord (`/partenaire`) combien de personnes ont ouvert sa fiche : aujourd'hui,
+(menu « Période » : 30 derniers jours ou un mois précis, `?visites=AAAA-MM`)
 7 et 30 derniers jours (avec un graphique jour par jour) et depuis la mise en ligne. Compteur interne au Worker,
 indépendant de Cloudflare Web Analytics : **aucun secret ni réglage à faire**. La migration `0012_profile_views.sql`
 est appliquée automatiquement au déploiement.

@@ -62,6 +62,19 @@ assert.match(dash, /Visites de ma fiche/);
 assert.match(dash, /<span class="big">7<\/span> visites/);
 assert.match(dash, /<strong>48<\/strong><span>depuis la mise en ligne/);
 assert.equal((dash.match(/class="bar/g) || []).length, 30);
+// Filtre par mois : liste des mois avec des visites (+ mois en cours), détail jour par jour du mois choisi.
+assert.match(dash, /<select name="visites"[^>]*><option value="" selected>30 derniers jours<\/option>/);
+assert.match(dash, /<option value="2025-01">Janvier 2025<\/option>/);
+const january = await profileVisits(env, 'jean-mavungu', Date.now(), '2025-01');
+assert.deepEqual([january.period, january.days.length, january.periodTotal, january.days[0].day, january.total], ['2025-01', 31, 40, '2025-01-01', 48]);
+const current = await profileVisits(env, 'jean-mavungu', Date.now(), parisDay().slice(0, 7));
+assert.equal(current.days.at(-1).day, parisDay());
+assert.equal(current.days.length, Number(parisDay().slice(8)));
+for (const bad of ['2024-02', '2099-01', 'abc', '2025-13']) assert.equal((await profileVisits(env, 'jean-mavungu', Date.now(), bad)).period, '');
+const monthPage = await (await worker.fetch(new Request('https://example.test/partenaire?visites=2025-01', { headers: { Cookie: 'mnz_nzonzi=' + token } }), env, ctx)).text();
+assert.match(monthPage, /<span class="big">40<\/span> visites <span class="muted">en janvier 2025/);
+assert.match(monthPage, /<option value="2025-01" selected>/);
+assert.equal((monthPage.match(/class="bar/g) || []).length, 31);
 // Fiche pas encore publiée : message d'attente, pas de chiffres.
 db.prepare("UPDATE nzozi_profiles SET published_json = NULL, status = 'pending' WHERE user_id = 'u1'").run();
 const waiting = await (await worker.fetch(new Request('https://example.test/partenaire', { headers: { Cookie: 'mnz_nzonzi=' + token } }), env, ctx)).text();

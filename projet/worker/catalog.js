@@ -519,6 +519,9 @@ footer a{text-underline-offset:3px}
 .dash-card .actions{margin-top:auto;display:flex;flex-wrap:wrap;align-items:center;gap:10px 18px;padding-top:6px}
 .dash-card .status{margin-top:0}
 .dash-visits{grid-column:1/-1}
+.dash-visits .visits-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px}
+.dash-card .visits-period,.dash-card .visits-period label{margin:0;padding:0;border:0;background:none;box-shadow:none;display:block;width:auto;max-width:none}
+.visits-period select{width:auto;margin:0;font:inherit;font-size:15px;padding:8px 36px 8px 14px;border:1px solid var(--field-border);border-radius:999px;background:var(--card);color:var(--ink)}
 .dash-visits .visits-top{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:14px 28px}
 .dash-visits h2{flex-wrap:wrap;align-items:baseline}
 .dash-visits h2 .muted{font-size:16px;font-weight:400;color:var(--muted)}
@@ -2335,23 +2338,30 @@ export function partnerDashboard({ profile = null, requests = null, payments = '
 
 // Visites de la fiche publique (compteur interne sans cookie, worker/index.js) : chiffres clés et 30 derniers jours.
 const shortDay = day => new Date(day + 'T12:00:00Z').toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+const monthName = month => new Date(month + '-15T12:00:00Z').toLocaleDateString('fr-FR', { month: 'long', year: 'numeric', timeZone: 'UTC' });
 function visitsPanel(profile, visits) {
   const plural = n => n > 1 ? 'visites' : 'visite';
   const head = `<p class="kicker">Visites de ma fiche</p>`;
-  if (!profile?.published || !visits) return `<section class="panel dash-card dash-visits" aria-labelledby="dash-visits-title">${head}
+  if (!profile?.published || !visits) return `<section class="panel dash-card dash-visits" id="visites" aria-labelledby="dash-visits-title">${head}
       <h2 id="dash-visits-title">${icon('eye')} Bientôt vos premières visites</h2>
       <p class="note">${profile?.published ? 'Les visites de votre fiche ne sont pas disponibles pour le moment. Réessayez plus tard.' : 'Dès que votre fiche sera en ligne dans l’annuaire, vous verrez ici combien de familles la consultent.'}</p>
     </section>`;
-  const max = Math.max(1, ...visits.days.map(d => d.visits));
-  const bars = visits.days.map((d, i) => `<span class="bar${i === visits.days.length - 1 ? ' today' : ''}${d.visits ? '' : ' zero'}" style="height:${d.visits ? Math.max(6, Math.round(d.visits / max * 100)) : 3}%" title="${escapeHtml(shortDay(d.day))} : ${d.visits} ${plural(d.visits)}"></span>`).join('');
+  const days = visits.days;
+  const max = Math.max(1, ...days.map(d => d.visits));
+  const bars = days.map(d => `<span class="bar${d.day === visits.todayDay ? ' today' : ''}${d.visits ? '' : ' zero'}" style="height:${d.visits ? Math.max(6, Math.round(d.visits / max * 100)) : 3}%" title="${escapeHtml(shortDay(d.day))} : ${d.visits} ${plural(d.visits)}"></span>`).join('');
   const stat = (n, label) => `<div><strong>${n}</strong><span>${label}</span></div>`;
-  return `<section class="panel dash-card dash-visits" aria-labelledby="dash-visits-title">${head}
+  const label = visits.period ? 'en ' + monthName(visits.period) : 'ces 30 derniers jours';
+  const choice = (value, text) => `<option value="${escapeHtml(value)}"${value === visits.period ? ' selected' : ''}>${escapeHtml(text)}</option>`;
+  const options = choice('', '30 derniers jours') + visits.months.map(m => choice(m, monthName(m).replace(/^./, c => c.toUpperCase()))).join('');
+  const last = days.at(-1).day;
+  return `<section class="panel dash-card dash-visits" id="visites" aria-labelledby="dash-visits-title">
+      <div class="visits-head">${head}<form class="visits-period" method="get" action="/partenaire#visites"><label><span class="sr-only">Période</span><select name="visites" onchange="this.form.submit()">${options}</select></label><noscript><button class="btn secondary" type="submit">Afficher</button></noscript></form></div>
       <div class="visits-top">
-        <h2 id="dash-visits-title"><span class="big">${visits.month}</span> ${plural(visits.month)} <span class="muted">ces 30 derniers jours</span></h2>
+        <h2 id="dash-visits-title"><span class="big">${visits.periodTotal}</span> ${plural(visits.periodTotal)} <span class="muted">${escapeHtml(label)}</span></h2>
         <div class="visits-stats">${stat(visits.today, 'aujourd’hui')}${stat(visits.week, '7 derniers jours')}${stat(visits.total, 'depuis la mise en ligne')}</div>
       </div>
-      <div class="visits-chart" role="img" aria-label="${escapeHtml(`Visites par jour du ${shortDay(visits.days[0].day)} au ${shortDay(visits.days.at(-1).day)} : ${visits.days.map(d => d.visits).join(', ')}`)}">${bars}</div>
-      <div class="visits-axis" aria-hidden="true"><span>${escapeHtml(shortDay(visits.days[0].day))}</span><span>Aujourd’hui</span></div>
+      <div class="visits-chart" role="img" aria-label="${escapeHtml(`Visites par jour du ${shortDay(days[0].day)} au ${shortDay(last)} : ${days.map(d => d.visits).join(', ')}`)}">${bars}</div>
+      <div class="visits-axis" aria-hidden="true"><span>${escapeHtml(shortDay(days[0].day))}</span><span>${last === visits.todayDay ? 'Aujourd’hui' : escapeHtml(shortDay(last))}</span></div>
       <p class="note">Une visite = une personne qui ouvre votre fiche, comptée une fois par jour. Vos propres visites quand vous êtes connecté·e et les robots ne sont pas comptés. Partagez le lien de votre fiche (Instagram, WhatsApp…) pour en avoir plus.</p>
     </section>`;
 }
