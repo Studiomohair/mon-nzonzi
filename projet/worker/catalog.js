@@ -1736,33 +1736,85 @@ export async function catalog(request, env, regions) {
 // Page d'administration : liste des profils et validation avant publication.
 // Le contenu est inséré avec textContent côté navigateur (aucun HTML venant des profils).
 export function adminPage(extra = '') {
-  return layout('Validation des profils', `<main class="profile admin" id="main"><div class="shell">
+  const payments = Boolean(extra);
+  const tab = (id, label) => `<a href="#${id}" data-tab="${id}">${label}<span class="count" data-count="${id}" hidden></span></a>`;
+  return layout('Tableau de bord', `<main class="profile admin" id="main"><div class="shell">
   <p class="kicker">Administration</p>
-  <h1>Validation des profils nzonzi</h1>
-  <p class="lead">Un profil n’apparaît dans l’annuaire qu’après votre validation. Quand un nzonzi modifie un profil déjà publié, l’ancienne version reste en ligne jusqu’à votre nouvelle validation.</p>
-  <p id="admin-status" class="muted" role="status" aria-live="polite">Chargement des profils…</p>
-  <section aria-labelledby="pending-title"><h2 id="pending-title">À valider</h2><div id="list-pending" class="admin-list"></div></section>
-  <section aria-labelledby="approved-title"><h2 id="approved-title">Publiés</h2><div id="list-approved" class="admin-list"></div></section>
-  <section aria-labelledby="rejected-title"><h2 id="rejected-title">Refusés ou retirés</h2><div id="list-rejected" class="admin-list"></div></section>
-  <section aria-labelledby="requests-title"><h2 id="requests-title">Demandes des familles</h2><p class="muted">Les 50 dernières demandes envoyées depuis les fiches. Vous en recevez aussi une copie par email.</p><div id="list-requests" class="admin-list"></div></section>
-  <section id="avis" aria-labelledby="reviews-title"><h2 id="reviews-title">Avis des familles</h2><p class="muted">Les familles qui ont contacté un nzonzi reçoivent un lien par email 2 jours après la date de leur cérémonie (45 jours après leur demande si elles n’ont pas donné de date). Un avis n’est publié qu’après votre accord. En cas de refus ou de retrait, la famille reçoit le motif par email.</p>
+  <h1>Tableau de bord</h1>
+  <p id="admin-status" class="muted" role="status" aria-live="polite">Chargement…</p>
+  <nav class="space-tabs admin-tabs" aria-label="Administration">${tab('apercu', 'Vue d’ensemble')}${tab('nzonzi', 'Nzonzi')}${tab('familles', 'Familles')}${tab('demandes', 'Demandes')}${payments ? tab('paiements', 'Paiements') : ''}${tab('avis', 'Avis')}</nav>
+
+  <div class="admin-panel" data-panel="apercu">
+    <section aria-labelledby="todo-title" class="admin-first"><h2 id="todo-title">À faire</h2><ul id="todo" class="admin-todo"></ul></section>
+    <section aria-labelledby="numbers-title"><h2 id="numbers-title">En chiffres</h2><div id="kpis" class="kpi-groups"></div></section>
+    <section aria-labelledby="activity-title"><h2 id="activity-title">Dernières activités</h2><ol id="activity" class="activity"></ol></section>
+  </div>
+
+  <div class="admin-panel" data-panel="nzonzi" hidden>
+    <p class="lead admin-first">Un profil n’apparaît dans l’annuaire qu’après votre validation. Quand un nzonzi modifie un profil déjà publié, l’ancienne version reste en ligne jusqu’à votre nouvelle validation.</p>
+    <label class="field admin-search"><span>Rechercher un nzonzi</span><input type="search" data-search="nzonzi" placeholder="Nom, ville, email…"></label>
+    <section aria-labelledby="pending-title"><h2 id="pending-title">À valider</h2><div id="list-pending" class="admin-list" data-filter="nzonzi"></div></section>
+    <section aria-labelledby="approved-title"><h2 id="approved-title">En ligne dans l’annuaire</h2><div id="list-approved" class="admin-list" data-filter="nzonzi"></div></section>
+    <section aria-labelledby="rejected-title"><h2 id="rejected-title">Hors ligne (refusés ou retirés)</h2><div id="list-rejected" class="admin-list" data-filter="nzonzi"></div></section>
+  </div>
+
+  <div class="admin-panel" data-panel="familles" hidden>
+    <p class="lead admin-first">Les familles créent leur compte quand elles envoient une demande depuis une fiche.</p>
+    <label class="field admin-search"><span>Rechercher une famille</span><input type="search" data-search="familles" placeholder="Nom, email, téléphone…"></label>
+    <div id="list-families" class="admin-list" data-filter="familles"></div>
+  </div>
+
+  <div class="admin-panel" data-panel="demandes" hidden>
+    <section aria-labelledby="requests-title" class="admin-first"><h2 id="requests-title">Demandes des familles</h2><p class="muted">Toutes les demandes envoyées depuis les fiches (les 500 dernières). Vous en recevez aussi une copie par email.</p>
+    <div class="admin-filters"><label class="field admin-search"><span>Rechercher</span><input type="search" id="requests-search" data-search="demandes" placeholder="Famille, nzonzi, ville, email…"></label>
+    <label class="field"><span>Afficher</span><select id="requests-filter"><option value="">Toutes les demandes</option><option value="late">À relancer (plus de 48 h sans réponse)</option><option value="failed">Échec de l’envoi</option><option value="read">Reçues par le nzonzi</option></select></label></div>
+    <div id="list-requests" class="admin-list" data-filter="demandes"></div></section>
+  </div>
+
+  ${payments ? `<div class="admin-panel" data-panel="paiements" hidden><div class="admin-first">${extra}</div></div>` : ''}
+
+  <div class="admin-panel" data-panel="avis" hidden>
+  <section id="avis-section" aria-labelledby="reviews-title" class="admin-first"><h2 id="reviews-title">Avis des familles</h2><p class="muted">Les familles qui ont contacté un nzonzi reçoivent un lien par email 2 jours après la date de leur cérémonie (45 jours après leur demande si elles n’ont pas donné de date). Un avis n’est publié qu’après votre accord. En cas de refus ou de retrait, la famille reçoit le motif par email.</p>
   <div class="admin-actions"><button class="btn secondary" type="button" id="send-invitations">Envoyer maintenant les invitations prévues</button><span id="invited-count" class="muted"></span></div>
   <div id="list-reviews" class="admin-list"></div></section>
-  ${extra}
+  </div>
 </div></main>
 <style>
-.admin h1{margin:14px 0 10px}.admin section{margin-top:34px}.admin h2{margin-bottom:14px}
+.admin h1{margin:14px 0 6px}.admin section{margin-top:34px}.admin .admin-first,.admin section.admin-first{margin-top:0}.admin h2{margin-bottom:14px}
+.admin #admin-status{margin-bottom:18px;min-height:1.4em}
+.admin-tabs{margin-bottom:30px}.admin-tabs .count[hidden]{display:none}
 .admin-list{display:grid;gap:16px}.admin-card{padding:clamp(18px,3vw,28px)}
 .admin-card dl{display:grid;grid-template-columns:max-content 1fr;gap:6px 18px;margin:14px 0}.admin-card dt{color:var(--muted);font-size:13px}.admin-card dd{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
 .admin-card.late{border-left:5px solid var(--bordeaux)}
 .admin-actions{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-top:12px}
 .admin-actions select{width:auto;max-width:100%;min-height:50px}
 .admin-stars{color:var(--bordeaux);font-size:20px;letter-spacing:2px}.admin-state{font-size:13px;font-weight:650;color:var(--brown)}
-@media(max-width:640px){.admin-card dl{grid-template-columns:1fr}.admin-card dt{margin-top:6px}}
+.admin-meta{display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:6px;color:var(--muted);font-size:14px}
+.admin-search{max-width:420px;margin:0 0 8px}.admin-filters{display:flex;flex-wrap:wrap;gap:12px;align-items:end;margin-bottom:14px}.admin-filters .field{margin:0;min-width:240px}
+.admin-todo{list-style:none;margin:0;padding:0;display:grid;gap:10px}
+.admin-todo a,.admin-todo .done{display:flex;align-items:center;gap:14px;padding:14px 18px;border-radius:16px;background:var(--card);border:1px solid var(--line);color:var(--ink);text-decoration:none;font-weight:500}
+.admin-todo a{border-left:5px solid var(--bordeaux)}.admin-todo a:hover{background:#fff}
+.admin-todo b{display:inline-grid;place-items:center;min-width:34px;height:34px;padding:0 8px;border-radius:999px;background:var(--bordeaux);color:#fff;font-size:16px}
+.admin-todo a span:last-child{margin-left:auto;color:var(--bordeaux);font-size:14px;white-space:nowrap}
+.admin-todo .done{background:var(--success);border-color:var(--success)}
+.kpi-groups{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(260px,1fr))}
+.kpi-group{padding:18px 20px;border-radius:18px;background:var(--card);border:1px solid var(--line)}
+.kpi-group h3{font-size:15px;font-weight:600;color:var(--muted);margin:0 0 12px;display:flex;justify-content:space-between;gap:8px}
+.kpi-group h3 a{font-size:14px;color:var(--bordeaux)}
+.kpi-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(90px,1fr));gap:12px}
+.kpi strong{display:block;font-size:28px;line-height:1.1;color:var(--brun)}.kpi span{font-size:13px;color:var(--muted)}
+.kpi.alert strong{color:var(--bordeaux)}.kpi-group.money strong{font-size:22px}.kpi-group.money .kpi-row{grid-template-columns:1fr 1fr}
+.activity{list-style:none;margin:0;padding:0;display:grid;gap:0;background:var(--card);border:1px solid var(--line);border-radius:18px;overflow:hidden}
+.activity li{display:grid;grid-template-columns:150px 1fr;gap:14px;padding:12px 18px;border-top:1px solid var(--line)}.activity li:first-child{border-top:0}
+.activity time{color:var(--muted);font-size:14px}.activity a{color:var(--ink)}
+@media(max-width:640px){.admin-card dl{grid-template-columns:1fr}.admin-card dt{margin-top:6px}.activity li{grid-template-columns:1fr;gap:2px}.admin-filters .field{min-width:0;width:100%}.admin-todo a span:last-child{display:none}}
 </style>
 <script>
 const statusEl = document.getElementById('admin-status');
 const euro = new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR' });
+const eur = c => euro.format(c / 100);
+const when = v => v ? new Date(v).toLocaleString('fr-FR', { dateStyle: 'medium', timeStyle: 'short' }) : '';
+const ceremonyNames = { dot: 'Dot', fiancailles: 'Fiançailles', both: 'Fiançailles et dot' };
 const labels = {
   pending: p => p.published ? 'Modifications à valider · l’ancienne version reste en ligne' : 'Nouveau profil à valider',
   approved: () => 'Publié dans l’annuaire',
@@ -1779,12 +1831,45 @@ const fields = [
   ['Mis à jour le', p => new Date(p.updatedAt).toLocaleString('fr-FR')],
 ];
 function el(tag, text, className) { const node = document.createElement(tag); if (text) node.textContent = text; if (className) node.className = className; return node; }
+const plural = (n, word) => n + ' ' + word + (n > 1 ? 's' : '');
+
+// Onglets : #apercu, #nzonzi, #familles, #demandes, #paiements, #avis.
+const tabs = [...document.querySelectorAll('.admin-tabs a')];
+function showTab(id) {
+  if (!document.querySelector('[data-panel="' + id + '"]')) id = 'apercu';
+  for (const panel of document.querySelectorAll('[data-panel]')) panel.hidden = panel.dataset.panel !== id;
+  for (const a of tabs) if (a.dataset.tab === id) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+}
+window.addEventListener('hashchange', () => showTab(location.hash.slice(1)));
+showTab(location.hash.slice(1));
+function setCount(id, n) { const c = document.querySelector('[data-count="' + id + '"]'); if (!c) return; c.textContent = n; c.hidden = !n; }
+
+// Recherche : filtre les fiches de la liste sur leur texte.
+const norm = s => s.normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').toLowerCase();
+function applySearch(name) {
+  const input = document.querySelector('[data-search="' + name + '"]');
+  const q = norm(input ? input.value.trim() : '');
+  const extra = name === 'demandes' ? document.getElementById('requests-filter').value : '';
+  for (const list of document.querySelectorAll('[data-filter="' + name + '"]')) for (const item of list.children) {
+    if (!item.matches('article')) continue;
+    item.hidden = (q && !norm(item.textContent).includes(q)) || (extra && !item.classList.contains('is-' + extra));
+  }
+}
+for (const input of document.querySelectorAll('[data-search]')) input.addEventListener('input', () => applySearch(input.dataset.search));
+document.getElementById('requests-filter').addEventListener('change', () => applySearch('demandes'));
+
+let state = { profiles: [], requests: [], families: [], reviews: [], payments: null };
+const nzName = slug => { const p = state.profiles.find(x => x.slug === slug); return p ? [p.profile.firstName, p.profile.lastName].join(' ') : slug; };
+const section = p => p.status === 'pending' ? 'pending' : p.published ? 'approved' : 'rejected';
+
 function render(profiles) {
   for (const key of ['pending', 'approved', 'rejected']) {
     const list = document.getElementById('list-' + key);
-    const items = profiles.filter(p => p.status === key);
+    // Un profil dont les modifications ont été refusées reste en ligne : il est rangé avec les publiés pour pouvoir être retiré.
+    const items = profiles.filter(p => section(p) === key);
     list.replaceChildren(...(items.length ? items.map(card) : [el('p', 'Aucun profil.', 'muted')]));
   }
+  applySearch('nzonzi');
 }
 const requestStates = { sent: 'Transmise, réception pas encore confirmée', failed: 'Échec de l’envoi, à relancer à la main', pending: 'Envoi en cours' };
 const LATE_MS = 48 * 3600 * 1000;
@@ -1794,17 +1879,40 @@ function requestState(r) {
   if (isLate(r)) return '⚠ Réception non confirmée depuis plus de 48 h · à relancer';
   return requestStates[r.status] || r.status;
 }
+const bookingStates = { accepted: 'Acceptée · paiement en attente', reserved: 'Réservée · payée', paid: 'Payée · argent bloqué jusqu’à la cérémonie', disputed: 'Problème signalé', released: 'Terminée · versée au nzonzi', refunded: 'Remboursée', cancelled: 'Annulée' };
 function renderRequests(requests) {
   const list = document.getElementById('list-requests');
+  const bookingsByRef = new Map(((state.payments && state.payments.bookings) || []).map(b => [b.reference, b]));
   list.replaceChildren(...(requests.length ? requests.map(r => {
     const article = el('article', '', 'panel admin-card');
     if (isLate(r) || r.status === 'failed') article.classList.add('late');
-    article.append(el('span', requestState(r), 'admin-state'), el('h3', r.name + ' → ' + r.slug));
+    article.classList.add(isLate(r) ? 'is-late' : r.status === 'failed' ? 'is-failed' : r.readAt ? 'is-read' : 'is-other');
+    article.append(el('span', requestState(r), 'admin-state'), el('h3', r.name + ' → ' + nzName(r.slug)));
+    const b = bookingsByRef.get(r.reference);
     const dl = document.createElement('dl');
-    for (const [label, value] of [['Reçue le', new Date(r.createdAt).toLocaleString('fr-FR')], ['Email', r.email], ['Téléphone', r.phone], ['Ville', r.city], ['Lieu', r.venue], ['Adresse', r.address], ['Cérémonie', r.ceremony], ['Message', r.message]]) if (value) dl.append(el('dt', label), el('dd', value));
+    for (const [label, value] of [['Reçue le', new Date(r.createdAt).toLocaleString('fr-FR')], ['Type', ceremonyNames[r.ceremonyType] || ''], ['Email', r.email], ['Téléphone', r.phone], ['Ville', r.city], ['Lieu', r.venue], ['Adresse', r.address], ['Cérémonie', r.ceremony], ['Réservation', b ? (bookingStates[b.status] || b.status) + ' · ' + eur(b.amount) : ''], ['Message', r.message]]) if (value) dl.append(el('dt', label), el('dd', value));
     article.append(dl);
     return article;
   }) : [el('p', 'Aucune demande pour le moment.', 'muted')]));
+  applySearch('demandes');
+}
+function renderFamilies(families) {
+  const list = document.getElementById('list-families');
+  list.replaceChildren(...(families.length ? families.map(f => {
+    const article = el('article', '', 'panel admin-card');
+    article.append(el('span', f.verified ? 'Email confirmé' : 'Email pas encore confirmé', 'admin-state'), el('h3', f.name || f.email));
+    const meta = el('div', '', 'admin-meta');
+    for (const t of [f.email, f.phone, 'Inscrite le ' + when(f.createdAt), plural(f.requests, 'demande'), plural(f.bookings, 'réservation'), f.lastRequest ? 'Dernière demande le ' + when(f.lastRequest) : '']) if (t) meta.append(el('span', t));
+    article.append(meta);
+    if (f.requests) {
+      const actions = el('div', '', 'admin-actions');
+      const b = el('a', 'Voir ses demandes', 'btn secondary'); b.href = '#demandes';
+      b.onclick = () => { document.getElementById('requests-search').value = f.email; document.getElementById('requests-filter').value = ''; applySearch('demandes'); };
+      actions.append(b); article.append(actions);
+    }
+    return article;
+  }) : [el('p', 'Aucune famille inscrite pour le moment.', 'muted')]));
+  applySearch('familles');
 }
 const reviewStates = { pending: 'Avis à valider', approved: 'Publié sur la fiche', rejected: 'Refusé ou retiré' };
 let reasons = [];
@@ -1818,7 +1926,7 @@ function renderReviews(data) {
 function reviewCard(r) {
   const article = el('article', '', 'panel admin-card');
   if (r.status === 'pending') article.classList.add('late');
-  article.append(el('span', reviewStates[r.status] || r.status, 'admin-state'), el('h3', r.author + ' → ' + r.slug));
+  article.append(el('span', reviewStates[r.status] || r.status, 'admin-state'), el('h3', r.author + ' → ' + nzName(r.slug)));
   const starsEl = el('p', '★★★★★'.slice(0, r.rating) + '☆☆☆☆☆'.slice(0, 5 - r.rating) + '  ' + r.rating + '/5', 'admin-stars');
   article.append(starsEl);
   const dl = document.createElement('dl');
@@ -1860,9 +1968,17 @@ document.getElementById('send-invitations').onclick = async event => {
 function card(p) {
   const article = el('article', '', 'panel admin-card');
   article.append(el('span', labels[p.status](p), 'admin-state'), el('h3', [p.profile.firstName, p.profile.lastName].join(' ')));
+  const sent = state.requests.filter(r => r.slug && r.slug === p.slug).length;
+  const rated = state.reviews.filter(r => r.slug && r.slug === p.slug && r.status === 'approved');
+  const meta = el('div', '', 'admin-meta');
+  for (const t of [[p.profile.city, p.profile.region].filter(Boolean).join(', '), p.slug ? plural(sent, 'demande') + ' reçue' + (sent > 1 ? 's' : '') : '', rated.length ? (rated.reduce((s, r) => s + r.rating, 0) / rated.length).toFixed(1).replace('.', ',') + '/5 (' + rated.length + ' avis)' : '']) if (t) meta.append(el('span', t));
+  article.append(meta);
+  const details = document.createElement('details'); details.append(el('summary', 'Voir tout le profil'));
   const dl = document.createElement('dl');
   for (const [label, read] of fields) { const value = read(p); if (value) dl.append(el('dt', label), el('dd', value)); }
-  article.append(dl);
+  details.append(dl);
+  if (p.status === 'pending') details.open = true;
+  article.append(details);
   const actions = el('div', '', 'admin-actions');
   const button = (text, action, secondary) => { const b = el('button', text, secondary ? 'btn secondary' : 'btn'); b.type = 'button'; b.onclick = () => act(p, action, b); actions.append(b); };
   if (p.status !== 'approved') button(p.published ? 'Valider les modifications' : 'Valider et publier', 'approve');
@@ -1883,24 +1999,96 @@ async function act(p, action, button) {
   } catch (error) { statusEl.textContent = error.message; button.disabled = false; }
 }
 function confirmRemoval(p) { return window.confirm('Retirer ' + p.profile.firstName + ' ' + p.profile.lastName + ' de l’annuaire ?'); }
+
+// Vue d'ensemble : à faire, chiffres clés, dernières activités.
+function renderOverview() {
+  const { profiles, requests, families, reviews, payments } = state;
+  const bookings = (payments && payments.bookings) || [];
+  const pending = profiles.filter(p => p.status === 'pending').length;
+  const late = requests.filter(isLate).length;
+  const failed = requests.filter(r => r.status === 'failed').length;
+  const pendingReviews = reviews.filter(r => r.status === 'pending').length;
+  const disputed = bookings.filter(b => b.status === 'disputed').length;
+  const todo = [
+    [pending, 'profil nzonzi à valider', 'profils nzonzi à valider', 'nzonzi'],
+    [disputed, 'problème signalé sur une réservation', 'problèmes signalés sur des réservations', 'paiements'],
+    [failed, 'demande non envoyée au nzonzi', 'demandes non envoyées au nzonzi', 'demandes', 'failed'],
+    [late, 'demande sans réponse depuis plus de 48 h', 'demandes sans réponse depuis plus de 48 h', 'demandes', 'late'],
+    [pendingReviews, 'avis à valider', 'avis à valider', 'avis'],
+  ].filter(t => t[0]);
+  document.getElementById('todo').replaceChildren(...(todo.length ? todo.map(([n, one, many, tab, filter]) => {
+    const li = el('li'); const a = el('a'); a.href = '#' + tab;
+    if (filter) a.onclick = () => { document.getElementById('requests-search').value = ''; document.getElementById('requests-filter').value = filter; applySearch('demandes'); };
+    a.append(el('b', String(n)), el('span', n > 1 ? many : one), el('span', 'Voir →')); li.append(a); return li;
+  }) : [(() => { const li = el('li'); li.append(el('span', '✓ Rien d’urgent : tout est à jour.', 'done')); return li; })()]));
+  setCount('nzonzi', pending); setCount('demandes', late + failed); setCount('avis', pendingReviews); setCount('paiements', disputed);
+
+  const since = Date.now() - 30 * 864e5;
+  const approvedReviews = reviews.filter(r => r.status === 'approved');
+  const avg = approvedReviews.length ? (approvedReviews.reduce((s, r) => s + r.rating, 0) / approvedReviews.length).toFixed(1).replace('.', ',') : '–';
+  const groups = [
+    ['Nzonzi', 'nzonzi', [['En ligne', profiles.filter(p => p.published).length], ['À valider', pending, pending > 0], ['Hors ligne', profiles.filter(p => section(p) === 'rejected').length]]],
+    ['Familles', 'familles', [['Comptes', families.length], ['Email confirmé', families.filter(f => f.verified).length], ['Nouvelles (30 j)', families.filter(f => new Date(f.createdAt) > since).length]]],
+    ['Demandes', 'demandes', [['Au total', requests.length], ['30 derniers jours', requests.filter(r => new Date(r.createdAt) > since).length], ['À relancer', late + failed, late + failed > 0]]],
+  ];
+  if (payments && payments.mode) {
+    let held = 0, paidOut = 0, fees = 0;
+    for (const b of bookings) for (const p of [b.deposit, b.balance]) { if (!p.paidAt) continue; if (p.releasedAt) { paidOut += p.net; fees += p.amount - p.refunded - p.net; } else if (b.status !== 'refunded') held += p.amount - p.refunded; }
+    groups.push(['Réservations' + (payments.live ? '' : ' (test)'), 'paiements', [['En cours', bookings.filter(b => ['accepted', 'reserved', 'paid', 'disputed'].includes(b.status)).length], ['Terminées', bookings.filter(b => b.status === 'released').length], ['Problèmes', disputed, disputed > 0]]]);
+    groups.push(['Argent' + (payments.live ? '' : ' (test)'), 'paiements', [['Bloqué', eur(held)], ['Versé aux nzonzi', eur(paidOut)], ['Commission', eur(fees)]]]);
+  }
+  groups.push(['Avis', 'avis', [['Publiés', approvedReviews.length], ['Note moyenne', avg], ['À valider', pendingReviews, pendingReviews > 0]]]);
+  document.getElementById('kpis').replaceChildren(...groups.map(([title, tab, items]) => {
+    const g = el('div', '', 'kpi-group' + (title.startsWith('Argent') ? ' money' : '')); const h = el('h3'); const link = el('a', 'Gérer'); link.href = '#' + tab; h.append(el('span', title), link); g.append(h);
+    const row = el('div', '', 'kpi-row');
+    for (const [label, value, alert] of items) { const k = el('div', '', 'kpi' + (alert ? ' alert' : '')); k.append(el('strong', String(value)), el('span', label)); row.append(k); }
+    g.append(row); return g;
+  }));
+
+  const events = [];
+  for (const p of profiles) events.push([p.updatedAt, (p.status === 'pending' ? (p.published ? 'Profil modifié : ' : 'Nouveau profil : ') : 'Profil mis à jour : ') + [p.profile.firstName, p.profile.lastName].join(' '), 'nzonzi']);
+  for (const f of families) events.push([f.createdAt, 'Nouvelle famille inscrite : ' + (f.name || f.email), 'familles']);
+  for (const r of requests) events.push([r.createdAt, 'Demande de ' + r.name + ' à ' + nzName(r.slug) + (ceremonyNames[r.ceremonyType] ? ' (' + ceremonyNames[r.ceremonyType].toLowerCase() + ')' : ''), 'demandes']);
+  for (const r of reviews) if (r.submittedAt) events.push([r.submittedAt, 'Avis ' + r.rating + '/5 de ' + r.author + ' sur ' + nzName(r.slug), 'avis']);
+  for (const b of bookings) {
+    events.push([b.createdAt, 'Réservation acceptée : ' + b.family + ' avec ' + b.nzonzi, 'paiements']);
+    for (const p of [b.deposit, b.balance]) if (p.paidAt) events.push([p.paidAt, 'Paiement de ' + eur(p.amount) + ' reçu de ' + b.family, 'paiements']);
+    if (b.disputedAt) events.push([b.disputedAt, 'Problème signalé par ' + b.family, 'paiements']);
+  }
+  const recent = events.filter(e => e[0]).sort((a, b) => String(b[0]).localeCompare(String(a[0]))).slice(0, 12);
+  document.getElementById('activity').replaceChildren(...(recent.length ? recent.map(([at, text, tab]) => {
+    const li = el('li'); const t = el('time', when(at)); t.dateTime = at; const a = el('a', text); a.href = '#' + tab; li.append(t, a); return li;
+  }) : [el('li', 'Aucune activité pour le moment.', 'muted')]));
+}
+
+async function getJson(path, fallback) {
+  try { const r = await fetch(path, { cache: 'no-store' }); if (r.ok) return await r.json(); } catch {}
+  return fallback;
+}
 async function load(message) {
   try {
     const r = await fetch('/api/admin/profils', { cache: 'no-store' });
     const data = await r.json();
     if (!r.ok) throw new Error(data.error || 'Chargement impossible.');
-    render(data.profiles);
-    renderRequests(data.requests || []);
-    let reviewsData = { reviews: [] };
-    try { const rr = await fetch('/api/admin/avis', { cache: 'no-store' }); if (rr.ok) reviewsData = await rr.json(); } catch {}
+    const [reviewsData, familiesData, payments] = await Promise.all([
+      getJson('/api/admin/avis', { reviews: [] }),
+      getJson('/api/admin/familles', { families: [] }),
+      document.querySelector('[data-panel="paiements"]') ? getJson('/api/admin/paiements', null) : null,
+    ]);
+    state = { profiles: data.profiles, requests: data.requests || [], families: familiesData.families || [], reviews: reviewsData.reviews || [], payments };
+    render(state.profiles);
+    renderRequests(state.requests);
+    renderFamilies(state.families);
     renderReviews(reviewsData);
-    const pending = data.profiles.filter(p => p.status === 'pending').length;
-    const late = (data.requests || []).filter(isLate).length;
-    const pendingReviews = reviewsData.reviews.filter(r => r.status === 'pending').length;
-    statusEl.textContent = (message ? message + ' ' : '') + pending + ' profil' + (pending > 1 ? 's' : '') + ' à valider.' + (pendingReviews ? ' ' + pendingReviews + ' avis à valider.' : '') + (late ? ' ' + late + ' demande' + (late > 1 ? 's' : '') + ' sans confirmation de réception depuis plus de 48 h.' : '');
+    renderOverview();
+    const pending = state.profiles.filter(p => p.status === 'pending').length;
+    const late = state.requests.filter(isLate).length;
+    const pendingReviews = state.reviews.filter(r => r.status === 'pending').length;
+    statusEl.textContent = (message ? message + ' ' : '') + 'Mis à jour à ' + new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) + '.' + (pending ? ' ' + pending + ' profil' + (pending > 1 ? 's' : '') + ' à valider.' : '') + (pendingReviews ? ' ' + pendingReviews + ' avis à valider.' : '') + (late ? ' ' + late + ' demande' + (late > 1 ? 's' : '') + ' sans confirmation de réception depuis plus de 48 h.' : '');
   } catch (error) { statusEl.textContent = error.message || 'Chargement impossible. Rechargez la page.'; }
 }
 load();
-</script>`);
+</script>`, { space: true });
 }
 
 // Pages de l'espace nzonzi : connexion, accès refusé, profil en 3 étapes.

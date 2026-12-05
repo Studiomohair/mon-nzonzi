@@ -14,7 +14,7 @@ assert.equal((await call('/partenaire/admin')).status,401);
 assert.equal((await call('/partenaire/admin','nzonzi')).status,403);
 assert.equal((await call('/api/admin/profils','nzonzi')).status,403);
 assert.equal((await call('/partenaire/admin','admin')).status,200);
-assert.match(await (await call('/partenaire/admin','admin')).text(),/Validation des profils nzonzi/);
+assert.match(await (await call('/partenaire/admin','admin')).text(),/Tableau de bord/);
 
 // Un nzonzi s'inscrit : rien n'est publié.
 assert.equal((await call('/api/profil','nzonzi','PUT',profile)).status,200);
@@ -78,4 +78,18 @@ list=(await (await call('/api/admin/profils','admin')).json()).profiles;
 const pirate=list.find(p=>p.userId==='pirate');
 await call('/api/admin/profils','admin','POST',{userId:'pirate',action:'approve',updatedAt:pirate.updatedAt});
 page=await home();assert.doesNotMatch(page,/<script>alert/);assert.match(page,/&lt;script&gt;/);
-console.log('Validation admin : accès réservé, publication, masquage des coordonnées, modifications, refus, retrait et échappement : OK.');
+// Tableau de bord : onglets et liste des familles (lecture seule, réservée à l'admin).
+const dash=await (await call('/partenaire/admin','admin')).text();
+for(const label of ['Vue d’ensemble','Nzonzi','Familles','Demandes','Avis','À faire','Dernières activités'])assert.ok(dash.includes(label),label);
+assert.equal((await call('/api/admin/familles')).status,401);
+assert.equal((await call('/api/admin/familles','nzonzi')).status,403);
+assert.equal((await call('/api/admin/familles','admin','POST',{})).status,405);
+const now=new Date().toISOString();
+db.prepare("INSERT INTO family_accounts (id,email,name,phone,password_hash,verified_at,created_at,updated_at) VALUES ('f1','famille@example.test','Famille Mbemba','0611111111','secret',?,?,?)").run(now,now,now);
+db.prepare("INSERT INTO contact_requests (reference,profile_slug,family_name,family_email,ceremony_city,message,ip_hash,status,created_at) VALUES ('r1','elodie-nsimba','Famille Mbemba','Famille@Example.test','Lyon','Bonjour','x','sent',?)").run(now);
+const fam=await (await call('/api/admin/familles','admin')).json();
+assert.equal(fam.families.length,1);assert.equal(fam.families[0].requests,1);assert.equal(fam.families[0].verified,true);
+assert.doesNotMatch(JSON.stringify(fam),/secret/);
+const reqs=(await (await call('/api/admin/profils','admin')).json()).requests;
+assert.equal(reqs[0].reference,'r1');
+console.log('Validation admin : accès réservé, publication, masquage des coordonnées, modifications, refus, retrait, échappement et tableau de bord (familles) : OK.');
