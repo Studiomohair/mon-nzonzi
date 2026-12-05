@@ -17,10 +17,19 @@ const html = async (path, headers) => (await visit(path, { headers })).text();
 // Sans base ni profil validé : message d'attente, aucun ancien profil fictif.
 const empty = await (await visit('/', {}, {})).text();
 assert.match(empty, /Les premiers nzonzi arrivent bientôt/);
+// Annuaire vide : invitation à s'inscrire comme nzonzi (fiançailles et dot), vers l'inscription existante.
+assert.match(empty, /class="recruit"/);
+assert.match(empty, /fiançailles ou à la dot/);
+assert.match(empty, /href="\/partenaire\/profil">Créer mon profil de nzonzi/);
+assert.doesNotMatch(empty, /id="join-title"/);
 assert.equal((await visit('/presentation')).status, 404);
 
 const home = await html('/');
 assert.match(home, /2 profils trouvés/);
+// Annuaire rempli : une carte d'invitation en fin de liste (pas quand des filtres sont actifs).
+assert.match(home, /class="card invite-card" href="\/partenaire\/profil"/);
+assert.doesNotMatch(home, /class="recruit"/);
+assert.doesNotMatch(await html("/?q=zzz"), /class="card invite-card"/);
 assert.doesNotMatch(home, /démo|démonstration|fictif|Prototype privé/i);
 assert.doesNotMatch(home, /net-slider|prive@example\.test|0600000000/);
 assert.match(await html('/?q=andre'), /1 profil trouvé/);
