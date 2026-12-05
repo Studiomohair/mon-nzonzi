@@ -1,5 +1,6 @@
 import { adminEmails, adminPage, catalog, ceremonyDates, partnerDashboard, partnerProfilePage, reviewsAdminApi, sendMail, sendReviewInvitations, spaceGatePage } from './catalog.js';
 import { familyRoute } from './family.js';
+import { NZONZI_AUTH_PATHS, nzonziAuthRoute, nzonziLoginPath, nzonziSession } from './nzonzi-account.js';
 import { adminPaymentsApi, adminPaymentsSection, bookingRoute, bookingsCron, conversationRoute, partnerBookings, partnerMessagesApi, partnerPaymentsApi, paymentsEnabledFor, stripeWebhook } from './payments.js';
 
 function page(html,status=200,privatePage=false){return new Response(html,{status,headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':privatePage?'private, no-store':'no-cache','X-Content-Type-Options':'nosniff','Referrer-Policy':'same-origin','X-Robots-Tag':privatePage?'noindex, nofollow':'all'}});}
@@ -80,6 +81,9 @@ async fetch(request,env,ctx){
  if(url.pathname.startsWith('/echange/'))return conversationRoute(request,env,url.pathname.slice(9),ctx);
  // Compte famille (email + mot de passe, worker/family.js) : hors de Cloudflare Access.
  if(url.pathname==='/famille'||url.pathname.startsWith('/famille/'))return familyRoute(request,env,url.pathname,ctx);
+ // Compte nzonzi (email + mot de passe, worker/nzonzi-account.js) : inscription, connexion, code, mot de passe oublié.
+ const authPath=url.pathname.length>12&&url.pathname.endsWith('/')?url.pathname.slice(0,-1):url.pathname;
+ if(NZONZI_AUTH_PATHS.includes(authPath))return nzonziAuthRoute(request,env,authPath);
  if(adminView||adminApiPath){
   const id=request.headers.get('oai-authenticated-user-id');const email=(request.headers.get('oai-authenticated-user-email')||'').trim().toLowerCase();
   if(!id||!email)return adminApiPath?json({error:'Connexion requise.'},401):page(spaceGatePage('login'),401,true);
@@ -92,8 +96,11 @@ async fetch(request,env,ctx){
   return page(request.method==='HEAD'?null:adminPage(adminPaymentsSection(env)),200,true);
  }
  if(api||partner||photo||readApi||paymentsApi){
-  const id=request.headers.get('oai-authenticated-user-id');const email=(request.headers.get('oai-authenticated-user-email')||'').trim().toLowerCase();
-  if(!id||!email)return (api||photo||readApi||paymentsApi)?json({error:'Connexion requise.'},401):page(spaceGatePage('login'),401,true);
+  // Identité du nzonzi : sa session (cookie mnz_nzonzi). En production, cloudflare/entry.js ne fournit les en-têtes
+  // oai-authenticated-user-* (Cloudflare Access vérifié) que pour l'admin ; ils ne servent ici qu'aux tests.
+  const session=await nzonziSession(request,env);
+  const id=session?.id||request.headers.get('oai-authenticated-user-id');const email=(session?.email||request.headers.get('oai-authenticated-user-email')||'').trim().toLowerCase();
+  if(!id||!email)return (api||photo||readApi||paymentsApi)?json({error:'Connexion requise.'},401):new Response(null,{status:303,headers:{Location:nzonziLoginPath(profileView?'/partenaire/profil':'/partenaire'),'Cache-Control':'private, no-store'}});
   // NZOZI_OPEN_SIGNUP="true" : tout email vérifié par Cloudflare Access peut créer un profil (publié seulement après validation).
   if(env.NZOZI_OPEN_SIGNUP!=='true'&&!emailSet(env.NZOZI_ALLOWED_EMAILS).has(email))return (api||photo||readApi||paymentsApi)?json({error:'Accès non autorisé.'},403):page(spaceGatePage('denied'),403,true);
   if(messagesApi)return partnerMessagesApi(request,env,url,ctx,id,email);
@@ -159,7 +166,7 @@ async fetch(request,env,ctx){
   let requests=null,mine=null;
   if(env.DB){try{mine=await env.DB.prepare('SELECT slug, status, profile_json, published_json IS NOT NULL AS published FROM nzozi_profiles WHERE user_id = ?').bind(id).first();if(mine?.slug){({results:requests}=await env.DB.prepare("SELECT reference, family_name, family_email, family_phone, ceremony_city, ceremony_venue, ceremony_address, ceremony_date, ceremony_type, engagement_date, message, created_at, read_at FROM contact_requests WHERE profile_slug = ? AND status != 'pending' ORDER BY created_at DESC LIMIT 50").bind(mine.slug).all());}}catch{requests=null;}}
   // Page dédiée « Modifier mon profil » : formulaire seul, chargé et enregistré via /api/profil.
-  if(profileView)return page(partnerProfilePage({regions,photo:Boolean(env.BUCKET),payments:paymentsEnabledFor(env,email),unread:(requests||[]).filter(r=>!r.read_at).length}),200,true);
+  if(profileView)return page(partnerProfilePage({account:{email},regions,photo:Boolean(env.BUCKET),payments:paymentsEnabledFor(env,email),unread:(requests||[]).filter(r=>!r.read_at).length}),200,true);
   // Réservations payantes (si activées pour ce nzonzi) : bouton Accepter/Refuser sous chaque demande.
   const bookings=await partnerBookings(env,url,id,email,requests);
   // Coordonnées de la famille masquées jusqu'au paiement de l'acompte.

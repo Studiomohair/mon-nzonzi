@@ -480,6 +480,11 @@ footer a{text-underline-offset:3px}
 
 .space{padding:32px 0 72px}
 .space-head{margin-bottom:24px}
+.nav-logout{margin:0;display:contents}
+.account-box{margin-top:28px;padding:clamp(20px,3vw,32px);display:flex;flex-wrap:wrap;gap:16px 28px;align-items:center;justify-content:space-between}
+.account-box h2{font-size:clamp(24px,2.6vw,30px);font-weight:500;margin:6px 0 4px}
+.account-box .actions{display:flex;flex-wrap:wrap;gap:10px}
+.account-box form{margin:0}
 .space-head h1{font-size:clamp(38px,4.6vw,60px);margin-top:10px}
 .space-head .lead{margin-bottom:0}
 .status{margin-top:20px;padding:14px 18px;border-radius:14px;background:var(--blanc);font-weight:500;display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center}
@@ -647,7 +652,11 @@ function layout(title, main, options = {}) {
   const { space = false, seo = null } = options;
   const fullTitle = seo?.fullTitle || `${title} · Mon Nzonzi`;
   const links = space
-    ? `<a href="/">Voir les nzonzi</a><a class="btn secondary" href="/cdn-cgi/access/logout">Se déconnecter</a>`
+    ? space === 'admin'
+      // Admin : connexion Cloudflare Access.
+      ? `<a href="/">Voir les nzonzi</a><a class="btn secondary" href="/cdn-cgi/access/logout">Se déconnecter</a>`
+      // Espace nzonzi : compte avec mot de passe (worker/nzonzi-account.js).
+      : `<a href="/">Voir les nzonzi</a><form method="post" action="/partenaire/deconnexion" class="nav-logout"><button class="btn secondary" type="submit">Se déconnecter</button></form>`
     : `<a href="/#nzonzi">Les nzonzi</a><a href="/#comment">Comment ça marche</a><a href="/blog">Blog</a><a href="/famille">Espace famille</a><a class="btn secondary nav-partner" href="/partenaire">Vous êtes nzonzi ?</a>`;
   return `<!doctype html>
 <html lang="fr">
@@ -2090,7 +2099,7 @@ async function load(message) {
   } catch (error) { statusEl.textContent = error.message || 'Chargement impossible. Rechargez la page.'; }
 }
 load();
-</script>`, { space: true });
+</script>`, { space: 'admin' });
 }
 
 // Pages de l'espace nzonzi : connexion, accès refusé, profil en 3 étapes.
@@ -2100,7 +2109,7 @@ export function spaceGatePage(kind) {
   <p class="kicker">Espace nzonzi</p>
   <h1>${denied ? 'Votre accès <strong>n’est pas encore ouvert.</strong>' : 'Connectez-vous <strong>avec votre email.</strong>'}</h1>
   <p class="lead">${denied ? 'Ce compte ne peut pas encore créer de profil. Écrivez-nous ou connectez-vous avec une autre adresse.' : 'Vous recevrez un code par email. Pas de mot de passe à retenir.'}</p>
-  <div class="hero-actions">${denied ? '<a class="btn" href="/cdn-cgi/access/logout">Changer de compte</a><a class="link" href="/">Retour au site</a>' : '<a class="btn" href="/partenaire">Recevoir mon code</a><a class="link" href="/">Retour au site</a>'}</div>
+  <div class="hero-actions">${denied ? '<form method="post" action="/partenaire/deconnexion"><button class="btn" type="submit">Changer de compte</button></form><a class="link" href="/">Retour au site</a>' : '<a class="btn" href="/partenaire">Recevoir mon code</a><a class="link" href="/">Retour au site</a>'}</div>
 </div></main>`, { space: denied });
 }
 
@@ -2210,7 +2219,7 @@ export function partnerDashboard({ profile = null, requests = null, payments = '
 }
 
 // Page dédiée à la modification du profil.
-export function partnerProfilePage({ regions, photo = false, payments = false, unread = 0 }) {
+export function partnerProfilePage({ account = null, regions, photo = false, payments = false, unread = 0 }) {
   const field = (label, name, attrs = '', extra = '') => `<label class="field${extra}"><span>${label}</span><input name="${name}" ${attrs}></label>`;
   const req = ' <span aria-hidden="true">*</span>';
   const opt = ' <span class="optional">(facultatif)</span>';
@@ -2270,6 +2279,11 @@ export function partnerProfilePage({ regions, photo = false, payments = false, u
       </div>
     </aside>
   </div>
+  ${account ? `<section class="panel account-box" id="compte" aria-labelledby="account-title">
+    <div><p class="kicker">Mon compte</p><h2 id="account-title">Connexion</h2>
+    <p class="note">Vous vous connectez avec <strong>${escapeHtml(account.email)}</strong>.</p></div>
+    <div class="actions"><a class="btn secondary" href="/partenaire/mot-de-passe-oublie?email=${encodeURIComponent(account.email)}">Changer mon mot de passe</a><form method="post" action="/partenaire/deconnexion"><button class="btn secondary" type="submit">Me déconnecter</button></form></div>
+  </section>` : ''}
 </div></main>
 <script>
 const fmt=new Intl.NumberFormat('fr-FR',{style:'currency',currency:'EUR'});const input=document.getElementById('net');function familyPrice(n){const net=Math.round(n*100);const total=Math.round(net/0.85);return {total:total/100,fee:(total-net)/100};}function validRate(val){const n=Number(val);return String(val).trim()!==''&&Number.isFinite(n)&&n>=1&&n<=100000&&Math.abs(n*100-Math.round(n*100))<0.000001;}function update(){const val=input.value;const valid=validRate(val);document.getElementById('calc-error').hidden=valid||String(val).trim()==='';input.setAttribute('aria-invalid',String(!valid&&String(val).trim()!==''));document.getElementById('total-value').textContent='—';document.getElementById('fee-value').textContent='—';if(!valid)return;const p=familyPrice(Number(val));document.getElementById('total-value').textContent=fmt.format(p.total);document.getElementById('fee-value').textContent=fmt.format(p.fee);}input.addEventListener('input',update);update();

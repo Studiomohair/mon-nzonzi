@@ -33,4 +33,9 @@ const familySource = await readFile(fromRoot('worker/family.js'), 'utf8');
 if (!familyImport.test(entry) || !familyImport.test(catalogSource) || !catalogFromPayments.test(familySource)) throw new Error('Worker assembly marker missing.');
 const bundledFamily = unexport(familySource.replace(catalogFromPayments, ''));
 const withoutFamilyImport = source => source.replace(familyImport, '');
-await writeFile(fromRoot('dist/server/index.js'), withoutFamilyImport(entry).replace(catalogImport, () => withoutFamilyImport(bundledCatalog)).replace(paymentsImport, () => bundledPayments + '\n' + bundledFamily));
+// Comptes nzonzi (worker/nzonzi-account.js) : placés après les comptes famille, dont ils utilisent les fonctions.
+const accountImport = /^import \{[^}]*\} from '\.\/nzonzi-account\.js';\n/m;
+const accountSource = await readFile(fromRoot('worker/nzonzi-account.js'), 'utf8');
+if (!accountImport.test(entry) || !catalogFromPayments.test(accountSource) || !familyImport.test(accountSource)) throw new Error('Worker assembly marker missing.');
+const bundledAccount = unexport(withoutFamilyImport(accountSource.replace(catalogFromPayments, '')));
+await writeFile(fromRoot('dist/server/index.js'), withoutFamilyImport(entry).replace(accountImport, '').replace(catalogImport, () => withoutFamilyImport(bundledCatalog)).replace(paymentsImport, () => bundledPayments + '\n' + bundledFamily + '\n' + bundledAccount));

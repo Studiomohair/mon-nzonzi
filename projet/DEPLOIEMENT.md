@@ -147,3 +147,27 @@ Un nzonzi accompagne souvent la même famille aux fiançailles puis à la dot. C
 - Fiançailles et dot : le nzonzi accepte une fois (deux dates, un forfait) et le site crée **deux réservations liées** (même `reference`, `ceremony_type` = `fiancailles` puis `dot`), une moitié du forfait chacune, chacune avec sa date et son paiement. Un seul email à la famille. Ex. fiançailles en janvier, dot en août : 50 % payés fin octobre, 50 % fin mai, chaque moitié versée au nzonzi après sa cérémonie.
 - Explication simple (3 étapes + exemple) : sur la fiche (« Comment se passe le paiement ? », quand les paiements sont ouverts) et sur la page de réservation. CGU mises à jour.
 - Migration `0010_ceremony_type.sql` (ajout de colonnes `ceremony_type`/`engagement_date` sur les demandes et `ceremony_type` sur les réservations, appliquée automatiquement au déploiement). Aucun réglage Cloudflare ni Stripe. Contrôles : `node scripts/check-contact.mjs`, `node scripts/check-payments.mjs`.
+
+## Comptes nzonzi avec mot de passe (05/12/2026)
+
+Les nzonzi créent leur compte sur `/partenaire/inscription` (prénom, nom, email, mot de passe), confirment leur
+adresse avec un code à 6 chiffres (Brevo), puis se connectent sur `/partenaire/connexion`. Mot de passe oublié :
+`/partenaire/mot-de-passe-oublie`. Code : `worker/nzonzi-account.js`, migration `0011_nzonzi_accounts.sql`
+(appliquée automatiquement au déploiement), contrôle `scripts/check-nzonzi-account.mjs`.
+
+- **Cloudflare Access ne protège plus que l'admin** : `cloudflare/entry.js` n'accepte un jeton Access que sur
+  `/partenaire/admin` et `/api/admin/…`. L'espace nzonzi (`/partenaire`, `/partenaire/profil`, `/api/profil`,
+  `/api/photo`, `/api/demandes`, `/api/reservations`, `/api/paiements/stripe`, `/api/messages`) utilise la session
+  `mnz_nzonzi` du compte.
+- **Nzonzi déjà inscrits** (ancienne connexion par code Access) : ils créent leur mot de passe une seule fois sur
+  `/partenaire/inscription` avec la même adresse email. Leur compte reprend leur ancien identifiant : profil, photo,
+  demandes et paiements Stripe sont retrouvés. « Mot de passe oublié » leur envoie aussi le lien d'inscription.
+- `NZOZI_OPEN_SIGNUP` = `true` : tout le monde peut créer un compte nzonzi (profil publié seulement après validation).
+  Sans cette valeur, seule la liste `NZOZI_ALLOWED_EMAILS` peut s'inscrire.
+
+Réglage Cloudflare Access, **après** le déploiement de ce code :
+1. Zero Trust → Access → Applications → « Espace nzonzi » → Modifier.
+2. Remplacer les chemins `partenaire` et `api` par `partenaire/admin` et `api/admin` (même domaine `mon-nzonzi.fr`).
+3. Politique : remplacer « Everyone » par « Emails » = l'adresse de l'admin (celle de `NZOZI_ADMIN_EMAILS`).
+4. Vérifier : `/partenaire` affiche la page de connexion Mon Nzonzi (sans code Cloudflare), `/partenaire/admin`
+   demande toujours le code Cloudflare.
