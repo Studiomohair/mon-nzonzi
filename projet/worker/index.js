@@ -66,6 +66,58 @@ async function adminFamiliesApi(request,env){
   return json({families:results.map(r=>({email:r.email,name:r.name,phone:r.phone,verified:Boolean(r.verified_at),createdAt:r.created_at,requests:requests.get(r.email)?.n||0,lastRequest:requests.get(r.email)?.last||null,bookings:bookings.get(r.email)?.n||0}))});
  }catch{return json({families:[],error:'Comptes famille indisponibles.'});}
 }
+// Visiteurs du site pour le tableau de bord (/api/admin/visites, admin seulement), lus dans Cloudflare Web Analytics
+// par l'API GraphQL. Secrets : CF_ANALYTICS_API_TOKEN (jeton API en lecture seule « Account Analytics: Read ») et
+// CF_ACCOUNT_ID ; CF_WEB_ANALYTICS_SITE_TAG est facultatif (sinon retrouvé grâce à CF_WEB_ANALYTICS_TOKEN).
+const CF_API='https://api.cloudflare.com/client/v4';
+const HEX32=/^[0-9a-f]{32}$/i;
+let siteTagCache='';
+async function cloudflareApi(env,path,init={}){
+ const res=await fetch(CF_API+path,{...init,headers:{Authorization:'Bearer '+String(env.CF_ANALYTICS_API_TOKEN).trim(),'Content-Type':'application/json'}});
+ const data=await res.json().catch(()=>({}));
+ return {ok:res.ok,status:res.status,data};
+}
+async function findSiteTag(env,account){
+ const given=String(env.CF_WEB_ANALYTICS_SITE_TAG||'').trim();
+ if(/^[0-9a-z]{8,64}$/i.test(given))return given;
+ if(siteTagCache)return siteTagCache;
+ const {ok,data}=await cloudflareApi(env,`/accounts/${account}/rum/site_info/list?per_page=100`);
+ const sites=ok&&Array.isArray(data.result)?data.result:[];
+ const token=String(env.CF_WEB_ANALYTICS_TOKEN||'').trim();
+ const ours=s=>(s.rules||[]).some(r=>/(^|\.)mon-nzonzi\.fr$/.test(r.host||''))||/(^|\.)mon-nzonzi\.fr$/.test(s.ruleset?.zone_name||'');
+ const site=sites.find(s=>token&&s.site_token===token)||sites.find(ours)||(sites.length===1?sites[0]:null);
+ siteTagCache=/^[0-9a-z]{8,64}$/i.test(site?.site_tag||'')?site.site_tag:'';
+ return siteTagCache;
+}
+export async function adminVisitsApi(request,env,now=Date.now()){
+ if(request.method!=='GET')return json({error:'Méthode non autorisée.'},405);
+ const account=String(env.CF_ACCOUNT_ID||'').trim();
+ if(!String(env.CF_ANALYTICS_API_TOKEN||'').trim()||!HEX32.test(account))return json({configured:false});
+ try{
+  const site=await findSiteTag(env,account);
+  if(!site)return json({configured:true,error:'Site introuvable dans Cloudflare Web Analytics. Ajoute le secret CF_WEB_ANALYTICS_SITE_TAG.'});
+  const until=new Date(now).toISOString();const since=days=>new Date(now-days*864e5).toISOString();
+  const filter=days=>`{siteTag:${JSON.stringify(site)},datetime_geq:"${since(days)}",datetime_lt:"${until}"}`;
+  const group=(name,days,limit,dimension,order)=>`${name}:rumPageloadEventsAdaptiveGroups(filter:${filter(days)},limit:${limit}${order?`,orderBy:[${order}]`:''}){count sum{visits}${dimension?` dimensions{${dimension}}`:''}}`;
+  const query=`{viewer{accounts(filter:{accountTag:${JSON.stringify(account)}}){${[
+   group('week',7,1),group('month',30,1),group('days',30,40,'date','date_ASC'),
+   group('pages',30,10,'requestPath','count_DESC'),group('sources',30,12,'refererHost','count_DESC'),
+   group('countries',30,8,'countryName','count_DESC'),group('devices',30,5,'deviceType','count_DESC'),
+  ].join(' ')}}}}`;
+  const {ok,status,data}=await cloudflareApi(env,'/graphql',{method:'POST',body:JSON.stringify({query})});
+  const errors=data?.errors||[];
+  if(!ok||errors.length){
+   const message=String(errors[0]?.message||'');
+   return json({configured:true,error:status===401||status===403||/auth|permission|not authorized/i.test(message)?'Cloudflare refuse le jeton API : vérifie qu’il a l’autorisation « Account Analytics : Read » sur ton compte.':'Statistiques Cloudflare indisponibles pour le moment.'+(message?' ('+message.slice(0,160)+')':'')});
+  }
+  const a=data?.data?.viewer?.accounts?.[0]||{};
+  const num=g=>({visits:Number(g?.sum?.visits)||0,views:Number(g?.count)||0});
+  const list=(rows,key)=>(rows||[]).map(r=>({label:String(r.dimensions?.[key]??''),...num(r)}));
+  return json({configured:true,week:num(a.week?.[0]),month:num(a.month?.[0]),days:list(a.days,'date').map(d=>({date:d.label,visits:d.visits,views:d.views})),
+   pages:list(a.pages,'requestPath'),sources:list(a.sources,'refererHost').filter(r=>!/(^|\.)mon-nzonzi\.fr$/.test(r.label)),
+   countries:list(a.countries,'countryName'),devices:list(a.devices,'deviceType')});
+ }catch{return json({configured:true,error:'Statistiques Cloudflare indisponibles pour le moment.'});}
+}
 // En-têtes de sécurité ajoutés à toutes les réponses (sans écraser ceux déjà définis par une route).
 // CSP : tout le site est servi par le Worker (polices, images, scripts) ; seuls les formulaires peuvent mener à Stripe
 // (paiement, après redirection). 'unsafe-inline' reste nécessaire : les pages contiennent leurs scripts et styles.
@@ -104,7 +156,7 @@ async fetch(request,env,ctx){return withSecurityHeaders(await withWebAnalytics(r
 async route(request,env,ctx){
  const url=new URL(request.url);
  if(url.pathname==='/favicon.ico')return new Response(null,{status:301,headers:{Location:'/assets/favicon.png','Cache-Control':'public, max-age=86400'}});const readApi=url.pathname==='/api/demandes';const photo=url.pathname==='/api/photo';const api=url.pathname==='/api/profil';const profileView=url.pathname==='/partenaire/profil'||url.pathname==='/partenaire/profil/';const partner=url.pathname==='/partenaire'||url.pathname==='/partenaire/'||profileView;
- const adminView=url.pathname==='/partenaire/admin';const reviewsApiPath=url.pathname==='/api/admin/avis';const paymentsAdminPath=url.pathname==='/api/admin/paiements';const familiesAdminPath=url.pathname==='/api/admin/familles';const adminApiPath=url.pathname==='/api/admin/profils'||reviewsApiPath||paymentsAdminPath||familiesAdminPath;
+ const adminView=url.pathname==='/partenaire/admin';const reviewsApiPath=url.pathname==='/api/admin/avis';const paymentsAdminPath=url.pathname==='/api/admin/paiements';const familiesAdminPath=url.pathname==='/api/admin/familles';const visitsAdminPath=url.pathname==='/api/admin/visites';const adminApiPath=url.pathname==='/api/admin/profils'||reviewsApiPath||paymentsAdminPath||familiesAdminPath||visitsAdminPath;
  const messagesApi=url.pathname==='/api/messages';
  const paymentsApi=url.pathname==='/api/reservations'||url.pathname==='/api/paiements/stripe'||messagesApi;
  // Pages publiques des réservations (lien personnel de la famille) et webhook Stripe (signé) : hors de Cloudflare Access.
@@ -123,6 +175,7 @@ async route(request,env,ctx){
   if(reviewsApiPath)return reviewsAdminApi(request,env,url);
   if(paymentsAdminPath)return adminPaymentsApi(request,env,url,ctx);
   if(familiesAdminPath)return adminFamiliesApi(request,env);
+ if(visitsAdminPath)return adminVisitsApi(request,env);
   if(adminApiPath)return adminApi(request,env,url,ctx);
   if(!['GET','HEAD'].includes(request.method))return new Response('Méthode non autorisée',{status:405});
   return page(request.method==='HEAD'?null:adminPage(adminPaymentsSection(env)),200,true);
