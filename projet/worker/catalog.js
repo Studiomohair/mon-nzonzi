@@ -341,6 +341,23 @@ input::placeholder,textarea::placeholder{color:#8A8472}
 .panel{border:1px solid var(--line)}
 .empty{padding:40px 24px;text-align:center;background:var(--blanc);border:0}
 .empty p{margin:10px auto 20px;color:var(--muted);max-width:46ch}
+.recruit{border-radius:28px;overflow:hidden;background:var(--bordeaux);color:var(--blanc)}
+.recruit-copy{padding:clamp(28px,5vw,56px)}
+.recruit .kicker{color:var(--blanc);opacity:.9}
+.recruit h3{font-size:clamp(28px,3.4vw,44px);line-height:1.1;max-width:20ch;margin-top:6px;color:#fff}
+.recruit h3 strong{color:var(--blanc)}
+.recruit-copy>p{margin:14px 0 0;font-weight:300;max-width:56ch;color:#F1E9E2}
+.recruit-points{display:grid;gap:10px;margin:22px 0 28px;padding:0;list-style:none}
+.recruit-points li{display:flex;align-items:center;gap:10px;font-weight:500}
+.recruit-points svg{width:20px;height:20px;flex:none;color:#fff}
+.recruit-family{margin:0;padding:18px clamp(28px,5vw,56px);background:var(--brun);color:var(--blanc);font-size:15px;font-weight:300}
+.recruit-family a{color:#fff;font-weight:600}
+.invite-card{padding:clamp(22px,3vw,30px);background:var(--brun);color:var(--blanc);text-decoration:none;justify-content:center;gap:10px;border-color:var(--brun)}
+.invite-card .kicker{color:var(--sage)}
+.invite-card h3{color:#fff;font-size:26px}
+.invite-card p{margin:0;font-weight:300;color:#ECEADF}
+.invite-card .more{color:#fff;font-weight:600;display:inline-flex;align-items:center;gap:6px;margin-top:8px}
+.invite-card .more svg{width:18px;height:18px}
 
 .method{padding:0 0 80px}
 .method .section-heading{text-align:left}
@@ -597,7 +614,7 @@ legend span{display:grid;place-items:center;width:34px;height:34px;border-radius
   .profile{padding-top:16px}
   .blog-teaser{padding-bottom:48px}
   .article-cta .btn{width:100%}
-  .join .btn{width:100%}
+  .join .btn,.recruit .btn{width:100%}
 }
 @media(max-width:480px){.venue-row{grid-template-columns:1fr}}
 @media(max-width:375px){.two-fields{grid-template-columns:1fr}.hero h1{font-size:38px}}
@@ -685,9 +702,20 @@ function directoryPage(filters, regions, profiles) {
   const query = filterQuery(filters);
   const communities = [...new Set(profiles.map(profile => profile.community).filter(Boolean))].sort();
   const results = !profiles.length
-    ? '<div class="panel empty"><h3>Les premiers nzonzi arrivent bientôt</h3><p>Nous rencontrons en ce moment les premiers porte-paroles. Revenez très vite.</p><a class="btn secondary" href="/partenaire/profil">Vous êtes nzonzi ? Créez votre profil</a></div>'
+    ? `<div class="recruit" aria-labelledby="recruit-title">
+      <div class="recruit-copy"><p class="kicker">L’annuaire ouvre ses portes</p>
+      <h3 id="recruit-title">Devenez l’un des <strong>premiers nzonzi</strong> de Mon Nzonzi.</h3>
+      <p>Vous portez la parole d’une famille aux fiançailles ou à la dot ? Créez votre profil gratuitement : les familles pourront vous trouver dès l’ouverture.</p>
+      <ul class="recruit-points">
+        <li>${icon('check')} Inscription gratuite, sans engagement</li>
+        <li>${icon('check')} Vous fixez votre forfait fiançailles + dot</li>
+        <li>${icon('check')} Profil vérifié par notre équipe avant publication</li>
+      </ul>
+      <a class="btn light" href="/partenaire/profil">Créer mon profil de nzonzi ${icon('arrow')}</a></div>
+      <p class="recruit-family">Vous êtes une famille ? Les premiers nzonzi arrivent bientôt. Revenez très vite, ou suivez-nous sur <a href="https://www.instagram.com/monnzonzi/" target="_blank" rel="noopener">Instagram</a>.</p>
+    </div>`
     : filtered.length
-      ? `<div class="cards">${filtered.map(profile => card(profile, query)).join('')}</div>`
+      ? `<div class="cards">${filtered.map(profile => card(profile, query)).join('')}${query ? '' : `<a class="card invite-card" href="/partenaire/profil"><span class="kicker">Vous êtes nzonzi ?</span><h3>Rejoignez l’annuaire</h3><p>Fiançailles, dot : créez votre profil gratuitement et recevez les demandes des familles.</p><span class="more">Créer mon profil ${icon('arrow')}</span></a>`}</div>`
       : '<div class="panel empty"><h3>Aucun profil pour ces critères</h3><p>Essayez une autre ville, une autre langue ou une autre région.</p><a class="btn secondary" href="/#nzonzi">Voir tous les nzonzi</a></div>';
   return layout('Trouver un nzonzi pour vos fiançailles et votre dot', `<main id="main">
 <section class="hero" aria-labelledby="hero-title"><div class="shell">
@@ -732,10 +760,10 @@ function directoryPage(filters, regions, profiles) {
   </ol>
 </div></section>
 ${blogTeaser()}
-<section class="join" aria-labelledby="join-title"><div class="shell">
-  <div><h2 id="join-title">Vous êtes <strong>nzonzi ?</strong></h2><p>Créez votre profil gratuitement. Il apparaît dans l’annuaire après notre validation.</p></div>
+${profiles.length ? `<section class="join" aria-labelledby="join-title"><div class="shell">
+  <div><h2 id="join-title">Vous êtes <strong>nzonzi ?</strong></h2><p>Vous accompagnez les familles aux fiançailles et à la dot ? Créez votre profil gratuitement. Il apparaît dans l’annuaire après notre validation.</p></div>
   <a class="btn light" href="/partenaire/profil">Créer mon profil ${icon('arrow')}</a>
-</div></section>
+</div></section>` : ''}
 </main>`, { seo: { path: '/', fullTitle: 'Mon Nzonzi · Trouver un nzonzi pour vos fiançailles et votre dot', description: 'Trouvez un nzonzi, porte-parole de votre famille pour les fiançailles et la cérémonie de dot : profils vérifiés, langues, coutumes et prix affichés, près de chez vous.', jsonLd: [
     { '@context': 'https://schema.org', '@type': 'WebSite', name: 'Mon Nzonzi', url: SITE_ORIGIN + '/', inLanguage: 'fr-FR', publisher },
   ] } });
