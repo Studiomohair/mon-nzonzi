@@ -6,10 +6,12 @@
 // recrée uniquement à partir d'un jeton Cloudflare Access vérifié
 // (signature RS256, audience, émetteur, expiration).
 //
+// Seules les pages d'administration (/partenaire/admin, /api/admin/…) utilisent cette identité.
+//
 // Variables à définir dans Cloudflare :
 //   ACCESS_TEAM_DOMAIN  ex. "mon-equipe.cloudflareaccess.com" (ou l'URL « JWKS » complète)
 //   ACCESS_AUD          « AUD tag » de l'application Access (plusieurs : séparés par des virgules)
-//   NZOZI_ALLOWED_EMAILS adresses des partenaires autorisés, séparées par des virgules
+//   NZOZI_ADMIN_EMAILS  adresses de l'équipe (admin), séparées par des virgules
 import worker from '../dist/server/index.js';
 
 const IDENTITY_HEADERS = ['oai-authenticated-user-id', 'oai-authenticated-user-email'];
@@ -67,11 +69,18 @@ export async function verifyAccessToken(token, env, fetcher = fetch) {
   return { id: String(payload.sub), email: String(payload.email).toLowerCase() };
 }
 
+// Depuis le 05/12/2026, Cloudflare Access ne sert plus qu'à l'admin. L'espace nzonzi utilise un compte avec mot de passe
+// (worker/nzonzi-account.js) : un jeton Access n'y donne aucune identité.
+const ADMIN_PATH = /^\/(?:partenaire\/admin\/?|api\/admin\/.*)$/;
+export const isAdminPath = pathname => ADMIN_PATH.test(pathname);
+
 export async function withVerifiedIdentity(request, env, fetcher = fetch) {
   const headers = new Headers(request.headers);
   for (const name of IDENTITY_HEADERS) headers.delete(name);
   let identity = null;
-  try { identity = await verifyAccessToken(readToken(request), env, fetcher); } catch { identity = null; }
+  if (isAdminPath(new URL(request.url).pathname)) {
+    try { identity = await verifyAccessToken(readToken(request), env, fetcher); } catch { identity = null; }
+  }
   if (identity) {
     headers.set('oai-authenticated-user-id', identity.id);
     headers.set('oai-authenticated-user-email', identity.email);

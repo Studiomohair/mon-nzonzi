@@ -41,14 +41,19 @@ const forged = await withVerifiedIdentity(new Request('https://site.test/partena
 assert.equal(forged.headers.get('oai-authenticated-user-id'), null);
 assert.equal(forged.headers.get('oai-authenticated-user-email'), null);
 
-// Un jeton valide (en-tête ou cookie) remplace l'identité.
-const viaHeader = await withVerifiedIdentity(new Request('https://site.test/', {
+// Un jeton valide (en-tête ou cookie) remplace l'identité, seulement sur les pages d'administration.
+const viaHeader = await withVerifiedIdentity(new Request('https://site.test/partenaire/admin', {
   headers: { 'cf-access-jwt-assertion': await sign(good), 'oai-authenticated-user-id': 'pirate' } }), env, fetcher);
 assert.equal(viaHeader.headers.get('oai-authenticated-user-id'), 'user-1');
 assert.equal(viaHeader.headers.get('oai-authenticated-user-email'), 'partner@example.test');
-const viaCookie = await withVerifiedIdentity(new Request('https://site.test/', {
+const viaCookie = await withVerifiedIdentity(new Request('https://site.test/api/admin/profils', {
   headers: { cookie: 'a=b; CF_Authorization=' + await sign(good) } }), env, fetcher);
 assert.equal(viaCookie.headers.get('oai-authenticated-user-id'), 'user-1');
+// L'espace nzonzi (compte avec mot de passe) n'accepte plus l'identité Cloudflare Access.
+for (const path of ['/partenaire', '/partenaire/profil', '/partenaire/administrateur', '/api/profil', '/api/photo', '/api/administration', '/']) {
+  const other = await withVerifiedIdentity(new Request('https://site.test' + path, { headers: { 'cf-access-jwt-assertion': await sign(good) } }), env, fetcher);
+  assert.equal(other.headers.get('oai-authenticated-user-id'), null, path);
+}
 
 // Le corps d'une requête POST est conservé.
 const post = await withVerifiedIdentity(new Request('https://site.test/api/profil', { method: 'POST', body: 'x=1' }), env, fetcher);

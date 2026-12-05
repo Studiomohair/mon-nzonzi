@@ -84,3 +84,7 @@ Prochain objectif fonctionnel ; maintien ou changement d’hébergement ; authen
 
 ## Mise à jour du 05/12/2026 (tableau de bord admin)
 - `/partenaire/admin` devient un tableau de bord à onglets (`#apercu`, `#nzonzi`, `#familles`, `#demandes`, `#paiements`, `#avis`) : vue d'ensemble (à faire, chiffres clés, dernières activités), recherche dans chaque liste. Nouvelle API en lecture seule `/api/admin/familles` (comptes famille avec nombre de demandes et de réservations). Les liens des emails (`#avis`, `#paiements`) ouvrent le bon onglet.
+
+## Mise à jour du 05/12/2026 (compte nzonzi avec mot de passe)
+- Les nzonzi ont un vrai compte (email + mot de passe, adresse confirmée par code email) : `/partenaire/inscription`, `/partenaire/connexion`, `/partenaire/mot-de-passe-oublie`. Code `projet/worker/nzonzi-account.js` (réutilise les fonctions de `family.js`), migration `0011_nzonzi_accounts.sql`, contrôle `scripts/check-nzonzi-account.mjs`.
+- Cloudflare Access ne protège plus que l'admin (`/partenaire/admin`, `/api/admin/…`) ; `cloudflare/entry.js` ignore les jetons Access ailleurs. Les anciens nzonzi retrouvent leur profil en créant leur mot de passe avec la même adresse. Réglage Access dans `projet/DEPLOIEMENT.md`.

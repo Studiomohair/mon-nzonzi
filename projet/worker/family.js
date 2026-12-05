@@ -23,34 +23,34 @@ const FAMILY_PASSWORD_MIN = 8;
 const FAMILY_DAY_MS = 24 * 3600 * 1000;
 // Fonction (et non constante) : catalog.js et family.js s'importent mutuellement.
 const familyHeaders = () => ({ ...catalogHeaders, 'X-Robots-Tag': 'noindex, nofollow' });
-const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+export const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 // Pages où l'on revient après la connexion (aucune adresse extérieure).
 const nextPattern = /^\/(?:nzonzi\/[a-z0-9-]{1,120}|famille(?:\/profil)?|reservation\/[A-Za-z0-9_-]{20,60}|echange\/[A-Za-z0-9_-]{20,60})$/;
 
-const familyChanges = result => Number(result?.meta?.changes ?? result?.changes ?? 0);
+export const familyChanges = result => Number(result?.meta?.changes ?? result?.changes ?? 0);
 const b64u = bytes => btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const unb64u = value => Uint8Array.from(atob(value.replace(/-/g, '+').replace(/_/g, '/').padEnd(Math.ceil(value.length / 4) * 4, '=')), c => c.charCodeAt(0));
-async function familySha256(value) {
+export async function familySha256(value) {
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value));
   return [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, '0')).join('');
 }
-function sameText(a, b) {
+export function sameText(a, b) {
   if (a.length !== b.length) return false;
   let diff = 0;
   for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
   return diff === 0;
 }
-async function hashPassword(password, salt = crypto.getRandomValues(new Uint8Array(16)), iterations = FAMILY_PBKDF2) {
+export async function hashPassword(password, salt = crypto.getRandomValues(new Uint8Array(16)), iterations = FAMILY_PBKDF2) {
   const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(password.normalize('NFC')), 'PBKDF2', false, ['deriveBits']);
   const bits = new Uint8Array(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations }, key, 256));
   return `pbkdf2-sha256$${iterations}$${b64u(salt)}$${b64u(bits)}`;
 }
-async function checkPassword(password, stored) {
+export async function checkPassword(password, stored) {
   const [scheme, iterations, salt] = String(stored || '').split('$');
   if (scheme !== 'pbkdf2-sha256' || !salt) { await hashPassword(password); return false; }
   return sameText(await hashPassword(password, unb64u(salt), Number(iterations)), stored);
 }
-const randomToken = () => b64u(crypto.getRandomValues(new Uint8Array(32)));
+export const randomToken = () => b64u(crypto.getRandomValues(new Uint8Array(32)));
 const randomCode = () => String(crypto.getRandomValues(new Uint32Array(1))[0] % 1000000).padStart(6, '0');
 const safeNext = value => nextPattern.test(value || '') ? value : '';
 const nextUrl = next => next ? (next.startsWith('/nzonzi/') ? next + '?compte=1#contact' : next) : '/famille';
@@ -83,21 +83,24 @@ const redirect = (location, cookie) => new Response(null, { status: 303, headers
 const familyResponse = (html, status = 200, cookie) => new Response(html, { status, headers: { ...familyHeaders(), 'Content-Type': 'text/html; charset=utf-8', ...(cookie ? { 'Set-Cookie': cookie } : {}) } });
 
 // ——— Codes envoyés par email ———
-async function sendCode(env, request, account, kind, bind = '') {
+// Les codes de l'espace nzonzi (worker/nzonzi-account.js) passent par les mêmes fonctions, avec leur propre table.
+const FAMILY_CODES = { table: 'family_codes', ip: 'famille', purposes: { verify: 'pour confirmer votre adresse email et activer votre compte famille', reset: 'pour choisir un nouveau mot de passe', email: 'pour confirmer votre nouvelle adresse email' } };
+export async function sendCode(env, request, account, kind, bind = '', space = FAMILY_CODES) {
+  const table = space.table;
   const now = new Date();
   const ip = request.headers.get('CF-Connecting-IP') || '';
-  const ipHash = await familySha256('famille|' + ip + '|' + now.toISOString().slice(0, 10));
-  const last = await env.DB.prepare('SELECT created_at FROM family_codes WHERE account_id = ? AND kind = ? ORDER BY created_at DESC LIMIT 1').bind(account.id, kind).first();
+  const ipHash = await familySha256(space.ip + '|' + ip + '|' + now.toISOString().slice(0, 10));
+  const last = await env.DB.prepare(`SELECT created_at FROM ${table} WHERE account_id = ? AND kind = ? ORDER BY created_at DESC LIMIT 1`).bind(account.id, kind).first();
   if (last && now - new Date(last.created_at) < FAMILY_CODE_GAP_S * 1000) return 'recent';
-  const day = await env.DB.prepare('SELECT COUNT(*) AS count FROM family_codes WHERE account_id = ? AND kind = ? AND created_at > ?').bind(account.id, kind, new Date(now - FAMILY_DAY_MS).toISOString()).first();
-  const hour = await env.DB.prepare('SELECT COUNT(*) AS count FROM family_codes WHERE ip_hash = ? AND created_at > ?').bind(ipHash, new Date(now - 3600 * 1000).toISOString()).first();
+  const day = await env.DB.prepare(`SELECT COUNT(*) AS count FROM ${table} WHERE account_id = ? AND kind = ? AND created_at > ?`).bind(account.id, kind, new Date(now - FAMILY_DAY_MS).toISOString()).first();
+  const hour = await env.DB.prepare(`SELECT COUNT(*) AS count FROM ${table} WHERE ip_hash = ? AND created_at > ?`).bind(ipHash, new Date(now - 3600 * 1000).toISOString()).first();
   if (Number(day?.count || 0) >= FAMILY_CODES_PER_DAY || Number(hour?.count || 0) >= FAMILY_CODES_PER_IP_HOUR) return 'limit';
   const code = randomCode();
-  await env.DB.prepare('DELETE FROM family_codes WHERE expires_at < ?').bind(new Date(now - FAMILY_DAY_MS).toISOString()).run();
-  await env.DB.prepare('UPDATE family_codes SET used_at = ? WHERE account_id = ? AND kind = ? AND used_at IS NULL').bind(now.toISOString(), account.id, kind).run();
-  await env.DB.prepare('INSERT INTO family_codes (account_id, kind, code_hash, ip_hash, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)')
+  await env.DB.prepare(`DELETE FROM ${table} WHERE expires_at < ?`).bind(new Date(now - FAMILY_DAY_MS).toISOString()).run();
+  await env.DB.prepare(`UPDATE ${table} SET used_at = ? WHERE account_id = ? AND kind = ? AND used_at IS NULL`).bind(now.toISOString(), account.id, kind).run();
+  await env.DB.prepare(`INSERT INTO ${table} (account_id, kind, code_hash, ip_hash, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)`)
     .bind(account.id, kind, await familySha256(familyCodeKey(account.id, code, bind)), ipHash, now.toISOString(), new Date(now.getTime() + FAMILY_CODE_MINUTES * 60000).toISOString()).run();
-  const purpose = { verify: 'pour confirmer votre adresse email et activer votre compte famille', reset: 'pour choisir un nouveau mot de passe', email: 'pour confirmer votre nouvelle adresse email' }[kind];
+  const purpose = space.purposes[kind];
   const sent = await sendMail(env, {
     to: [account.email],
     subject: `${code} est votre code Mon Nzonzi`,
@@ -112,16 +115,16 @@ async function sendCode(env, request, account, kind, bind = '') {
 // Empreinte d'un code. bind : valeur liée au code (la nouvelle adresse pour un changement d'email).
 const familyCodeKey = (accountId, code, bind = '') => accountId + '|' + (bind ? bind + '|' : '') + code;
 // Vérifie un code : true si correct (il est alors consommé).
-async function useCode(env, accountId, kind, code, bind = '') {
+export async function useCode(env, accountId, kind, code, bind = '', table = FAMILY_CODES.table) {
   if (!/^\d{6}$/.test(code)) return false;
   const now = new Date().toISOString();
-  const row = await env.DB.prepare('SELECT id, code_hash, attempts FROM family_codes WHERE account_id = ? AND kind = ? AND used_at IS NULL AND expires_at > ? ORDER BY created_at DESC LIMIT 1').bind(accountId, kind, now).first();
+  const row = await env.DB.prepare(`SELECT id, code_hash, attempts FROM ${table} WHERE account_id = ? AND kind = ? AND used_at IS NULL AND expires_at > ? ORDER BY created_at DESC LIMIT 1`).bind(accountId, kind, now).first();
   if (!row || row.attempts >= FAMILY_CODE_ATTEMPTS) return false;
   if (!sameText(await familySha256(familyCodeKey(accountId, code, bind)), row.code_hash)) {
-    await env.DB.prepare('UPDATE family_codes SET attempts = attempts + 1 WHERE id = ?').bind(row.id).run();
+    await env.DB.prepare(`UPDATE ${table} SET attempts = attempts + 1 WHERE id = ?`).bind(row.id).run();
     return false;
   }
-  return familyChanges(await env.DB.prepare('UPDATE family_codes SET used_at = ? WHERE id = ? AND used_at IS NULL').bind(now, row.id).run()) > 0;
+  return familyChanges(await env.DB.prepare(`UPDATE ${table} SET used_at = ? WHERE id = ? AND used_at IS NULL`).bind(now, row.id).run()) > 0;
 }
 
 // ——— Pages ———
@@ -637,7 +640,7 @@ export async function familyRoute(request, env, pathname, ctx) {
   }
   return redirect('/famille');
 }
-function passwordProblem(password, email) {
+export function passwordProblem(password, email) {
   if (password.length < FAMILY_PASSWORD_MIN) return `Choisissez un mot de passe d’au moins ${FAMILY_PASSWORD_MIN} caractères.`;
   if (password.length > 200) return 'Mot de passe trop long.';
   if (password.trim().toLowerCase() === email || /^(.)\1+$/.test(password) || ['12345678', '123456789', 'azertyui', 'motdepasse', 'password'].includes(password.toLowerCase())) return 'Ce mot de passe est trop facile à deviner. Choisissez-en un autre.';
