@@ -69,7 +69,8 @@ async function adminFamiliesApi(request,env){
 // En-têtes de sécurité ajoutés à toutes les réponses (sans écraser ceux déjà définis par une route).
 // CSP : tout le site est servi par le Worker (polices, images, scripts) ; seuls les formulaires peuvent mener à Stripe
 // (paiement, après redirection). 'unsafe-inline' reste nécessaire : les pages contiennent leurs scripts et styles.
-export const CONTENT_SECURITY_POLICY="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self' https://*.stripe.com; upgrade-insecure-requests";
+// Exception : le compteur de visiteurs Cloudflare Web Analytics (script static.cloudflareinsights.com, envoi vers cloudflareinsights.com).
+export const CONTENT_SECURITY_POLICY="default-src 'self'; script-src 'self' 'unsafe-inline' https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' https://cloudflareinsights.com; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self' https://*.stripe.com; upgrade-insecure-requests";
 const SECURITY_HEADERS={'Strict-Transport-Security':'max-age=31536000','X-Frame-Options':'DENY','X-Content-Type-Options':'nosniff','Referrer-Policy':'same-origin','Permissions-Policy':'camera=(), microphone=(), geolocation=(), usb=(), interest-cohort=()','Cross-Origin-Opener-Policy':'same-origin'};
 export function withSecurityHeaders(response){
  const secured=new Response(response.body,response);
@@ -77,12 +78,29 @@ export function withSecurityHeaders(response){
  if((secured.headers.get('Content-Type')||'').startsWith('text/html')&&!secured.headers.has('Content-Security-Policy'))secured.headers.set('Content-Security-Policy',CONTENT_SECURITY_POLICY);
  return secured;
 }
+// Compteur de visiteurs Cloudflare Web Analytics (gratuit, sans cookie) : actif seulement si le secret
+// CF_WEB_ANALYTICS_TOKEN est défini (jeton « Manage site » du tableau de bord Cloudflare, 32 caractères hexadécimaux).
+// Ajouté aux pages HTML publiques réussies, pas à l'administration.
+export function analyticsBeacon(env){
+ const token=String(env?.CF_WEB_ANALYTICS_TOKEN||'').trim();
+ return /^[0-9a-f]{32}$/i.test(token)?`<script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "${token}"}'></script>`:'';
+}
+async function withWebAnalytics(request,env,response){
+ const beacon=analyticsBeacon(env);
+ if(!beacon||request.method!=='GET'||response.status!==200||!(response.headers.get('Content-Type')||'').startsWith('text/html'))return response;
+ const path=new URL(request.url).pathname;
+ if(path.startsWith('/partenaire/admin'))return response;
+ const page=await response.text();
+ const end=page.lastIndexOf('</body>');
+ if(end<0)return new Response(page,response);
+ return new Response(page.slice(0,end)+beacon+page.slice(end),response);
+}
 const notFoundHtml=()=>layout('Page introuvable','<main class="article" id="main"><div class="shell"><h1>Page introuvable</h1><p>Cette page n’existe pas ou a été déplacée.</p><div style="display:flex;flex-wrap:wrap;align-items:center;gap:14px 22px;margin:24px 0 64px"><a class="btn" href="/">Voir les nzonzi</a><a class="link" href="/blog">Lire le blog</a></div></div></main>');
 const app = {
 // Tâche planifiée quotidienne (wrangler.toml, [triggers]) : invitations à donner un avis après la cérémonie.
 // Réservations payantes : versements, emails de solde et de confirmation (sans effet si Stripe n'est pas configuré).
 async scheduled(event,env,ctx){await background(ctx,sendReviewInvitations(env));await background(ctx,bookingsCron(env,undefined,Date.now(),ctx));},
-async fetch(request,env,ctx){return withSecurityHeaders(await app.route(request,env,ctx));},
+async fetch(request,env,ctx){return withSecurityHeaders(await withWebAnalytics(request,env,await app.route(request,env,ctx)));},
 async route(request,env,ctx){
  const url=new URL(request.url);
  if(url.pathname==='/favicon.ico')return new Response(null,{status:301,headers:{Location:'/assets/favicon.png','Cache-Control':'public, max-age=86400'}});const readApi=url.pathname==='/api/demandes';const photo=url.pathname==='/api/photo';const api=url.pathname==='/api/profil';const profileView=url.pathname==='/partenaire/profil'||url.pathname==='/partenaire/profil/';const partner=url.pathname==='/partenaire'||url.pathname==='/partenaire/'||profileView;

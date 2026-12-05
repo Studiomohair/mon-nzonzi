@@ -171,3 +171,19 @@ Réglage Cloudflare Access, **après** le déploiement de ce code :
 3. Politique : remplacer « Everyone » par « Emails » = l'adresse de l'admin (celle de `NZOZI_ADMIN_EMAILS`).
 4. Vérifier : `/partenaire` affiche la page de connexion Mon Nzonzi (sans code Cloudflare), `/partenaire/admin`
    demande toujours le code Cloudflare.
+
+## Compteur de visiteurs (Cloudflare Web Analytics, 05/12/2026)
+
+Gratuit, sans cookie (pas de bandeau de consentement ; mentionné dans la politique de confidentialité).
+**Désactivé tant que le secret ci-dessous n'existe pas.**
+
+1. Cloudflare → Analytics & Logs → Web Analytics → **Add a site** → choisir `mon-nzonzi.fr` → Done.
+2. **Manage site** → choisir « Enable with JS Snippet installation » (installation manuelle,
+   pour éviter un double comptage avec l'injection automatique) → copier le jeton, c'est-à-dire
+   les 32 caractères après `"token": "` dans l'extrait de code.
+3. Worker `mon-nzonzi` → Settings → Variables and Secrets → ajouter en type **Secret** :
+   `CF_WEB_ANALYTICS_TOKEN` = le jeton.
+
+Le Worker ajoute alors le script avant `</body>` sur les pages HTML publiques (pas sur
+`/partenaire/admin`). La CSP autorise `static.cloudflareinsights.com` (script) et
+`cloudflareinsights.com` (envoi des mesures). Un jeton mal formé est ignoré.
