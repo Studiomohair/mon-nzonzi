@@ -80,7 +80,7 @@ await call('/api/admin/profils','admin','POST',{userId:'pirate',action:'approve'
 page=await home();assert.doesNotMatch(page,/<script>alert/);assert.match(page,/&lt;script&gt;/);
 // Tableau de bord : onglets et liste des familles (lecture seule, réservée à l'admin).
 const dash=await (await call('/partenaire/admin','admin')).text();
-for(const label of ['Vue d’ensemble','Nzonzi','Familles','Demandes','Avis','À faire','Dernières activités'])assert.ok(dash.includes(label),label);
+for(const label of ['Vue d’ensemble','Nzonzi','Familles','Demandes','Avis','À faire','Dernières activités','app.brevo.com','dash.cloudflare.com','dashboard.stripe.com'])assert.ok(dash.includes(label),label);
 assert.equal((await call('/api/admin/familles')).status,401);
 assert.equal((await call('/api/admin/familles','nzonzi')).status,403);
 assert.equal((await call('/api/admin/familles','admin','POST',{})).status,405);

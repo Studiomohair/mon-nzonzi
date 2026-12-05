@@ -1747,6 +1747,7 @@ export function adminPage(extra = '') {
   <div class="admin-panel" data-panel="apercu">
     <section aria-labelledby="todo-title" class="admin-first"><h2 id="todo-title">À faire</h2><ul id="todo" class="admin-todo"></ul></section>
     <section aria-labelledby="numbers-title"><h2 id="numbers-title">En chiffres</h2><div id="kpis" class="kpi-groups"></div></section>
+    <section aria-labelledby="tools-title"><h2 id="tools-title">Mes outils</h2><div class="admin-tools"><a href="https://app.brevo.com/" target="_blank" rel="noopener"><strong>Brevo</strong><span>Emails du site : envois, contacts, clé API</span></a><a href="https://dash.cloudflare.com/" target="_blank" rel="noopener"><strong>Cloudflare</strong><span>Hébergement, base de données, accès à l’espace nzonzi</span></a><a href="https://dashboard.stripe.com/payments" target="_blank" rel="noopener"><strong>Stripe · Paiements</strong><span>Paiements reçus, remboursements</span></a><a href="https://dashboard.stripe.com/connect/accounts/overview" target="_blank" rel="noopener"><strong>Stripe · Comptes nzonzi</strong><span>Comptes Connect des nzonzi, virements</span></a></div></section>
     <section aria-labelledby="activity-title"><h2 id="activity-title">Dernières activités</h2><ol id="activity" class="activity"></ol></section>
   </div>
 
@@ -1804,6 +1805,7 @@ export function adminPage(extra = '') {
 .kpi-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(90px,1fr));gap:12px}
 .kpi strong{display:block;font-size:28px;line-height:1.1;color:var(--brun)}.kpi span{font-size:13px;color:var(--muted)}
 .kpi.alert strong{color:var(--bordeaux)}.kpi-group.money strong{font-size:22px}.kpi-group.money .kpi-row{grid-template-columns:1fr 1fr}
+.admin-tools{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(220px,1fr))}.admin-tools a{display:grid;align-content:start;gap:4px;padding:16px 20px;border-radius:18px;background:var(--card);border:1px solid var(--line);color:var(--ink);text-decoration:none}.admin-tools a:hover{border-color:var(--bordeaux)}.admin-tools strong{color:var(--bordeaux);font-weight:600}.admin-tools strong::after{content:' ↗'}.admin-tools span{font-size:14px;color:var(--muted)}
 .activity{list-style:none;margin:0;padding:0;display:grid;gap:0;background:var(--card);border:1px solid var(--line);border-radius:18px;overflow:hidden}
 .activity li{display:grid;grid-template-columns:150px 1fr;gap:14px;padding:12px 18px;border-top:1px solid var(--line)}.activity li:first-child{border-top:0}
 .activity time{color:var(--muted);font-size:14px}.activity a{color:var(--ink)}
