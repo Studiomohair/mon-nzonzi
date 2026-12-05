@@ -1742,8 +1742,8 @@ export function adminPage(extra = '') {
   <p class="lead">Un profil n’apparaît dans l’annuaire qu’après votre validation. Quand un nzonzi modifie un profil déjà publié, l’ancienne version reste en ligne jusqu’à votre nouvelle validation.</p>
   <p id="admin-status" class="muted" role="status" aria-live="polite">Chargement des profils…</p>
   <section aria-labelledby="pending-title"><h2 id="pending-title">À valider</h2><div id="list-pending" class="admin-list"></div></section>
-  <section aria-labelledby="approved-title"><h2 id="approved-title">Publiés</h2><div id="list-approved" class="admin-list"></div></section>
-  <section aria-labelledby="rejected-title"><h2 id="rejected-title">Refusés ou retirés</h2><div id="list-rejected" class="admin-list"></div></section>
+  <section aria-labelledby="approved-title"><h2 id="approved-title">En ligne dans l’annuaire</h2><div id="list-approved" class="admin-list"></div></section>
+  <section aria-labelledby="rejected-title"><h2 id="rejected-title">Hors ligne (refusés ou retirés)</h2><div id="list-rejected" class="admin-list"></div></section>
   <section aria-labelledby="requests-title"><h2 id="requests-title">Demandes des familles</h2><p class="muted">Les 50 dernières demandes envoyées depuis les fiches. Vous en recevez aussi une copie par email.</p><div id="list-requests" class="admin-list"></div></section>
   <section id="avis" aria-labelledby="reviews-title"><h2 id="reviews-title">Avis des familles</h2><p class="muted">Les familles qui ont contacté un nzonzi reçoivent un lien par email 2 jours après la date de leur cérémonie (45 jours après leur demande si elles n’ont pas donné de date). Un avis n’est publié qu’après votre accord. En cas de refus ou de retrait, la famille reçoit le motif par email.</p>
   <div class="admin-actions"><button class="btn secondary" type="button" id="send-invitations">Envoyer maintenant les invitations prévues</button><span id="invited-count" class="muted"></span></div>
@@ -1782,7 +1782,9 @@ function el(tag, text, className) { const node = document.createElement(tag); if
 function render(profiles) {
   for (const key of ['pending', 'approved', 'rejected']) {
     const list = document.getElementById('list-' + key);
-    const items = profiles.filter(p => p.status === key);
+    // Un profil dont les modifications ont été refusées reste en ligne : il est rangé avec les publiés pour pouvoir être retiré.
+    const section = p => p.status === 'pending' ? 'pending' : p.published ? 'approved' : 'rejected';
+    const items = profiles.filter(p => section(p) === key);
     list.replaceChildren(...(items.length ? items.map(card) : [el('p', 'Aucun profil.', 'muted')]));
   }
 }
