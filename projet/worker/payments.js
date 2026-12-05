@@ -188,16 +188,24 @@ export async function partnerBookings(env, url, userId, email, requests) {
   const test = stripeMode(env) === 'test';
   const ready = payAccountReady(account);
   const fiche = profile && Number(profile.rate) > 0 ? Math.round(Math.round(Number(profile.rate) * 100) / (1 - PAY_COMMISSION)) : 0;
+  // Dernières réservations de chaque demande (deux, créées ensemble, pour fiançailles + dot).
   const latest = new Map();
-  for (const b of bookings) if (!latest.has(b.reference)) latest.set(b.reference, b);
+  for (const b of bookings) {
+    const list = latest.get(b.reference);
+    if (!list) latest.set(b.reference, [b]);
+    else if (list[0].created_at === b.created_at) list.push(b);
+  }
   const extras = new Map();
   const unmasked = new Set();   // demandes dont l'acompte est payé : coordonnées visibles
   const talks = new Map();      // messagerie sous chaque demande
   for (const r of requests || []) {
-    const b = latest.get(r.reference);
-    talks.set(r.reference, await talkBlockForNzonzi(env, r.reference, r.family_name, Boolean(b && b.deposit_paid_at && b.status !== 'refunded')));
-    if (b && b.deposit_paid_at && b.status !== 'refunded') unmasked.add(r.reference);
-    if (b && b.status !== 'cancelled' && b.status !== 'declined') { extras.set(r.reference, payBookingState(b)); continue; }
+    const list = (latest.get(r.reference) || []).sort((x, y) => (x.ceremony_date || '').localeCompare(y.ceremony_date || ''));
+    const b = list[0];
+    const paidAny = list.some(x => x.deposit_paid_at && x.status !== 'refunded');
+    talks.set(r.reference, await talkBlockForNzonzi(env, r.reference, r.family_name, paidAny));
+    if (paidAny) unmasked.add(r.reference);
+    const live = list.filter(x => x.status !== 'cancelled' && x.status !== 'declined');
+    if (live.length) { extras.set(r.reference, live.map(x => payBookingState(x, list.length > 1)).join('')); continue; }
     const again = b ? `<p class="note">${b.status === 'declined' ? 'Vous avez refusé cette demande.' : 'La réservation précédente a été annulée.'}</p>` : '';
     if (!ready) { extras.set(r.reference, `<div class="booking">${again}<p class="note">Pour accepter cette demande et que la famille réserve sur Mon Nzonzi, <a class="link" href="#paiements">activez d’abord vos paiements</a>.</p></div>`); continue; }
     const date = /^\d{4}-\d{2}-\d{2}$/.test(r.ceremony_date || '') ? r.ceremony_date : '';
@@ -215,9 +223,9 @@ export async function partnerBookings(env, url, userId, email, requests) {
           ${dateField}
           <label class="field"><span>${kind === 'both' ? 'Votre forfait fiançailles + dot (€)' : 'Prix (€)'}</span><input name="base" inputmode="decimal" required value="${fiche ? String(fiche / 100).replace('.', ',') : ''}"></label>
         </div>
-        ${priceHelp}${kind === 'both' ? '<p class="note">Une seule réservation pour les deux cérémonies. Le solde se paie avant la dot et vous est versé après la dot.</p>' : ''}
+        ${priceHelp}${kind === 'both' ? '<p class="note">Le forfait est partagé en deux réservations liées : une moitié pour les fiançailles, une moitié pour la dot. Pour chacune, l’acompte vous est versé après le délai de rétractation et le reste après la cérémonie.</p>' : ''}
         <label class="field"><span>Frais de déplacement ou options (€) <span class="optional">(facultatif)</span></span><input name="extra" inputmode="decimal" placeholder="0"></label>
-        <p class="price-box" aria-live="polite"><span>La famille paie <strong class="b-total">—</strong><br><span class="note">acompte à la réservation : <span class="b-deposit">—</span> · vous recevez au total <span class="b-net">—</span> (commission 15 % : <span class="b-fee">—</span>)</span></span></p>
+        <p class="price-box" aria-live="polite"><span>La famille paie <strong class="b-total">—</strong><br><span class="note">${kind === 'both' ? 'acomptes' : 'acompte'} à la réservation : <span class="b-deposit">—</span> · vous recevez au total <span class="b-net">—</span> (commission 15 % : <span class="b-fee">—</span>)</span></span></p>
         <label class="field"><span>Message pour la famille <span class="optional">(facultatif)</span></span><textarea name="note" maxlength="${PAY_NOTE_MAX}" placeholder="Ex. Je serai présent dès 14 h pour préparer l’échange avec la famille de la mariée."></textarea></label>
         <p class="note">La famille réserve en payant un acompte de ${PAYMENT_RULES.depositPercent} % sur Mon Nzonzi : il vous est versé ${DEPOSIT_RELEASE_DAYS} jours plus tard (fin du délai de rétractation). Le solde est payé à partir de ${PAY_WINDOW_DAYS} jours avant la cérémonie et vous est versé après la cérémonie, quand la famille confirme que tout s’est bien passé (ou automatiquement ${RELEASE_AFTER_DAYS} jours après sans réponse).</p>
         <div class="save-row"><button class="btn" type="submit">Confirmer et envoyer à la famille</button><p class="b-status" role="status" aria-live="polite"></p></div>
@@ -271,7 +279,9 @@ export async function partnerBookings(env, url, userId, email, requests) {
     const cents = v => { const t = String(v || '').trim().replace(/\\s/g, '').replace(',', '.'); if (!t) return 0; return /^\\d{1,6}(\\.\\d{1,2})?$/.test(t) ? Math.round(Number(t) * 100) : null; };
     const deposit = total => Math.min(total, Math.max(100, Math.round(total * ${PAY_DEPOSIT_SHARE} / 100) * 100));
     for (const form of document.querySelectorAll('.booking-form')) {
-      const update = () => { const b = cents(form.elements.base.value), e = cents(form.elements.extra.value); const ok = b && e !== null; const total = ok ? b + e : 0; const d = deposit(total); const fee = Math.round(d * ${PAY_COMMISSION}) + Math.round((total - d) * ${PAY_COMMISSION}); form.querySelector('.b-total').textContent = ok ? fmt.format(total / 100) : '—'; form.querySelector('.b-deposit').textContent = ok ? fmt.format(d / 100) : '—'; form.querySelector('.b-net').textContent = ok ? fmt.format((total - fee) / 100) : '—'; form.querySelector('.b-fee').textContent = ok ? fmt.format(fee / 100) : '—'; };
+      // Fiançailles + dot : deux réservations (moitié du forfait chacune), un acompte pour chacune.
+      const shares = (b, e) => form.elements.engagement ? [Math.floor(b / 2) + Math.floor(e / 2), b - Math.floor(b / 2) + e - Math.floor(e / 2)] : [b + e];
+      const update = () => { const b = cents(form.elements.base.value), e = cents(form.elements.extra.value); const ok = b && e !== null; const total = ok ? b + e : 0; const parts = ok ? shares(b, e) : [0]; const d = parts.reduce((sum, t) => sum + deposit(t), 0); const fee = parts.reduce((sum, t) => sum + Math.round(deposit(t) * ${PAY_COMMISSION}) + Math.round((t - deposit(t)) * ${PAY_COMMISSION}), 0); form.querySelector('.b-total').textContent = ok ? fmt.format(total / 100) : '—'; form.querySelector('.b-deposit').textContent = ok ? fmt.format(d / 100) : '—'; form.querySelector('.b-net').textContent = ok ? fmt.format((total - fee) / 100) : '—'; form.querySelector('.b-fee').textContent = ok ? fmt.format(fee / 100) : '—'; };
       form.addEventListener('input', update); update();
       form.addEventListener('submit', async event => {
         event.preventDefault();
@@ -302,7 +312,7 @@ export async function partnerBookings(env, url, userId, email, requests) {
   for (const [reference, html] of talks) extras.set(reference, (extras.get(reference) || '') + html);
   return { section: section + `<style>${TALK_CSS}</style>${TALK_SCRIPT}`, extras, masked: reference => !unmasked.has(reference) };
 }
-function payBookingState(b) {
+function payBookingState(b, labelled = false) {
   const day = v => formatDate.format(new Date(v));
   const depositLine = !b.deposit_paid_at ? '' : b.deposit_released_at
     ? `Acompte de ${payEuro(b.deposit_cents)} payé : ${payEuro(partNet(b, 'deposit'))} vous ont été versés le ${day(b.deposit_released_at)}.`
@@ -317,7 +327,7 @@ function payBookingState(b) {
     refunded: `La famille a été remboursée (${payEuro(payRefundedAll(b))}).`,
   };
   const cancel = b.status === 'accepted' ? `<button type="button" class="btn secondary booking-cancel" data-id="${escapeHtml(b.id)}">Annuler la réservation</button>` : '';
-  return `<div class="booking-state" data-state="${escapeHtml(b.status)}"><strong>${escapeHtml(BOOKING_STATES[b.status] || b.status)}</strong><span>${escapeHtml(lines[b.status] || '')}</span>${b.note ? `<span class="note">Votre message : ${escapeHtml(b.note)}</span>` : ''}${cancel}</div>`;
+  return `<div class="booking-state" data-state="${escapeHtml(b.status)}"><strong>${labelled ? escapeHtml(CEREMONY_TYPES[ceremonyType(b.ceremony_type)]) + ' · ' : ''}${escapeHtml(BOOKING_STATES[b.status] || b.status)}</strong><span>${escapeHtml(lines[b.status] || '')}</span>${b.note ? `<span class="note">Votre message : ${escapeHtml(b.note)}</span>` : ''}${cancel}</div>`;
 }
 
 async function payReadJson(request, url, max = 4000) {
@@ -411,11 +421,11 @@ export async function partnerPaymentsApi(request, env, url, ctx, userId, email) 
     const active = await env.DB.prepare("SELECT id FROM bookings WHERE reference = ? AND status NOT IN ('cancelled', 'declined')").bind(reference).first();
     if (active) return payJson({ error: 'Cette demande a déjà une réservation en cours.' }, 409);
     const now = new Date().toISOString();
-    const base = { id: crypto.randomUUID(), token: payToken(), reference, profile_slug: req.slug, user_id: userId, family_name: req.family_name, family_email: req.family_email, ceremony_city: req.ceremony_city, ceremony_type: ceremonyType(req.ceremony_type), engagement_date: '', livemode, created_at: now, published_json: req.published_json, profile_json: req.profile_json };
-    const insert = (b, status) => env.DB.prepare('INSERT INTO bookings (id, token, reference, profile_slug, user_id, family_name, family_email, ceremony_date, ceremony_type, engagement_date, ceremony_city, base_cents, extra_cents, amount_cents, deposit_cents, balance_cents, note, livemode, account_id, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-      .bind(b.id, b.token, b.reference, b.profile_slug, b.user_id, b.family_name, b.family_email, b.ceremony_date, b.ceremony_type, b.engagement_date, b.ceremony_city, b.base_cents, b.extra_cents, b.amount_cents, b.deposit_cents, b.balance_cents, b.note, b.livemode, b.account_id, status, b.created_at).run();
+    const base = { id: crypto.randomUUID(), token: payToken(), reference, profile_slug: req.slug, user_id: userId, family_name: req.family_name, family_email: req.family_email, ceremony_city: req.ceremony_city, ceremony_type: ceremonyType(req.ceremony_type), livemode, created_at: now, published_json: req.published_json, profile_json: req.profile_json };
+    const insert = (b, status) => env.DB.prepare('INSERT INTO bookings (id, token, reference, profile_slug, user_id, family_name, family_email, ceremony_date, ceremony_type, ceremony_city, base_cents, extra_cents, amount_cents, deposit_cents, balance_cents, note, livemode, account_id, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .bind(b.id, b.token, b.reference, b.profile_slug, b.user_id, b.family_name, b.family_email, b.ceremony_date, b.ceremony_type, b.ceremony_city, b.base_cents, b.extra_cents, b.amount_cents, b.deposit_cents, b.balance_cents, b.note, b.livemode, b.account_id, status, b.created_at).run();
     if (input.action === 'decline') {
-      await insert({ ...base, ceremony_date: req.ceremony_date || '', engagement_date: req.engagement_date || '', base_cents: 0, extra_cents: 0, amount_cents: 0, deposit_cents: 0, balance_cents: 0, note: '', account_id: '' }, 'declined');
+      await insert({ ...base, ceremony_date: req.ceremony_date || '', base_cents: 0, extra_cents: 0, amount_cents: 0, deposit_cents: 0, balance_cents: 0, note: '', account_id: '' }, 'declined');
       await payLater(ctx, sendMail(env, payFamilyMail(base, 'declined', url.origin)));
       return payJson({ status: 'declined' });
     }
@@ -425,7 +435,8 @@ export async function partnerPaymentsApi(request, env, url, ctx, userId, email) 
     const note = typeof input.note === 'string' ? input.note.trim() : '';
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(payDay(date)) || new Date(payDay(date)).toISOString().slice(0, 10) !== date) return payJson({ error: 'Vérifiez la date de la cérémonie.' }, 400);
     if (date < payToday() || payDay(date) - Date.now() > 3 * 365 * PAY_DAY_MS) return payJson({ error: 'La date de la cérémonie doit être à venir (3 ans au plus).' }, 400);
-    // Fiançailles et dot : la date des fiançailles est indiquée pour information ; les paiements suivent la date de la dot.
+    // Fiançailles et dot : le forfait est partagé en deux réservations liées (même référence), une par cérémonie,
+    // chacune avec les règles habituelles (acompte versé après le délai de rétractation, reste versé après sa cérémonie).
     let engagement = '';
     if (base.ceremony_type === 'both') {
       engagement = String(input.engagement || '');
@@ -434,16 +445,24 @@ export async function partnerPaymentsApi(request, env, url, ctx, userId, email) 
     }
     if (!baseCents || extraCents === null) return payJson({ error: 'Vérifiez les montants.' }, 400);
     const amount = baseCents + extraCents;
-    if (amount < PAY_MIN_CENTS || amount > PAY_MAX_CENTS) return payJson({ error: `Le total doit être entre ${PAY_MIN_CENTS / 100} € et ${PAY_MAX_CENTS / 100} €.` }, 400);
+    if (amount < (base.ceremony_type === 'both' ? 2 : 1) * PAY_MIN_CENTS || amount > PAY_MAX_CENTS) return payJson({ error: `Le total doit être entre ${PAY_MIN_CENTS / 100} € et ${PAY_MAX_CENTS / 100} €.` }, 400);
     if (note.length > PAY_NOTE_MAX) return payJson({ error: 'Message trop long.' }, 400);
     let account = await payAccount(env, userId);
     if (account && !payAccountReady(account)) account = await payRefreshAccount(env, account);
     if (!payAccountReady(account)) return payJson({ error: 'Terminez d’abord votre inscription Stripe.' }, 409);
-    const deposit = payDeposit(amount);
-    const booking = { ...base, ceremony_date: date, engagement_date: engagement, base_cents: baseCents, extra_cents: extraCents, amount_cents: amount, deposit_cents: deposit, balance_cents: amount - deposit, note, account_id: account.account_id, status: 'accepted' };
-    await insert(booking, 'accepted');
-    const sent = await sendMail(env, payFamilyMail(booking, 'accepted', url.origin));
-    return payJson({ id: booking.id, status: 'accepted', emailed: sent, link: url.origin + '/reservation/' + booking.token });
+    const make = (extra, ceremony_type, ceremony_date, baseShare, extraShare) => {
+      const total = baseShare + extraShare, deposit = payDeposit(total);
+      return { ...base, ...extra, ceremony_type, ceremony_date, base_cents: baseShare, extra_cents: extraShare, amount_cents: total, deposit_cents: deposit, balance_cents: total - deposit, note, account_id: account.account_id, status: 'accepted' };
+    };
+    let bookings;
+    if (base.ceremony_type === 'both') {
+      // Moitié du forfait pour chaque cérémonie (le centime restant va à la dot).
+      const halfBase = Math.floor(baseCents / 2), halfExtra = Math.floor(extraCents / 2);
+      bookings = [make({}, 'fiancailles', engagement, halfBase, halfExtra), make({ id: crypto.randomUUID(), token: payToken() }, 'dot', date, baseCents - halfBase, extraCents - halfExtra)];
+    } else bookings = [make({}, base.ceremony_type, date, baseCents, extraCents)];
+    for (const b of bookings) await insert(b, 'accepted');
+    const sent = await sendMail(env, payFamilyMail(bookings[0], 'accepted', url.origin, bookings[1]));
+    return payJson({ id: bookings[0].id, ids: bookings.map(b => b.id), status: 'accepted', emailed: sent, link: url.origin + '/reservation/' + bookings[0].token });
   } catch (err) {
     // Message Stripe visible dans les journaux du Worker (Cloudflare → mon-nzonzi → Journaux) ; jamais la clé.
     console.error('Paiements nzonzi :', err?.message || err);
@@ -466,7 +485,7 @@ const testLine = test => test ? '<p style="margin:0 0 14px;padding:10px 14px;bor
 const payH1 = (lead, strong) => `<h1 style="margin:0 0 14px;font-size:26px;line-height:1.2;font-weight:normal">${lead} <strong>${strong}</strong></h1>`;
 
 // Emails envoyés à la famille, selon l'étape de la réservation.
-function payFamilyMail(row, step, origin) {
+function payFamilyMail(row, step, origin, pair = null) {
   const nz = payNz(row);
   const who = [nz.firstName, nz.lastName].filter(Boolean).join(' ');
   const link = origin + '/reservation/' + row.token;
@@ -477,6 +496,18 @@ function payFamilyMail(row, step, origin) {
   const summary = () => mailDetails([['Nzonzi', who], ['Cérémonie', payCeremonyLine(row)], ['Prix', row.base_cents ? payEuro(row.base_cents) : ''], ['Frais', row.extra_cents ? payEuro(row.extra_cents) : ''], ['Total', payEuro(row.amount_cents)], ['Acompte', payEuro(row.deposit_cents) + ' à la réservation'], ['Solde', payEuro(row.balance_cents) + (date ? ' à partir du ' + payFmtDay(payOpensOn(row.ceremony_date)) : '')], ['Référence', payRef(row.id)]]);
   const note = row.note ? `<div style="margin:0 0 22px;padding:16px 18px;border-left:4px solid #8C3D20;background:#F6F4EF;border-radius:0 12px 12px 0;white-space:pre-wrap">${escapeHtml(row.note)}</div>` : '';
   const end = 'L’équipe Mon Nzonzi';
+  if (step === 'accepted' && pair) {
+    // Fiançailles et dot : deux réservations liées, un acompte pour chacune.
+    const both = [row, pair];
+    const total = row.amount_cents + pair.amount_cents;
+    const lines = both.map(b => `${CEREMONY_TYPES[b.ceremony_type]} (${payFmtDay(b.ceremony_date)}) : ${payEuro(b.amount_cents)}, acompte ${payEuro(b.deposit_cents)} à la réservation, reste (${payEuro(b.balance_cents)}) à partir du ${payFmtDay(payOpensOn(b.ceremony_date))}.`);
+    const line = `Le forfait est partagé en deux : une moitié pour les fiançailles, une moitié pour la dot. Pour réserver, payez les deux acomptes sur Mon Nzonzi. Pour chaque cérémonie, le reste est bloqué et n’est versé à ${nz.firstName} qu’après la cérémonie, quand vous aurez confirmé que tout s’est bien passé.`;
+    return {
+      to: [row.family_email], subject: `${tag}${nz.firstName} a accepté votre demande`,
+      html: `${testLine(test)}${payH1(hi, `${escapeHtml(nz.firstName)} a accepté vos fiançailles et votre dot.`)}${mailDetails([['Nzonzi', who], ['Forfait', payEuro(total)], ...both.map(b => [CEREMONY_TYPES[b.ceremony_type], `${payFmtDay(b.ceremony_date)} · ${payEuro(b.amount_cents)} (acompte ${payEuro(b.deposit_cents)})`]), ['Lieu', row.ceremony_city]])}${note}<p style="margin:0 0 18px">${escapeHtml(line)}</p><p style="margin:0">${both.map(b => mailButton('Acompte ' + CEREMONY_TYPES[b.ceremony_type].toLowerCase() + ' · ' + payEuro(b.deposit_cents), origin + '/reservation/' + b.token)).join(' ')}</p>`,
+      text: payText([`Bonjour ${row.family_name},`, '', `${who} a accepté vos fiançailles et votre dot, pour un forfait de ${payEuro(total)}.`, '', ...lines, row.note ? `Message : ${row.note}` : '', '', line, ...both.map(b => `Acompte ${CEREMONY_TYPES[b.ceremony_type].toLowerCase()} : ${origin}/reservation/${b.token}`), '', end]),
+    };
+  }
   if (step === 'accepted') {
     const line = `Pour réserver, payez l’acompte de ${payEuro(row.deposit_cents)} sur Mon Nzonzi. Le solde (${payEuro(row.balance_cents)}) se paie à partir du ${payFmtDay(payOpensOn(row.ceremony_date))} : il reste bloqué et n’est versé à ${nz.firstName} qu’après ${payAfter(row)}, quand vous aurez confirmé que tout s’est bien passé.`;
     return {
