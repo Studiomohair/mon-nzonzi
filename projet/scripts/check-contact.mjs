@@ -98,7 +98,8 @@ assert.equal(sent[0].sender.email, 'contact@mon-nzonzi.fr');
 assert.match(sent[0].textContent, /0611223344/);
 assert.match(sent[0].textContent, /12 juin 2027/);
 assert.match(sent[0].textContent, /Lieu de la cérémonie : Salle de réception · Paris/);
-assert.match(sent[0].subject, /Nouvelle demande de Famille Mbemba · Paris/);
+assert.match(sent[0].subject, /Nouvelle demande de Famille Mbemba · Dot · Paris/);
+assert.match(sent[0].textContent, /Cérémonie : Dot le 12 juin 2027/);
 assert.match(sent[0].htmlContent, /MonNzonzi/);
 assert.match(sent[0].htmlContent, /Salle de réception/);
 assert.match(sent[0].htmlContent, /12 rue des Fleurs, 75018 Paris/);
@@ -126,6 +127,28 @@ for (let i = 0; i < 3; i++) assert.equal((await post({ ...form, reference: crypt
 assert.equal((await post({ ...form, reference: crypto.randomUUID() })).status, 429);
 ip = '203.0.113.2';
 assert.equal((await post({ ...form, reference: crypto.randomUUID() })).status, 303);
+
+// Fiançailles et dot avec le même nzonzi : choix de la cérémonie et deux dates.
+ip = '203.0.113.3';
+assert.match(fiche, /name="ceremonie" value="both"/);
+assert.match(fiche, /name="date_fiancailles"/);
+assert.match(fiche, /Forfait fiançailles \+ dot/);
+assert.match(await (await post({ ...form, reference: crypto.randomUUID(), ceremonie: 'bapteme' })).text(), /Choisissez la cérémonie/);
+assert.match(await (await post({ ...form, reference: crypto.randomUUID(), ceremonie: 'both', date_fiancailles: '2027-07-01' })).text(), /Les fiançailles ont lieu avant la dot/);
+sent.length = 0;
+const both = { ...form, reference: crypto.randomUUID(), ceremonie: 'both', date_fiancailles: '2027-03-20' };
+assert.equal((await post(both)).status, 303);
+assert.match(sent[0].subject, /· Fiançailles et dot ·/);
+assert.match(sent[0].textContent, /pour ses fiançailles et sa dot/);
+assert.match(sent[0].textContent, /Fiançailles le 20 mars 2027 · Dot le 12 juin 2027/);
+assert.match(sent[0].htmlContent, /ses fiançailles et sa dot/);
+assert.match(sent[1].textContent, /Fiançailles le 20 mars 2027/);
+assert.deepEqual({ ...db.prepare('SELECT ceremony_type, ceremony_date, engagement_date FROM contact_requests WHERE reference = ?').get(both.reference) }, { ceremony_type: 'both', ceremony_date: '2027-06-12', engagement_date: '2027-03-20' });
+// Fiançailles seules : leur date devient la date de la demande.
+const engaged = { ...form, reference: crypto.randomUUID(), ceremonie: 'fiancailles', date: '2027-06-12', date_fiancailles: '2027-04-03' };
+assert.equal((await post(engaged)).status, 303);
+assert.deepEqual({ ...db.prepare('SELECT ceremony_type, ceremony_date, engagement_date FROM contact_requests WHERE reference = ?').get(engaged.reference) }, { ceremony_type: 'fiancailles', ceremony_date: '2027-04-03', engagement_date: '' });
+assert.match(sent.at(-2).textContent, /pour ses fiançailles\./);
 assert.doesNotMatch(JSON.stringify(db.prepare('SELECT ip_hash FROM contact_requests').all()), /203\.0\.113/);
 
 // Conservation : les demandes de plus de 12 mois sont purgées.
@@ -148,7 +171,9 @@ assert.match(inbox, /href="mailto:famille@example\.test"/);
 assert.match(inbox, /href="tel:0611223344"/);
 assert.match(inbox, /Bonjour &lt;b&gt;Élodie&lt;\/b&gt;/);
 assert.match(inbox, /12 juin 2027/);
-assert.match(inbox, /Cérémonie : Salle de réception à Paris/);
+assert.match(inbox, /Salle de réception à Paris/);
+assert.match(inbox, /Dot le 12 juin 2027/);
+assert.match(inbox, /Fiançailles le 20 mars 2027 · Dot le 12 juin 2027/);
 assert.match(inbox, /Adresse : 12 rue des Fleurs, 75018 Paris/);
 assert.doesNotMatch(inbox, /x@x\.x/);
 assert.match(inbox, new RegExp('data-ref="' + form.reference + '"'));

@@ -1,4 +1,4 @@
-import { catalogHeaders, escapeHtml, formatDate, icon, layout, mailButton, mailColors, mailEnabled, sendMail } from './catalog.js';
+import { CEREMONY_TYPES, PAYMENT_RULES, catalogHeaders, ceremonyDates, escapeHtml, formatDate, icon, layout, mailButton, mailColors, mailEnabled, sendMail } from './catalog.js';
 
 // ——— Compte famille (29/11/2026) ———
 // Une famille crée son compte (email + mot de passe) pour envoyer une demande à un nzonzi.
@@ -233,46 +233,69 @@ const familyDay = value => /^\d{4}-\d{2}-\d{2}$/.test(value || '') ? formatDate.
 const nzName = row => { try { const nz = JSON.parse(row.published_json || row.profile_json); return [nz.firstName, nz.lastName].filter(Boolean).join(' ') || 'Votre nzonzi'; } catch { return 'Votre nzonzi'; } };
 
 async function familyRequests(env, email) {
-  const { results: requests } = await env.DB.prepare(`SELECT c.reference, c.profile_slug, c.ceremony_city, c.ceremony_date, c.created_at, c.read_at, c.status, p.published_json, p.profile_json, p.slug AS live_slug, t.token AS talk_token, r.status AS review_status
+  const { results: requests } = await env.DB.prepare(`SELECT c.reference, c.profile_slug, c.ceremony_city, c.ceremony_date, c.ceremony_type, c.engagement_date, c.created_at, c.read_at, c.status, p.published_json, p.profile_json, p.slug AS live_slug, t.token AS talk_token, r.status AS review_status
     FROM contact_requests c LEFT JOIN nzozi_profiles p ON p.slug = c.profile_slug LEFT JOIN conversations t ON t.reference = c.reference LEFT JOIN reviews r ON r.reference = c.reference
     WHERE lower(c.family_email) = ? AND c.status != 'pending' ORDER BY c.created_at DESC LIMIT 50`).bind(email).all();
   let bookings = [];
-  try { ({ results: bookings } = await env.DB.prepare('SELECT reference, token, status, amount_cents, deposit_cents, balance_cents, ceremony_date, created_at FROM bookings WHERE lower(family_email) = ? ORDER BY created_at').bind(email).all()); } catch { bookings = []; }
-  const latest = new Map(bookings.map(b => [b.reference, b]));
-  return requests.map(r => ({ ...r, booking: latest.get(r.reference) || null }));
+  try { ({ results: bookings } = await env.DB.prepare('SELECT reference, token, status, amount_cents, deposit_cents, balance_cents, ceremony_date, ceremony_type, created_at FROM bookings WHERE lower(family_email) = ? ORDER BY created_at').bind(email).all()); } catch { bookings = []; }
+  // Dernières réservations de chaque demande (deux, créées ensemble, pour fiançailles + dot), dans l'ordre des cérémonies.
+  const latest = new Map();
+  for (const b of bookings) {
+    const list = latest.get(b.reference);
+    if (!list || list[0].created_at !== b.created_at) latest.set(b.reference, [b]);
+    else list.push(b);
+  }
+  return requests.map(r => {
+    const list = (latest.get(r.reference) || []).sort((x, y) => (x.ceremony_date || '').localeCompare(y.ceremony_date || ''));
+    return { ...r, booking: list[0] || null, bookings: list };
+  });
+}
+// État d'une réservation pour la famille : [texte, à faire ?].
+// Sans acompte : la famille paie tout à partir de 80 jours avant la cérémonie (PAYMENT_RULES.balanceDays).
+const payOpens = b => /^\d{4}-\d{2}-\d{2}$/.test(b.ceremony_date || '') ? new Date(new Date(b.ceremony_date + 'T12:00:00Z').getTime() - PAYMENT_RULES.balanceDays * 864e5).toISOString().slice(0, 10) : '';
+const noDeposit = b => !Number(b.deposit_cents);
+function bookingState(b) {
+  const today = new Date().toISOString().slice(0, 10);
+  if (b.status === 'accepted' && noDeposit(b)) return today >= payOpens(b) ? ['Acceptée · payez pour confirmer la réservation', true] : [`Acceptée · paiement à partir du ${familyDay(payOpens(b))}`, false];
+  if (b.status === 'paid' && noDeposit(b) && !(b.ceremony_date && today > b.ceremony_date)) return ['Payée · l’argent reste bloqué jusqu’après la cérémonie', false];
+  if (b.status === 'paid' && b.ceremony_date && today > b.ceremony_date) return ['À confirmer : la cérémonie s’est-elle bien passée ?', true];
+  return familyBookingState[b.status] || ['', false];
 }
 function requestItem(r) {
   const who = nzName(r);
-  const b = r.booking;
-  const today = new Date().toISOString().slice(0, 10);
-  let state;
+  const list = r.bookings || (r.booking ? [r.booking] : []);
+  const b = list[0];
+  const pair = list.length > 1;
+  let state = '';
   let todo = false;
-  if (b) {
-    [state, todo] = familyBookingState[b.status] || ['', false];
-    if (b.status === 'paid' && b.ceremony_date && today > b.ceremony_date) { state = 'À confirmer : la cérémonie s’est-elle bien passée ?'; todo = true; }
-  } else if (r.status === 'failed') state = 'L’envoi a échoué. Renvoyez votre demande depuis la fiche du nzonzi.';
+  if (b && !pair) [state, todo] = bookingState(b);
+  else if (pair) todo = list.some(x => bookingState(x)[1]);
+  else if (r.status === 'failed') state = 'L’envoi a échoué. Renvoyez votre demande depuis la fiche du nzonzi.';
   else if (r.read_at) state = `Lue par ${who.split(' ')[0]} le ${formatDate.format(new Date(r.read_at))} · en attente de sa réponse`;
   else state = 'Envoyée · en attente de lecture';
-  const date = familyDay(b?.ceremony_date || r.ceremony_date);
-  const facts = [date ? 'Cérémonie le ' + date : 'Date à définir', r.ceremony_city, b?.amount_cents ? 'Total ' + familyEuro.format(b.amount_cents / 100) : ''].filter(Boolean).join(' · ');
+  const total = list.reduce((sum, x) => sum + (x.amount_cents || 0), 0);
+  const facts = [ceremonyDates(b && !pair && b.status !== 'declined' ? b : r, familyDay), r.ceremony_city, total ? (pair ? 'Forfait ' : 'Total ') + familyEuro.format(total / 100) : ''].filter(Boolean).join(' · ');
+  const label = x => pair ? CEREMONY_TYPES[x.ceremony_type] + ' · ' : '';
+  const bookingLink = x => {
+    if (['declined', 'cancelled'].includes(x.status)) return '';
+    const [, xTodo] = bookingState(x);
+    return `<a class="btn${xTodo ? '' : ' secondary'}" href="/reservation/${escapeHtml(x.token)}">${escapeHtml(label(x))}${x.status === 'accepted' && !noDeposit(x) ? 'Payer l’acompte · ' + familyEuro.format(x.deposit_cents / 100) : x.status === 'accepted' && xTodo ? 'Payer · ' + familyEuro.format(x.balance_cents / 100) : 'Voir ma réservation'}</a>`;
+  };
+  // Fiançailles + dot : une ligne d'état par réservation.
+  const states = pair ? list.map(x => { const [text, xTodo] = bookingState(x); return `<p class="state${xTodo ? ' todo' : ''}">${escapeHtml(CEREMONY_TYPES[x.ceremony_type] + ' (' + familyDay(x.ceremony_date) + ') : ' + text)}</p>`; }).join('') : `<p class="state${todo ? ' todo' : ''}">${escapeHtml(state)}</p>`;
   const actions = [
-    b && !['declined', 'cancelled'].includes(b.status) ? `<a class="btn${todo ? '' : ' secondary'}" href="/reservation/${escapeHtml(b.token)}">${b.status === 'accepted' ? 'Payer l’acompte · ' + familyEuro.format(b.deposit_cents / 100) : 'Voir ma réservation'}</a>` : '',
+    ...list.map(bookingLink),
     r.talk_token ? `<a class="btn secondary" href="/echange/${escapeHtml(r.talk_token)}">Messages</a>` : '',
     r.live_slug ? `<a class="link" href="/nzonzi/${escapeHtml(r.live_slug)}">Voir la fiche</a>` : '',
   ].filter(Boolean).join('');
   const review = r.review_status === 'approved' ? '<p class="note">Votre avis est publié sur sa fiche. Merci !</p>' : r.review_status === 'pending' ? '<p class="note">Votre avis est en cours de vérification.</p>' : '';
   return `<article class="panel famille-item"><h3>${escapeHtml(who)}</h3>
     <p class="muted">Demande envoyée le ${formatDate.format(new Date(r.created_at))} · ${escapeHtml(facts)}</p>
-    <p class="state${todo ? ' todo' : ''}">${escapeHtml(state)}</p>${review}
+    ${states}${review}
     ${actions ? `<div class="actions">${actions}</div>` : ''}</article>`;
 }
-// Ce qui reste à faire pour une demande (payer l'acompte, confirmer la cérémonie, problème signalé).
-const familyTodo = r => {
-  const b = r.booking;
-  if (!b) return false;
-  if (b.status === 'paid') return Boolean(b.ceremony_date && new Date().toISOString().slice(0, 10) > b.ceremony_date);
-  return Boolean((familyBookingState[b.status] || [])[1]);
-};
+// Ce qui reste à faire pour une demande (payer un acompte, confirmer une cérémonie, problème signalé).
+const familyTodo = r => (r.bookings || (r.booking ? [r.booking] : [])).some(b => bookingState(b)[1]);
 const familyInitials = name => {
   const words = String(name || '').trim().split(/\s+/).filter(Boolean);
   const kept = words.length > 1 && /^famille$/i.test(words[0]) ? words.slice(1) : words;
@@ -331,7 +354,7 @@ function dashboardPage(account, requests, state = {}) {
   </div>
   <section id="demandes" class="famille-section" aria-labelledby="demandes-title">
     <h2 id="demandes-title">Mes demandes</h2>
-    <p class="muted">Quand un nzonzi accepte votre demande, vous la réservez ici en payant l’acompte. Vous recevez aussi chaque étape par email.</p>
+    <p class="muted">Quand un nzonzi accepte votre demande, vous la payez ici à partir de 80 jours avant la cérémonie (l’argent reste bloqué jusqu’après la cérémonie). Vous recevez aussi chaque étape par email.</p>
     ${list}
   </section>`);
 }

@@ -73,6 +73,8 @@ const pay = async (sessionId, e = env) => {
   return worker.fetch(signed({ type: 'checkout.session.completed', livemode: false, data: { object: s } }), e);
 };
 const booking = id => db.prepare('SELECT * FROM bookings WHERE id = ?').get(id);
+// Réservations acceptées avant le 05/12/2026 : acompte de 30 % (toujours gérées). Les tests ci-dessous en simulent.
+const legacy = id => { const b = booking(id); const deposit = Math.round(b.amount_cents * 0.3 / 100) * 100; db.prepare('UPDATE bookings SET deposit_cents = ?, balance_cents = ?, pay_mail_at = NULL WHERE id = ?').run(deposit, b.amount_cents - deposit, id); };
 
 // Un nzonzi publié (rate 255 € → prix fiche 300 €) et deux demandes de familles.
 const profile = { firstName: 'Élodie', lastName: 'Nsimba', contactEmail: 'elodie@example.test', phone: '0600000000', city: 'Créteil', region: 'Île-de-France', languages: 'français, lingala', bio: 'Je prépare les échanges entre les familles.', rate: '255' };
@@ -156,20 +158,33 @@ for (const bad of [{ date: '2020-01-01', base: '300' }, { date: isoDay(120), bas
   assert.equal((await api('/api/reservations', 'nzonzi', 'POST', { action: 'accept', reference: far, ...bad })).status, 400, JSON.stringify(bad));
 }
 
-// Cérémonie dans 120 jours : acompte 30 % tout de suite, solde à partir de J-80.
+// Sans acompte : cérémonie dans 120 jours, paiement complet à partir de J-80.
 sent.length = 0;
 r = await api('/api/reservations', 'nzonzi', 'POST', { action: 'accept', reference: far, date: isoDay(120), base: '300', extra: '50', note: 'Je viens de Lyon.' });
 assert.equal(r.status, 200);
 const farId = (await r.json()).id;
 let b = booking(farId);
 assert.equal(b.amount_cents, 35000);
+assert.equal(b.deposit_cents, 0);
+assert.equal(b.balance_cents, 35000);
+assert.match(sent[0].textContent, /Total : 350,00\s€, à payer à partir du /);
+assert.match(sent[0].textContent, /L’argent reste bloqué/);
+assert.match(await page('/reservation/' + b.token), /Vous pourrez payer 350,00\s€ à partir du/);
+assert.doesNotMatch(await page('/reservation/' + b.token), /name="part"/);
+assert.match(await page('/reservation/' + b.token), /Exemple<\/strong> : fiançailles le 15 janvier, dot le 15 août/);
+assert.match(await page('/nzonzi/' + slug, null, { ...env, PAYMENTS_ENABLED: 'true' }), /Comment se passe le paiement \?/);
+assert.doesNotMatch(await page('/nzonzi/' + slug, null, base), /Comment se passe le paiement/);
+assert.match(await page('/cgu', null, { ...env, PAYMENTS_ENABLED: 'true' }), /il n’y a pas d’acompte/);
+assert.match(await page('/partenaire', 'nzonzi'), /Acceptée · paiement de la famille à partir du/);
+// Suite des contrôles : réservation avec acompte (ancien fonctionnement, toujours géré).
+legacy(farId);
+b = booking(farId);
 assert.equal(b.deposit_cents, 10500);
 assert.equal(b.balance_cents, 24500);
 assert.equal(b.status, 'accepted');
 assert.equal(sent.length, 1);
 assert.deepEqual(sent[0].to, [{ email: 'famille@example.test' }]);
 assert.match(sent[0].subject, /\[TEST\] Élodie a accepté votre demande/);
-assert.match(sent[0].textContent, /acompte 105,00/);
 assert.ok(sent[0].textContent.includes('/reservation/' + b.token));
 assert.equal((await api('/api/reservations', 'nzonzi', 'POST', { action: 'accept', reference: far, date: isoDay(120), base: '300' })).status, 409, 'une seule réservation en cours');
 html = await page('/partenaire', 'nzonzi');
@@ -247,6 +262,7 @@ assert.equal(sent.filter(m => /Réglez le solde/.test(m.subject)).length, 1, 'un
 // Cérémonie proche (5 jours) : acompte puis solde tout de suite.
 r = await api('/api/reservations', 'nzonzi', 'POST', { action: 'accept', reference: near, date: isoDay(5), base: '300' });
 const nearId = (await r.json()).id;
+legacy(nearId);
 const nearLink = '/reservation/' + booking(nearId).token;
 await form(nearLink, { action: 'pay', part: 'deposit', accord: 'oui' });
 await pay('cs_test_2');
@@ -388,6 +404,79 @@ assert.equal(r.status, 200);
 saved = db.prepare('SELECT * FROM messages WHERE reference = ? ORDER BY id DESC').get(near);
 assert.equal(saved.masked, 0);
 assert.match(saved.body, /06 11 22 33 44/);
+
+// Fiançailles et dot avec le même nzonzi : le forfait est partagé en deux réservations liées, une par cérémonie.
+const pair = await contact({ email: 'cinq@example.test', nom: 'Famille Malonga', ceremonie: 'both', date_fiancailles: isoDay(40), date: isoDay(150) });
+html = await page('/partenaire', 'nzonzi');
+assert.match(html, /Fiançailles le .+ · Dot le /);
+assert.match(html, /name="engagement"/);
+assert.match(html, /Votre forfait fiançailles \+ dot/);
+for (const bad of [{ engagement: '' }, { engagement: isoDay(200) }, { engagement: '2020-01-01' }, { engagement: isoDay(45), base: '15' }]) {
+  assert.equal((await api('/api/reservations', 'nzonzi', 'POST', { action: 'accept', reference: pair, date: isoDay(150), base: '500', ...bad })).status, 400, JSON.stringify(bad));
+}
+sent.length = 0;
+r = await api('/api/reservations', 'nzonzi', 'POST', { action: 'accept', reference: pair, date: isoDay(150), engagement: isoDay(45), base: '500,01', extra: '40' });
+assert.equal(r.status, 200);
+const [engageId, dotId] = (await r.json()).ids;
+const engage = booking(engageId), dotB = booking(dotId);
+assert.deepEqual([engage.ceremony_type, engage.ceremony_date, engage.amount_cents, engage.deposit_cents, engage.balance_cents], ['fiancailles', isoDay(45), 27000, 0, 27000]);
+assert.deepEqual([dotB.ceremony_type, dotB.ceremony_date, dotB.amount_cents, dotB.deposit_cents, dotB.balance_cents], ['dot', isoDay(150), 27001, 0, 27001]);
+// Fiançailles dans 45 jours : paiement ouvert tout de suite (pas d'email « payable » en plus) ; dot dans 150 jours : à partir de J-80.
+assert.ok(engage.pay_mail_at);
+assert.equal(dotB.pay_mail_at, null);
+assert.equal(engage.reference, pair);
+assert.equal(dotB.reference, pair);
+assert.equal(sent.length, 1, 'un seul email pour les deux réservations');
+assert.match(sent[0].textContent, /accepté vos fiançailles et votre dot, pour un forfait de 540,01/);
+assert.ok(sent[0].textContent.includes('/reservation/' + engage.token) && sent[0].textContent.includes('/reservation/' + dotB.token));
+assert.match(sent[0].htmlContent, /Payer fiançailles · 270,00/);
+assert.match(sent[0].textContent, /Fiançailles \(.+\) : 270,00\s€, à payer dès maintenant/);
+assert.match(sent[0].textContent, /Dot \(.+\) : 270,01\s€, à payer à partir du /);
+assert.match(await page('/reservation/' + engage.token), /Fiançailles le /);
+assert.match(await page('/reservation/' + dotB.token), /Dot le /);
+html = await page('/partenaire', 'nzonzi');
+assert.match(html, /Fiançailles · Réservation acceptée|Fiançailles · [^<]+<\/strong>/);
+assert.equal((await api('/api/reservations', 'nzonzi', 'POST', { action: 'accept', reference: pair, date: isoDay(150), engagement: isoDay(45), base: '500' })).status, 409, 'pas de nouvelle réservation tant que les deux sont en cours');
+// Espace famille : les deux acomptes à payer.
+const familyHtml = await (await worker.fetch(new Request(origin + '/famille', { headers: { Cookie: familyCookie(db, 'cinq@example.test', 'Famille Malonga') } }), env)).text();
+assert.match(familyHtml, /Fiançailles · Payer · 270,00/);
+assert.match(familyHtml, /Dot · Voir ma réservation/);
+assert.match(familyHtml, /Dot \(.+\) : Acceptée · paiement à partir du/);
+assert.match(familyHtml, /Forfait 540,01/);
+// Fiançailles payées en entier : argent bloqué jusqu'à la confirmation, coordonnées visibles ; la dot reste à payer.
+assert.equal((await form('/reservation/' + dotB.token, { action: 'pay', part: 'balance', accord: 'oui' })).status, 409, 'dot pas encore payable');
+r = await form('/reservation/' + engage.token, { action: 'pay', part: 'balance', accord: 'oui' });
+assert.equal(r.status, 303);
+assert.equal(stripe.filter(c => c.path === '/checkout/sessions').at(-1).params['line_items[0][price_data][unit_amount]'], '27000');
+assert.match(stripe.filter(c => c.path === '/checkout/sessions').at(-1).params['line_items[0][price_data][product_data][name]'], /^Paiement · les fiançailles du /);
+sent.length = 0;
+assert.equal((await pay([...sessions.keys()].at(-1))).status, 200);
+assert.equal(booking(engageId).status, 'paid');
+assert.equal(booking(engageId).deposit_released_at, null);
+assert.equal(booking(dotId).status, 'accepted');
+assert.ok(sent.some(m => /Reçu de votre paiement · Paiement · 270,00/.test(m.subject)));
+assert.ok(sent.some(m => /a payé sa réservation/.test(m.subject) && /cinq@example\.test/.test(m.textContent)), 'coordonnées données au nzonzi après paiement');
+assert.match(await page('/partenaire', 'nzonzi'), /Fiançailles · Payée · bloquée jusqu’à la cérémonie/);
+// Après les fiançailles : la famille confirme, la moitié est versée ; la dot n'est pas touchée.
+travel(47);
+assert.match(await page('/reservation/' + engage.token), /Votre cérémonie s’est-elle bien passée/);
+assert.equal((await form('/reservation/' + engage.token, { action: 'confirm' })).status, 303);
+assert.equal(booking(engageId).status, 'released');
+assert.equal(booking(engageId).balance_transfer.startsWith('tr_'), true);
+assert.equal(booking(dotId).status, 'accepted');
+// J-80 de la dot : email pour payer.
+travel(71);
+sent.length = 0;
+await cron();
+assert.ok(sent.some(m => /Réglez votre réservation avec Élodie/.test(m.subject) && m.textContent.includes('/reservation/' + dotB.token)));
+Date.now = realNow;
+// Fiançailles seules : le nzonzi adapte son prix, une seule date.
+const engagedOnly = await contact({ email: 'six@example.test', nom: 'Famille Nkounkou', ceremonie: 'fiancailles', date_fiancailles: isoDay(70) });
+assert.match(await page('/partenaire', 'nzonzi'), /La famille ne demande que les fiançailles/);
+r = await api('/api/reservations', 'nzonzi', 'POST', { action: 'accept', reference: engagedOnly, date: isoDay(70), base: '200' });
+assert.equal(r.status, 200);
+b = booking((await r.json()).id);
+assert.equal(b.ceremony_type, 'fiancailles');
 
 // CGU : section paiement seulement quand les paiements sont ouverts à tous.
 assert.match(await page('/cgu', null, { ...env, PAYMENTS_ENABLED: 'true' }), /Paiement, annulation et remboursement/);

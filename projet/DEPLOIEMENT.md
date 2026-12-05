@@ -136,3 +136,14 @@ Pour envoyer une demande depuis une fiche, la famille crée un compte gratuit : 
 - 01/12/2026 : `/famille` devient un tableau de bord à onglets (« Tableau de bord / Mon profil / Mes demandes », comme l’espace nzonzi) ; la page dédiée `/famille/profil` regroupe nom et téléphone, changement d’adresse email (mot de passe demandé, code à 6 chiffres envoyé à la nouvelle adresse et lié à elle ; l’ancienne adresse est prévenue ; les demandes, réservations et avis de la famille passent à la nouvelle adresse ; autres appareils déconnectés), mot de passe, déconnexion et suppression du compte. Aucune migration.
 - Aucun réglage Cloudflare : `/famille` ne doit **pas** être protégé par Cloudflare Access (l’application « Espace nzonzi » couvre seulement `/partenaire` et `/api`). Sans Brevo, l’espace famille et le formulaire de contact restent fermés.
 - Les liens personnels déjà envoyés par email (`/reservation/…`, `/echange/…`, `/avis/…`) fonctionnent toujours sans connexion.
+
+## Fiançailles et dot (05/12/2026)
+
+Un nzonzi accompagne souvent la même famille aux fiançailles puis à la dot. Choix de la propriétaire : **forfait unique**.
+
+- Fiche : le prix affiché est le « Forfait fiançailles + dot ». Les nzonzi déjà inscrits doivent vérifier que leur montant correspond bien aux deux cérémonies.
+- Demande de la famille : « Pour quelle cérémonie ? » Dot, Fiançailles, ou Fiançailles et dot, avec la date de chacune (facultatives). Les anciens formulaires sans ce choix comptent comme « Dot ».
+- Paiement (choix du 05/12/2026) : **plus d’acompte**. Pour chaque cérémonie, la famille paie la totalité à partir de J-80 (tout de suite si la cérémonie est plus proche) ; l’argent reste bloqué chez Stripe jusqu’à ce qu’elle confirme après la cérémonie (ou versement automatique 5 jours après l’email de confirmation). En base : `deposit_cents = 0`, tout est dans la partie « solde », la réservation passe de `accepted` à `paid`. Les réservations plus anciennes avec acompte continuent de fonctionner comme avant.
+- Fiançailles et dot : le nzonzi accepte une fois (deux dates, un forfait) et le site crée **deux réservations liées** (même `reference`, `ceremony_type` = `fiancailles` puis `dot`), une moitié du forfait chacune, chacune avec sa date et son paiement. Un seul email à la famille. Ex. fiançailles en janvier, dot en août : 50 % payés fin octobre, 50 % fin mai, chaque moitié versée au nzonzi après sa cérémonie.
+- Explication simple (3 étapes + exemple) : sur la fiche (« Comment se passe le paiement ? », quand les paiements sont ouverts) et sur la page de réservation. CGU mises à jour.
+- Migration `0010_ceremony_type.sql` (ajout de colonnes `ceremony_type`/`engagement_date` sur les demandes et `ceremony_type` sur les réservations, appliquée automatiquement au déploiement). Aucun réglage Cloudflare ni Stripe. Contrôles : `node scripts/check-contact.mjs`, `node scripts/check-payments.mjs`.
