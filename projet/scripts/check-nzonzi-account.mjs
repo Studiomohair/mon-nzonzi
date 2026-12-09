@@ -91,9 +91,9 @@ assert.equal(r.status, 303);
 assert.equal(r.headers.get('Location'), '/partenaire/profil');
 let cookie = cookieOf(r);
 // Nouveau nzonzi : email de bienvenue (N1) avec le lien vers son profil.
-assert.equal(sent.at(-1).subject, 'Bienvenue sur Mon Nzonzi, Élodie');
+assert.equal(sent.at(-1).subject, 'Bienvenue dans la famille Mon Nzonzi, Élodie !');
 assert.deepEqual(sent.at(-1).to, [{ email: 'elodie@example.test' }]);
-assert.match(sent.at(-1).htmlContent, /merci de rejoindre Mon Nzonzi[\s\S]*sous 48 h[\s\S]*\/partenaire\/profil/);
+assert.match(sent.at(-1).htmlContent, /quelle joie de vous compter parmi nous[\s\S]*sous 48 h[\s\S]*\/partenaire\/profil/);
 assert.match(sent.at(-1).textContent, /L’équipe Mon Nzonzi$/);
 assert.match(r.headers.get('Set-Cookie'), /^mnz_nzonzi=[A-Za-z0-9_-]{40,}; Path=\/; Max-Age=2592000; HttpOnly; Secure; SameSite=Lax$/);
 assert.equal((await post('/partenaire/code', { email: 'elodie@example.test', code })).status, 400, 'code à usage unique');

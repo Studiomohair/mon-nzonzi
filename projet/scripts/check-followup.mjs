@@ -34,7 +34,7 @@ sent.length = 0;
 assert.equal((await call('/api/admin/profils', 'admin', 'POST', { userId: 'awa', action: 'reject', updatedAt: list[0].updatedAt, reason: 1, comment: 'Ajoutez quelques mots sur votre expérience.' })).status, 200);
 assert.equal(sent.length, 1);
 assert.equal(to(sent[0]), 'awa@example.test');
-assert.equal(sent[0].subject, 'Votre profil a besoin d’une petite modification');
+assert.equal(sent[0].subject, 'Votre profil : un petit ajustement avant la mise en ligne');
 assert.match(sent[0].htmlContent, /Bonjour Awa,[\s\S]*Présentation trop courte ou incomplète : Ajoutez quelques mots sur votre expérience\.[\s\S]*\/partenaire\/profil[\s\S]*L’équipe Mon Nzonzi/);
 // Profil corrigé puis publié.
 assert.equal((await call('/api/profil', 'awa', 'PUT', { ...profile, bio: 'Nzonzi depuis quinze ans, je parle pour les familles kongo.' })).status, 200);
@@ -46,8 +46,8 @@ assert.equal((await call('/api/profil', 'awa', 'PUT', { ...profile, bio: 'Texte 
 list = (await (await call('/api/admin/profils', 'admin')).json()).profiles;
 sent.length = 0;
 assert.equal((await call('/api/admin/profils', 'admin', 'POST', { userId: 'awa', action: 'reject', updatedAt: list[0].updatedAt, reason: 1 })).status, 200);
-assert.equal(sent[0].subject, 'Vos modifications de profil n’ont pas été retenues');
-assert.match(sent[0].textContent, /Votre fiche précédente reste en ligne/);
+assert.equal(sent[0].subject, 'Vos modifications de profil : un petit ajustement');
+assert.match(sent[0].textContent, /Votre fiche actuelle reste en ligne/);
 
 // ——— Données pour la tâche quotidienne ———
 const account = (id, email, verifiedHours) => db.prepare("INSERT INTO nzonzi_accounts (id, email, name, password_hash, verified_at, created_at, updated_at) VALUES (?, ?, ?, 'x', ?, ?, ?)").run(id, email, 'Prénom ' + id, verifiedHours === null ? null : ago(verifiedHours), ago(900), ago(900));
@@ -85,7 +85,7 @@ const subjects = sent.map(m => m.subject);
 const signup1 = sent.filter(m => m.subject === 'Votre profil Mon Nzonzi vous attend');
 assert.deepEqual(signup1.map(to), ['n3j@example.test']);
 assert.match(signup1[0].htmlContent, /Bonjour Prénom,[\s\S]*mon-nzonzi\.fr\/partenaire\/profil[\s\S]*Terminer mon profil/);
-assert.deepEqual(sent.filter(m => m.subject === 'Une question pour finir votre profil Mon Nzonzi ?').map(to), ['n8j@example.test']);
+assert.deepEqual(sent.filter(m => m.subject === 'Pouvons-nous vous aider à finir votre profil ?').map(to), ['n8j@example.test']);
 // N8 : un seul email au nzonzi pour ses deux demandes en attente, copie à l'équipe (72 h).
 const waiting = sent.filter(m => /attendent votre réponse|attend votre réponse/.test(m.subject));
 assert.equal(waiting.length, 1);

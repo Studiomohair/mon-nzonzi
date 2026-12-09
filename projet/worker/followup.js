@@ -36,8 +36,8 @@ function fuMail({ to, bcc, subject, name, title, paragraphs, button, link, note 
   const html = `<h1 style="margin:0 0 14px;font-size:26px;line-height:1.2;font-weight:normal">${escapeHtml(fuHello(name))} <strong>${escapeHtml(title)}</strong></h1>
 ${paragraphs.map(p => `<p style="margin:0 0 14px">${escapeHtml(p).replace(/\n/g, '<br>')}</p>`).join('\n')}
 ${button ? `<p style="margin:8px 0 18px">${mailButton(button, link)}</p>` : ''}
-${note ? `<p style="margin:0 0 14px;color:${mailColors.olive};font-size:13px">${escapeHtml(note)}</p>` : ''}<p style="margin:0">${FU_SIGN}</p>`;
-  const text = [fuHello(name), '', title.charAt(0).toUpperCase() + title.slice(1), '', ...paragraphs.flatMap(p => [p, '']), ...(button ? [`${button} : ${link}`, ''] : []), ...(note ? [note, ''] : []), FU_SIGN].join('\n');
+${note ? `<p style="margin:0 0 14px;color:${mailColors.olive};font-size:13px">${escapeHtml(note)}</p>` : ''}<p style="margin:0">Chaleureusement,<br>${FU_SIGN}</p>`;
+  const text = [fuHello(name), '', title.charAt(0).toUpperCase() + title.slice(1), '', ...paragraphs.flatMap(p => [p, '']), ...(button ? [`${button} : ${link}`, ''] : []), ...(note ? [note, ''] : []), 'Chaleureusement,', FU_SIGN].join('\n');
   return { to, bcc: bcc || [], subject, html, text };
 }
 
@@ -60,16 +60,16 @@ async function fuSend(env, kind, ref, now, mail) {
 export function nzonziWelcomeMail(origin, account) {
   return fuMail({
     to: [account.email],
-    subject: `Bienvenue sur Mon Nzonzi, ${fuFirstName(account.name) || 'et merci'}`,
+    subject: `Bienvenue dans la famille Mon Nzonzi${fuFirstName(account.name) ? ', ' + fuFirstName(account.name) : ''} !`,
     name: fuFirstName(account.name),
-    title: 'merci de rejoindre Mon Nzonzi.',
+    title: 'quelle joie de vous compter parmi nous !',
     paragraphs: [
-      'Votre rôle compte : grâce à vous, des familles vont vivre leurs fiançailles et leur dot dans le respect des coutumes.',
-      'Il vous reste une étape : présenter votre parcours, vos langues et la zone où vous vous déplacez. Comptez une dizaine de minutes.',
-      `Dès que votre profil est envoyé, nous le vérifions sous ${FU_REVIEW_HOURS} h avant de le publier dans l’annuaire.`,
+      'Merci de nous faire confiance. Votre parole a de la valeur : grâce à vous, des familles vont vivre leurs fiançailles et leur dot sereinement, dans le respect des coutumes.',
+      'Prochaine étape : votre profil. Racontez votre parcours, les langues que vous parlez et la région où vous vous déplacez. Une dizaine de minutes suffit.',
+      `Dès qu’il est envoyé, nous le relisons avec soin et revenons vers vous sous ${FU_REVIEW_HOURS} h.`,
     ],
     button: 'Compléter mon profil', link: origin + '/partenaire/profil',
-    note: 'Une question ? Répondez simplement à cet email, nous vous aidons.',
+    note: 'Une question, un doute ? Répondez simplement à cet email, nous serons ravis de vous aider.',
   });
 }
 
@@ -78,18 +78,18 @@ export function nzonziRejectMail(origin, profile, { reason, comment, published }
   const motif = [reason, comment].filter(Boolean).join(' : ');
   return fuMail({
     to: [profile.contactEmail],
-    subject: published ? 'Vos modifications de profil n’ont pas été retenues' : 'Votre profil a besoin d’une petite modification',
+    subject: published ? 'Vos modifications de profil : un petit ajustement' : 'Votre profil : un petit ajustement avant la mise en ligne',
     name: profile.firstName,
-    title: published ? 'vos dernières modifications n’ont pas été publiées.' : 'merci pour votre profil.',
+    title: published ? 'merci d’avoir mis à jour votre profil.' : 'merci pour le temps passé sur votre profil.',
     paragraphs: [
       published
-        ? 'Votre fiche précédente reste en ligne. Avant de publier vos modifications, nous vous demandons de revoir ce point :'
-        : 'Avant de le publier, nous vous demandons de revoir ce point :',
+        ? 'Votre fiche actuelle reste en ligne, rien ne change pour les familles. Avant de publier vos modifications, nous vous demandons simplement de revoir ce point :'
+        : 'Nous avons hâte de le mettre en ligne. Avant cela, nous vous demandons simplement de revoir ce point :',
       motif,
-      'Une fois corrigé, enregistrez à nouveau votre profil : nous le relirons rapidement.',
+      'Dès que c’est fait, enregistrez votre profil : nous le relirons en priorité.',
     ],
     button: 'Modifier mon profil', link: origin + '/partenaire/profil',
-    note: 'Une question sur ce motif ? Répondez simplement à cet email.',
+    note: 'Si quelque chose n’est pas clair, répondez à cet email : nous en parlons volontiers avec vous.',
   });
 }
 
@@ -107,13 +107,13 @@ async function fuSignupReminders(env, origin, now, today, done) {
     const second = kind === 'signup-2';
     const mail = fuMail({
       to: [row.email],
-      subject: second ? 'Une question pour finir votre profil Mon Nzonzi ?' : 'Votre profil Mon Nzonzi vous attend',
+      subject: second ? 'Pouvons-nous vous aider à finir votre profil ?' : 'Votre profil Mon Nzonzi vous attend',
       name: fuFirstName(row.name),
-      title: second ? 'votre profil n’est toujours pas envoyé.' : 'votre compte est créé, il ne manque que votre profil.',
+      title: second ? 'nous pensons à vous.' : 'nous sommes heureux de vous avoir parmi nous !',
       paragraphs: [
-        'Tant que votre profil n’est pas envoyé, les familles ne peuvent pas vous trouver dans l’annuaire.',
-        'Il suffit de présenter votre parcours, vos langues, votre zone et votre tarif : une dizaine de minutes.',
-        ...(second ? ['Quelque chose vous bloque ? Répondez simplement à cet email, nous vous aidons.'] : []),
+        second ? 'Votre profil n’est pas encore envoyé, et des familles cherchent un nzonzi comme vous.' : 'Votre compte est bien créé. Il ne manque plus que votre profil pour que les familles puissent vous découvrir dans l’annuaire.',
+        'Quelques mots sur votre parcours, vos langues, votre zone et votre tarif : une dizaine de minutes, et c’est parti.',
+        ...(second ? ['Quelque chose vous bloque ? Répondez simplement à cet email, nous vous accompagnons avec plaisir.'] : []),
       ],
       button: 'Terminer mon profil', link: origin + '/partenaire/profil',
     });
@@ -153,11 +153,11 @@ async function fuRequestReminders(env, origin, now, today, done) {
       to: [nz.contactEmail], bcc: late ? adminEmails(env) : [],
       subject: one ? `${rows[0].family_name} attend votre réponse` : `${rows.length} familles attendent votre réponse`,
       name: nz.firstName,
-      title: one ? 'une famille attend votre réponse.' : `${rows.length} familles attendent votre réponse.`,
+      title: one ? 'une famille compte sur vous.' : `${rows.length} familles comptent sur vous.`,
       paragraphs: [
         rows.map(r => fuRequestLine(r, now)).join('\n'),
-        'Même si vous n’êtes pas disponible, une réponse rapide rassure la famille et compte pour votre réputation sur Mon Nzonzi.',
-        'Depuis votre espace, confirmez la réception de la demande ou répondez à la famille.',
+        `${one ? 'Elle vous a choisi' : 'Elles vous ont choisi'} pour un moment important de ${one ? 'sa' : 'leur'} vie. Même si vous n’êtes pas disponible, un petit mot de votre part ${one ? 'la' : 'les'} rassure, et c’est aussi ce qui fait la confiance autour de votre nom.`,
+        'Depuis votre espace, un clic suffit pour confirmer la réception ou répondre.',
       ],
       button: one ? 'Répondre à la famille' : 'Répondre aux familles', link: origin + '/partenaire#demandes',
     });
@@ -191,14 +191,14 @@ async function fuCeremonyReminders(env, origin, now, today, done) {
       to: [nz.contactEmail],
       subject: tag + (eve ? `C’est demain : ${what} avec ${row.family_name}` : `Votre cérémonie avec ${row.family_name} a lieu le ${fuFmtDay(row.ceremony_date)}`),
       name: nz.firstName,
-      title: eve ? `${what} de ${row.family_name}, c’est demain.` : `${what} de ${row.family_name} approche.`,
+      title: eve ? `${what} de ${row.family_name}, c’est demain !` : `${what} de ${row.family_name} approche !`,
       paragraphs: [
         `Le ${fuFmtDay(row.ceremony_date)}${where ? ', ' + where : ''}.`,
-        eve ? 'Vérifiez l’heure et l’adresse avec la famille si ce n’est pas déjà fait.' : 'Pensez à confirmer avec la famille l’heure, le déroulé et les membres présents.',
+        eve ? 'Un dernier petit appel à la famille pour confirmer l’heure et l’adresse, et tout sera prêt.' : 'C’est le bon moment pour faire le point avec la famille : l’heure, le déroulé, les personnes présentes. Elle compte sur vous, et nous aussi !',
         `Coordonnées de la famille : ${[row.family_email, row.family_phone].filter(Boolean).join(' · ')}`,
       ],
       button: 'Voir la réservation', link: origin + '/partenaire#demandes',
-      note: 'Un imprévu ? Prévenez-nous tout de suite en répondant à cet email.',
+      note: eve ? 'Nous vous souhaitons une très belle cérémonie. Un imprévu ? Prévenez-nous vite en répondant à cet email.' : 'Un imprévu ? Prévenez-nous vite en répondant à cet email, nous trouverons une solution ensemble.',
     });
     if (await fuSend(env, kind, row.id, now, mail)) done.ceremonies++;
   }
@@ -224,7 +224,7 @@ async function fuMondayDigest(env, origin, now, today, done) {
   }
   if (!sections.length) return;
   const count = sections.reduce((n, [, lines]) => n + lines.length, 0);
-  const html = `<h1 style="margin:0 0 14px;font-size:26px;line-height:1.2;font-weight:normal">Bonjour, <strong>voici le résumé de la semaine.</strong></h1>
+  const html = `<h1 style="margin:0 0 14px;font-size:26px;line-height:1.2;font-weight:normal">Bonjour, <strong>voici le point de la semaine.</strong></h1>
 ${sections.map(([title, lines]) => `<p style="margin:18px 0 6px;font-weight:bold">${escapeHtml(title)} (${lines.length})</p><ul style="margin:0 0 10px;padding-left:20px">${lines.map(l => `<li style="margin:0 0 4px">${escapeHtml(l)}</li>`).join('')}</ul>`).join('\n')}
 <p style="margin:18px 0">${mailButton('Ouvrir le tableau de bord', origin + '/partenaire/admin')}</p><p style="margin:0">Mon Nzonzi</p>`;
   const text = ['Bonjour,', '', 'Voici le résumé de la semaine.', '', ...sections.flatMap(([title, lines]) => [`${title} (${lines.length})`, ...lines.map(l => '- ' + l), '']), `Tableau de bord : ${origin}/partenaire/admin`, '', 'Mon Nzonzi'].join('\n');
