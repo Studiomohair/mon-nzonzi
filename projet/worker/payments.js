@@ -568,6 +568,16 @@ function payFamilyMail(row, step, origin, pair = null) {
       text: payText([`Bonjour ${row.family_name},`, '', `Votre réservation avec ${who} a été annulée. Aucun paiement n’avait été fait.`, `Autres nzonzi : ${origin}/#nzonzi`, '', end]),
     };
   }
+  if (step === 'expired') {
+    // F6 · Réservation acceptée mais jamais réglée : annulée automatiquement le lendemain de la date prévue.
+    const line = `Votre réservation avec ${nz.firstName}${date ? ' pour le ' + date : ''} a été annulée, car elle n’avait pas été réglée avant la cérémonie. Aucun paiement n’a été fait.`;
+    const help = 'Si c’est une erreur ou si la date a changé, répondez simplement à cet email : nous vous aidons à tout remettre en place.';
+    return {
+      to: [row.family_email], subject: `${tag}Votre réservation avec ${nz.firstName} est annulée`,
+      html: `${testLine(test)}${payH1(hi, `votre réservation avec ${escapeHtml(nz.firstName)} a été annulée.`)}<p style="margin:0 0 14px">${escapeHtml(line)}</p><p style="margin:0 0 18px">${escapeHtml(help)}</p><p style="margin:0 0 18px">${mailButton('Voir les nzonzi', origin + '/#nzonzi', true)}</p><p style="margin:0">Chaleureusement,<br>${end}</p>`,
+      text: payText([`Bonjour ${row.family_name},`, '', line, '', help, '', 'Chaleureusement,', end]),
+    };
+  }
   if (step === 'paid-deposit' || step === 'paid-balance') {
     const part = step === 'paid-deposit' ? 'deposit' : 'balance';
     const amount = row[part + '_cents'];
@@ -891,7 +901,13 @@ export async function bookingsCron(env, origin = SITE_ORIGIN, now = Date.now(), 
     if (await sendMail(env, payFamilyMail(row, 'payable', origin))) { await env.DB.prepare('UPDATE bookings SET pay_mail_at = ? WHERE id = ?').bind(iso, row.id).run(); done.payable++; }
   }
   const { results: expired } = await rows("b.status = 'accepted' AND b.ceremony_date < ?").bind(livemode, today).all();
-  for (const row of expired) { await env.DB.prepare("UPDATE bookings SET status = 'cancelled', cancelled_at = ? WHERE id = ? AND status = 'accepted'").bind(iso, row.id).run(); done.expired++; }
+  for (const row of expired) {
+    const result = await env.DB.prepare("UPDATE bookings SET status = 'cancelled', cancelled_at = ? WHERE id = ? AND status = 'accepted'").bind(iso, row.id).run();
+    if (!Number(result?.meta?.changes ?? result?.changes ?? 0)) continue;
+    done.expired++;
+    // F6 · La famille est prévenue que la réservation non réglée est annulée (un échec d'envoi n'empêche pas l'annulation).
+    await sendMail(env, payFamilyMail(row, 'expired', origin));
+  }
   const { results: unpaid } = await rows("b.status = 'reserved' AND b.ceremony_date < ? AND b.alert_at IS NULL").bind(livemode, today).all();
   for (const row of unpaid) await alert(row, `Solde non payé : réservation ${payRef(row.id)}`, `La cérémonie du ${row.ceremony_date} (${row.family_name}) est passée mais le solde de ${payEuro(row.balance_cents)} n’a pas été payé. Le nzonzi garde l’acompte. Voyez avec la famille et le nzonzi.`);
   const { results: toConfirm } = await rows("b.status = 'paid' AND b.confirm_mail_at IS NULL AND b.ceremony_date < ?").bind(livemode, today).all();

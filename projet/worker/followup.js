@@ -1,4 +1,4 @@
-import { adminEmails, catalogHeaders, escapeHtml, formatDate, layout, mailButton, mailColors, mailEnabled, PROFILE_REJECT_REASONS, PROFILE_REMOVE_REASONS, sendMail, SITE_ORIGIN } from './catalog.js';
+import { adminEmails, catalogHeaders, escapeHtml, formatDate, layout, mailButton, mailColors, mailEnabled, newToken, paymentsPublic, PROFILE_REJECT_REASONS, PROFILE_REMOVE_REASONS, sendMail, sha256, SITE_ORIGIN } from './catalog.js';
 import { payLivemode, stripeMode } from './payments.js';
 
 // ——— Suivi des nzonzi par email (09/12/2026, lot 1 de la stratégie d'onboarding) ———
@@ -32,12 +32,14 @@ const fuHello = name => name ? `Bonjour ${name},` : 'Bonjour,';
 const fuAgo = hours => hours >= 48 ? `${Math.floor(hours / 24)} jours` : `${Math.max(1, Math.floor(hours))} heures`;
 
 // Email simple à la charte : titre, paragraphes, un bouton. Les paragraphes sont du texte (échappé ici).
-function fuMail({ to, bcc, subject, name, title, paragraphs, button, link, note, unsubscribe }) {
-  const html = `<h1 style="margin:0 0 14px;font-size:26px;line-height:1.2;font-weight:normal">${escapeHtml(fuHello(name))} <strong>${escapeHtml(title)}</strong></h1>
+function fuMail({ to, bcc, subject, name, title, paragraphs, items = [], after = [], button, link, note, unsubscribe, tag = '' }) {
+  const html = `${tag ? `<p style="margin:0 0 14px;padding:10px 14px;border:1px dashed ${mailColors.bordeaux};border-radius:10px;font-size:13px"><strong>Mode test</strong> · aucun vrai paiement.</p>` : ''}<h1 style="margin:0 0 14px;font-size:26px;line-height:1.2;font-weight:normal">${escapeHtml(fuHello(name))} <strong>${escapeHtml(title)}</strong></h1>
 ${paragraphs.map(p => `<p style="margin:0 0 14px">${escapeHtml(p).replace(/\n/g, '<br>')}</p>`).join('\n')}
+${items.length ? `<ul style="margin:0 0 14px;padding-left:20px">${items.map(i => `<li style="margin:0 0 6px"><a href="${escapeHtml(i.link)}" style="color:${mailColors.bordeaux}">${escapeHtml(i.label)}</a>${i.detail ? ' · ' + escapeHtml(i.detail) : ''}</li>`).join('')}</ul>` : ''}
+${after.map(p => `<p style="margin:0 0 14px">${escapeHtml(p)}</p>`).join('\n')}
 ${button ? `<p style="margin:8px 0 18px">${mailButton(button, link)}</p>` : ''}
 ${note ? `<p style="margin:0 0 14px;color:${mailColors.olive};font-size:13px">${escapeHtml(note)}</p>` : ''}<p style="margin:0">Chaleureusement,<br>${FU_SIGN}</p>${unsubscribe ? `<p style="margin:22px 0 0;color:${mailColors.olive};font-size:12px">Vous ne souhaitez plus recevoir le bilan du mois ni nos petits rappels ? <a href="${escapeHtml(unsubscribe)}" style="color:${mailColors.olive}">Se désinscrire en un clic</a>.</p>` : ''}`;
-  const text = [fuHello(name), '', title.charAt(0).toUpperCase() + title.slice(1), '', ...paragraphs.flatMap(p => [p, '']), ...(button ? [`${button} : ${link}`, ''] : []), ...(note ? [note, ''] : []), 'Chaleureusement,', FU_SIGN, ...(unsubscribe ? ['', `Se désinscrire du bilan du mois et des rappels : ${unsubscribe}`] : [])].join('\n');
+  const text = [fuHello(name), '', title.charAt(0).toUpperCase() + title.slice(1), '', ...paragraphs.flatMap(p => [p, '']), ...(items.length ? [...items.map(i => `- ${i.label}${i.detail ? ' · ' + i.detail : ''} : ${i.link}`), ''] : []), ...after.flatMap(p => [p, '']), ...(button ? [`${button} : ${link}`, ''] : []), ...(note ? [note, ''] : []), 'Chaleureusement,', FU_SIGN, ...(unsubscribe ? ['', `Se désinscrire du bilan du mois et des rappels : ${unsubscribe}`] : [])].join('\n');
   return { to, bcc: bcc || [], subject, html, text, ...(unsubscribe ? { headers: { 'List-Unsubscribe': `<${unsubscribe}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' } } : {}) };
 }
 
@@ -494,4 +496,207 @@ export const profileReasons = action => action === 'unpublish' ? PROFILE_REMOVE_
 export function profileReason(action, index) {
   const list = profileReasons(action);
   return Number.isInteger(index) && list[index] ? list[index] : '';
+}
+
+// ——— Suivi des familles par email (09/12/2026, lot 1 de la stratégie familles) ———
+// F1 bienvenue (après le code, si la famille ne vient pas d'une fiche) : familyWelcomeMail, dans family.js.
+//    Si elle vient d'une fiche, la bienvenue est ajoutée à la confirmation de sa première demande (catalog.js).
+// E4 « a bien reçu votre demande » : familyReadMail, appelé par index.js.
+// F6 réservation annulée faute de paiement : payments.js (bookingsCron).
+// Tâche quotidienne (familyFollowupCron, 8 h UTC) :
+//   F2 compte créé mais code jamais saisi : 1 jour après (un seul envoi) ; comptes jamais vérifiés supprimés après 30 jours.
+//   F4 demande sans réponse du nzonzi : 4 jours après, avec 3 autres nzonzi de la même région (un seul envoi).
+//   F5 rappel de paiement : à J-45 puis J-21 (au moins 3 jours entre deux emails de paiement) ; alerte à l'équipe à J-7.
+//   F10 rappel d'avis : 10 jours après l'invitation, avec un nouveau lien (celui de l'invitation reste valable).
+// Ce sont des emails de service, liés à une demande ou une réservation en cours : pas de lien de désinscription.
+// F4 et F10 ne partent qu'aux familles qui ont encore un compte vérifié (rien après une suppression de compte).
+const FU_FAMILY_CODE_HOURS = 24;       // F2
+const FU_FAMILY_UNVERIFIED_DAYS = 30;  // comptes jamais vérifiés : supprimés au-delà
+const FU_FAMILY_NOANSWER_HOURS = 96;   // F4 : 4 jours (le nzonzi a été relancé à 24 h et 72 h)
+const FU_FAMILY_NOANSWER_MAX_DAYS = 10;
+const FU_PAY_FIRST_DAYS = 45;          // F5 : premier rappel
+const FU_PAY_SECOND_DAYS = 21;         // F5 : second rappel
+const FU_PAY_ALERT_DAYS = 7;           // alerte à l'équipe
+const FU_PAY_GAP_DAYS = 3;             // écart minimum entre deux emails de paiement
+const FU_REVIEW_REMINDER_DAYS = 10;    // F10
+const FU_REVIEW_REMINDER_MAX_DAYS = 80;
+const fuEuro = cents => new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR' }).format((cents || 0) / 100);
+const fuWho = nz => [nz.firstName, nz.lastName].filter(Boolean).join(' ');
+const fuHasAccount = "EXISTS (SELECT 1 FROM family_accounts fa WHERE fa.email = lower(%) AND fa.verified_at IS NOT NULL)";
+
+// E4 · Le nzonzi a ouvert la demande.
+export function familyReadMail(env, origin, row, nz) {
+  const onSite = paymentsPublic(env);
+  return fuMail({
+    to: [row.family_email],
+    subject: `${nz.firstName} a bien reçu votre demande`,
+    name: row.family_name,
+    title: `${nz.firstName} a bien reçu votre demande.`,
+    paragraphs: [
+      `Bonne nouvelle : ${fuWho(nz)} a lu votre demande envoyée via Mon Nzonzi. ${onSite ? 'Il ou elle va vous répondre sur Mon Nzonzi : vous recevrez un email à chaque message.' : 'Il ou elle va vous répondre directement, par email ou par téléphone.'}`,
+      'Pas de nouvelles d’ici quelques jours ? Nous vous écrirons pour vous proposer d’autres nzonzi.',
+    ],
+    button: 'Suivre ma demande', link: origin + '/famille',
+    note: `La fiche de ${nz.firstName} : ${origin}/nzonzi/${row.slug}`,
+  });
+}
+
+// F2 · Compte créé, code jamais saisi : la demande n'est pas partie. Puis ménage des comptes jamais vérifiés.
+async function fuFamilyCodeReminders(env, origin, now, today, done) {
+  const { results } = await env.DB.prepare('SELECT id, email, name, origin_path, created_at FROM family_accounts WHERE verified_at IS NULL AND created_at < ? AND created_at > ? ORDER BY created_at LIMIT 100')
+    .bind(new Date(now - FU_FAMILY_CODE_HOURS * 3600000).toISOString(), new Date(now - FU_FAMILY_UNVERIFIED_DAYS * FU_DAY).toISOString()).all();
+  for (const row of results) {
+    const slug = (/^\/nzonzi\/([a-z0-9-]{1,120})$/.exec(row.origin_path || '') || [])[1];
+    const profile = slug ? await env.DB.prepare('SELECT published_json FROM nzozi_profiles WHERE slug = ? AND published_json IS NOT NULL').bind(slug).first() : null;
+    const nz = profile ? fuProfile(profile) : null;
+    const next = nz ? '&suite=' + encodeURIComponent(row.origin_path) : '';
+    const mail = fuMail({
+      to: [row.email],
+      subject: nz ? `Votre message à ${nz.firstName} n’est pas encore parti` : 'Votre compte Mon Nzonzi n’est pas encore activé',
+      name: fuFirstName(row.name),
+      title: 'il manque une petite étape.',
+      paragraphs: [
+        nz ? `Vous avez commencé à créer votre compte pour écrire à ${fuWho(nz)}, mais le code reçu par email n’a pas été saisi. Sans lui, votre demande ne peut pas partir.` : 'Vous avez commencé à créer votre compte famille, mais le code reçu par email n’a pas été saisi.',
+        'Demandez un nouveau code en un clic : il arrive tout de suite par email.' + (nz ? ` Vous serez ensuite ramené(e) sur la fiche de ${nz.firstName}.` : ''),
+      ],
+      button: 'Recevoir un nouveau code', link: `${origin}/famille/code?email=${encodeURIComponent(row.email)}${next}`,
+      note: `Sans action de votre part, ce compte inachevé sera supprimé au bout de ${FU_FAMILY_UNVERIFIED_DAYS} jours. Si vous n’êtes pas à l’origine de cette inscription, ignorez cet email.`,
+    });
+    if (await fuSend(env, 'family-code', row.id, now, mail)) done.familyCode++;
+  }
+  const old = new Date(now - FU_FAMILY_UNVERIFIED_DAYS * FU_DAY).toISOString();
+  await env.DB.prepare('DELETE FROM family_codes WHERE account_id IN (SELECT id FROM family_accounts WHERE verified_at IS NULL AND created_at < ?)').bind(old).run();
+  const removed = await env.DB.prepare('DELETE FROM family_accounts WHERE verified_at IS NULL AND created_at < ?').bind(old).run();
+  done.familyRemoved += Number(removed?.meta?.changes ?? removed?.changes ?? 0);
+}
+
+// F4 · Demande sans réponse du nzonzi après 4 jours : on rassure la famille et on propose 3 nzonzi de la même région.
+// Paiements ouverts : les échanges passent par le site, on sait si le nzonzi a répondu (message, acceptation).
+// Sinon, seule la confirmation de lecture compte (le nzonzi répond alors par email ou téléphone).
+async function fuFamilyNoAnswer(env, origin, now, today, done) {
+  const onSite = paymentsPublic(env);
+  const { results } = await env.DB.prepare(`SELECT c.reference, c.profile_slug, c.family_name, c.family_email, c.ceremony_type, c.ceremony_city, c.created_at, p.published_json, p.profile_json
+    FROM contact_requests c JOIN nzozi_profiles p ON p.slug = c.profile_slug
+    WHERE c.status = 'sent' ${onSite ? '' : 'AND c.read_at IS NULL'} AND c.created_at < ? AND c.created_at > ? AND p.published_json IS NOT NULL
+      AND (c.ceremony_date = '' OR c.ceremony_date >= ?)
+      AND NOT EXISTS (SELECT 1 FROM bookings b WHERE b.reference = c.reference)
+      AND NOT EXISTS (SELECT 1 FROM messages m WHERE m.reference = c.reference AND m.sender = 'nzonzi')
+      AND NOT EXISTS (SELECT 1 FROM followup_mails f WHERE f.kind = 'family-noanswer' AND f.ref = c.reference)
+      AND ${fuHasAccount.replace('%', 'c.family_email')}
+    ORDER BY c.created_at LIMIT 100`).bind(new Date(now - FU_FAMILY_NOANSWER_HOURS * 3600000).toISOString(), new Date(now - FU_FAMILY_NOANSWER_MAX_DAYS * FU_DAY).toISOString(), today).all();
+  const sentTo = new Set();
+  for (const row of results) {
+    // Un seul email de ce type par famille et par jour.
+    if (sentTo.has(row.family_email.toLowerCase())) continue;
+    const nz = fuProfile(row);
+    const others = await fuNearby(env, origin, nz.region, row.profile_slug);
+    const mail = fuMail({
+      to: [row.family_email],
+      subject: `Votre demande à ${nz.firstName} : on s’en occupe`,
+      name: row.family_name,
+      title: `${nz.firstName} n’a pas encore répondu.`,
+      paragraphs: [
+        `Vous avez écrit à ${fuWho(nz)} il y a ${fuAgo((now - Date.parse(row.created_at)) / 3600000)} et vous n’avez pas encore de réponse. Nous l’avons relancé(e) de notre côté.`,
+        others.length ? `Pour ne pas perdre de temps, vous pouvez aussi écrire à un autre nzonzi. Voici ${others.length > 1 ? 'ceux qui accompagnent' : 'un nzonzi qui accompagne'} les familles dans la même région :` : 'Pour ne pas perdre de temps, vous pouvez aussi écrire à un autre nzonzi de l’annuaire.',
+      ],
+      items: others,
+      after: onSite ? [] : [`Si ${nz.firstName} vous a déjà répondu par email ou par téléphone, ignorez simplement ce message.`],
+      button: others.length ? 'Voir tous les nzonzi' : 'Voir les nzonzi', link: origin + '/#nzonzi',
+      note: 'Une question ? Répondez à cet email, nous sommes là pour vous aider.',
+    });
+    if (await fuSend(env, 'family-noanswer', row.reference, now, mail)) { done.familyNoAnswer++; sentTo.add(row.family_email.toLowerCase()); }
+  }
+}
+// Jusqu'à 3 nzonzi en ligne dans la même région (sans celui de la demande).
+async function fuNearby(env, origin, region, exclude) {
+  if (!region) return [];
+  const { results } = await env.DB.prepare('SELECT slug, published_json FROM nzozi_profiles WHERE published_json IS NOT NULL AND slug != ? ORDER BY updated_at DESC LIMIT 200').bind(exclude || '').all();
+  return results.map(r => ({ slug: r.slug, nz: fuProfile({ published_json: r.published_json }) }))
+    .filter(r => r.nz.region === region && r.slug)
+    .slice(0, 3)
+    .map(r => ({ label: fuWho(r.nz), detail: [r.nz.city, (Array.isArray(r.nz.languages) ? r.nz.languages.join(', ') : String(r.nz.languages || '')).trim()].filter(Boolean).join(' · '), link: origin + '/nzonzi/' + r.slug }));
+}
+
+// F5 · Rappel de paiement (J-45 puis J-21) et alerte à l'équipe (J-7), pour les réservations acceptées mais non réglées.
+async function fuFamilyPayReminders(env, origin, now, today, done) {
+  if (!stripeMode(env)) return;
+  const until = new Date(Date.parse(today + 'T12:00:00Z') + FU_PAY_FIRST_DAYS * FU_DAY).toISOString().slice(0, 10);
+  const { results } = await env.DB.prepare(`SELECT b.id, b.token, b.status, b.family_name, b.family_email, b.ceremony_date, b.ceremony_type, b.ceremony_city, b.balance_cents, b.pay_mail_at, b.livemode, b.reference, p.published_json, p.profile_json, c.family_phone
+    FROM bookings b LEFT JOIN nzozi_profiles p ON p.user_id = b.user_id LEFT JOIN contact_requests c ON c.reference = b.reference
+    WHERE b.livemode = ? AND (b.status = 'reserved' OR (b.status = 'accepted' AND b.deposit_cents = 0)) AND b.pay_mail_at IS NOT NULL AND b.ceremony_date > ? AND b.ceremony_date <= ?
+    ORDER BY b.ceremony_date LIMIT 200`).bind(payLivemode(env), today, until).all();
+  for (const row of results) {
+    const days = fuDayDiff(today, row.ceremony_date);
+    const nz = fuProfile(row);
+    const tag = row.livemode ? '' : '[TEST] ';
+    const what = FU_WHAT[row.ceremony_type] || FU_WHAT.dot;
+    // Alerte à l'équipe : à 7 jours ou moins, toujours pas réglé.
+    if (days <= FU_PAY_ALERT_DAYS && adminEmails(env).length) {
+      const lines = [`${row.family_name} n’a pas encore réglé ${what} du ${fuFmtDay(row.ceremony_date)}${row.ceremony_city ? ' à ' + row.ceremony_city : ''} avec ${fuWho(nz)} (${fuEuro(row.balance_cents)}).`, `Sans paiement, la réservation sera annulée automatiquement le lendemain de la cérémonie. Un appel peut tout débloquer : ${[row.family_email, row.family_phone].filter(Boolean).join(' · ')}.`];
+      if (await fuSend(env, 'pay-alert', row.id, now, { to: adminEmails(env), subject: `${tag}Réservation non réglée à J-${days} : ${row.family_name}`, text: ['Bonjour,', '', ...lines, '', `Admin : ${origin}/partenaire/admin#paiements`, '', 'Mon Nzonzi'].join('\n') })) done.payAlerts++;
+    }
+    const kind = days <= FU_PAY_SECOND_DAYS ? 'pay-21' : 'pay-45';
+    const { results: sent } = await env.DB.prepare("SELECT kind, sent_at FROM followup_mails WHERE ref = ? AND kind IN ('pay-45', 'pay-21')").bind(row.id).all();
+    if (sent.some(s => s.kind === kind)) continue;
+    const last = Math.max(Date.parse(row.pay_mail_at) || 0, ...sent.map(s => Date.parse(s.sent_at) || 0));
+    if (now - last < FU_PAY_GAP_DAYS * FU_DAY) continue;
+    const second = kind === 'pay-21';
+    const mail = fuMail({
+      to: [row.family_email],
+      subject: `${tag}Pensez à régler votre réservation avec ${nz.firstName}`,
+      tag,
+      name: row.family_name,
+      title: `${what} approche${days <= 1 ? '' : ' : plus que ' + days + ' jours'}.`,
+      paragraphs: [
+        `Pour confirmer votre réservation avec ${fuWho(nz)} le ${fuFmtDay(row.ceremony_date)}, il reste à régler ${fuEuro(row.balance_cents)}.`,
+        `L’argent reste bloqué chez notre partenaire de paiement Stripe et n’est versé à ${nz.firstName} qu’après la cérémonie, quand vous aurez confirmé que tout s’est bien passé.`,
+        ...(second ? ['Sans paiement avant la cérémonie, la réservation sera annulée automatiquement.'] : []),
+      ],
+      button: `Payer ${fuEuro(row.balance_cents)}`, link: origin + '/reservation/' + row.token,
+      note: 'Un souci pour payer, ou la date a changé ? Répondez à cet email, nous trouverons une solution ensemble.',
+    });
+    if (await fuSend(env, kind, row.id, now, mail)) done.payReminders++;
+  }
+}
+
+// F10 · Rappel d'avis, 10 jours après l'invitation, avec un second lien personnel.
+async function fuFamilyReviewReminders(env, origin, now, today, done) {
+  const { results } = await env.DB.prepare(`SELECT r.reference, r.family_name, r.family_email, p.published_json
+    FROM reviews r JOIN nzozi_profiles p ON p.slug = r.profile_slug AND p.published_json IS NOT NULL
+    WHERE r.status = 'invited' AND r.reminder_token_hash IS NULL AND r.invited_at < ? AND r.invited_at > ?
+      AND ${fuHasAccount.replace('%', 'r.family_email')}
+    ORDER BY r.invited_at LIMIT 100`).bind(new Date(now - FU_REVIEW_REMINDER_DAYS * FU_DAY).toISOString(), new Date(now - FU_REVIEW_REMINDER_MAX_DAYS * FU_DAY).toISOString()).all();
+  for (const row of results) {
+    if (!await fuClaim(env, 'review-reminder', row.reference, now)) continue;
+    const token = newToken();
+    await env.DB.prepare('UPDATE reviews SET reminder_token_hash = ? WHERE reference = ?').bind(await sha256(token), row.reference).run();
+    const nz = fuProfile(row);
+    const mail = fuMail({
+      to: [row.family_email],
+      subject: `Un mot sur ${nz.firstName} ? Il ne vous faudra qu’une minute`,
+      name: row.family_name,
+      title: `comment s’est passée votre cérémonie avec ${nz.firstName} ?`,
+      paragraphs: [
+        `Il y a quelques jours, nous vous demandions votre avis sur ${fuWho(nz)}. Votre note et quelques mots aident d’autres familles de la diaspora à choisir leur nzonzi en confiance.`,
+      ],
+      button: 'Donner mon avis', link: origin + '/avis/' + token,
+      note: `Si la cérémonie n’a pas eu lieu avec ${nz.firstName}, ignorez simplement ce message. C’est notre seul rappel.`,
+    });
+    if (await sendMail(env, mail)) done.reviewReminders++;
+    else {
+      await env.DB.prepare('UPDATE reviews SET reminder_token_hash = NULL WHERE reference = ?').bind(row.reference).run();
+      await fuRelease(env, 'review-reminder', row.reference);
+    }
+  }
+}
+
+// Tâche quotidienne des familles (worker/index.js, scheduled).
+export async function familyFollowupCron(env, origin = SITE_ORIGIN, now = Date.now()) {
+  const done = { familyCode: 0, familyRemoved: 0, familyNoAnswer: 0, payReminders: 0, payAlerts: 0, reviewReminders: 0 };
+  if (!env?.DB || !mailEnabled(env)) return done;
+  const today = fuParisDay(now);
+  for (const step of [fuFamilyCodeReminders, fuFamilyNoAnswer, fuFamilyPayReminders, fuFamilyReviewReminders]) {
+    try { await step(env, origin, now, today, done); } catch (error) { console.error('Suivi familles', step.name, error?.message); }
+  }
+  return done;
 }

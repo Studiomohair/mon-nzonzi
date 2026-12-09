@@ -1,4 +1,4 @@
-import { CEREMONY_TYPES, PAYMENT_RULES, catalogHeaders, ceremonyDates, escapeHtml, formatDate, icon, layout, mailButton, mailColors, mailEnabled, sendMail } from './catalog.js';
+import { CEREMONY_TYPES, PAYMENT_RULES, catalogHeaders, ceremonyDates, escapeHtml, formatDate, icon, layout, mailButton, mailColors, mailEnabled, paymentsPublic, sendMail } from './catalog.js';
 
 // ——— Compte famille (29/11/2026) ———
 // Une famille crée son compte (email + mot de passe) pour envoyer une demande à un nzonzi.
@@ -111,6 +111,27 @@ export async function sendCode(env, request, account, kind, bind = '', space = F
     text: `Bonjour${account.name ? ' ' + account.name : ''},\n\nVotre code Mon Nzonzi ${purpose} : ${code}\n\nIl est valable ${FAMILY_CODE_MINUTES} minutes. Si vous n’êtes pas à l’origine de cette demande, ignorez cet email.\n\nL’équipe Mon Nzonzi`,
   });
   return sent ? 'sent' : 'failed';
+}
+// F1 · Bienvenue, juste après la vérification de l'adresse (stratégie de suivi des familles, voir worker/followup.js).
+export function familyWelcomeMail(env, origin, account) {
+  const first = String(account.name || '').trim().split(/\s+/)[0] || '';
+  const paragraphs = [
+    'Depuis votre espace, vous suivez vos demandes, échangez avec votre nzonzi et retrouvez vos réservations.',
+    paymentsPublic(env)
+      ? 'Comment ça se passe : vous écrivez au nzonzi de votre choix, il ou elle vous répond sur Mon Nzonzi, puis vous convenez ensemble de la date et du prix. Vous réglez sur le site, et l’argent n’est versé au nzonzi qu’après la cérémonie, quand vous avez confirmé que tout s’est bien passé.'
+      : 'Comment ça se passe : vous écrivez au nzonzi de votre choix, il ou elle vous répond, puis vous convenez ensemble de la date et du prix.',
+    'Pour bien préparer la suite, nos articles sur la dot, les fiançailles et le rôle du nzonzi répondent aux questions que se posent beaucoup de familles.',
+  ];
+  const note = 'Une question ? Répondez simplement à cet email, nous vous aidons avec plaisir.';
+  return {
+    to: [account.email],
+    subject: `Bienvenue sur Mon Nzonzi${first ? ', ' + first : ''}`,
+    html: `<h1 style="margin:0 0 14px;font-size:26px;line-height:1.2;font-weight:normal">Bonjour${first ? ' ' + escapeHtml(first) : ''}, <strong>votre compte famille est prêt.</strong></h1>
+${paragraphs.map(p => `<p style="margin:0 0 14px">${escapeHtml(p)}</p>`).join('\n')}
+<p style="margin:8px 0 18px">${mailButton('Trouver mon nzonzi', origin + '/#nzonzi')} ${mailButton('Lire le blog', origin + '/blog', true)}</p>
+<p style="margin:0 0 14px;color:${mailColors.olive};font-size:13px">${note}</p><p style="margin:0">Chaleureusement,<br>L’équipe Mon Nzonzi</p>`,
+    text: [`Bonjour${first ? ' ' + first : ''},`, '', 'Votre compte famille est prêt.', '', ...paragraphs.flatMap(p => [p, '']), `Trouver mon nzonzi : ${origin}/#nzonzi`, `Le blog : ${origin}/blog`, '', note, '', 'Chaleureusement,', 'L’équipe Mon Nzonzi'].join('\n'),
+  };
 }
 // Empreinte d'un code. bind : valeur liée au code (la nouvelle adresse pour un changement d'email).
 const familyCodeKey = (accountId, code, bind = '') => accountId + '|' + (bind ? bind + '|' : '') + code;
@@ -565,8 +586,9 @@ export async function familyRoute(request, env, pathname, ctx) {
       }
       const id = existing?.id || crypto.randomUUID();
       const hash = await hashPassword(password);
-      if (existing) await env.DB.prepare('UPDATE family_accounts SET name = ?, phone = ?, password_hash = ?, updated_at = ? WHERE id = ? AND verified_at IS NULL').bind(values.name, values.phone, hash, now, id).run();
-      else await env.DB.prepare('INSERT INTO family_accounts (id, email, name, phone, password_hash, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(email) DO NOTHING').bind(id, values.email, values.name, values.phone, hash, now, now).run();
+      // origin_path : la fiche d'où vient la famille, pour la relance si le code n'est jamais saisi (worker/followup.js).
+      if (existing) await env.DB.prepare('UPDATE family_accounts SET name = ?, phone = ?, password_hash = ?, origin_path = ?, updated_at = ? WHERE id = ? AND verified_at IS NULL').bind(values.name, values.phone, hash, next || '', now, id).run();
+      else await env.DB.prepare('INSERT INTO family_accounts (id, email, name, phone, password_hash, origin_path, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(email) DO NOTHING').bind(id, values.email, values.name, values.phone, hash, next || '', now, now).run();
       const result = await sendCode(env, request, { id, email: values.email, name: values.name }, 'verify');
       if (result === 'failed') return error('L’email n’a pas pu être envoyé. Réessayez dans quelques minutes.');
       if (result === 'limit') return error('Trop de codes demandés. Réessayez demain ou écrivez-nous.');
@@ -585,6 +607,8 @@ export async function familyRoute(request, env, pathname, ctx) {
       if (!row || row.verified_at || !await useCode(env, row.id, 'verify', get('code', 6))) return show(codePage({ next, email: emailIn, error: 'Code incorrect ou expiré. Vérifiez le dernier email reçu, ou demandez un nouveau code.' }), 400);
       const now = new Date().toISOString();
       await env.DB.prepare('UPDATE family_accounts SET verified_at = ?, failed_logins = 0, locked_until = NULL, updated_at = ? WHERE id = ?').bind(now, now, row.id).run();
+      // F1 · Bienvenue. Famille venue d'une fiche : la bienvenue accompagne la confirmation de sa demande (pas deux emails d'affilée).
+      if (!next.startsWith('/nzonzi/')) await sendMail(env, familyWelcomeMail(env, url.origin, row));
       return redirect(next ? nextUrl(next) : '/famille?ok=bienvenue', await openSession(env, row.id));
     }
 
