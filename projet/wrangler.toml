@@ -24,8 +24,8 @@ database_name = "mon-nzonzi"
 database_id = "aa8eca6c-5e24-443e-a429-2fe6cb3790a0"
 migrations_dir = "drizzle"
 
-# Photos de profil (facultatif : sans ce bucket, l'ajout de photo est
-# simplement indisponible). Décommenter une fois le bucket R2 créé.
-# [[r2_buckets]]
-# binding = "BUCKET"
-# bucket_name = "mon-nzonzi-photos"
+# Photos des nzonzi (bucket R2 « mon-nzonzi-photos », privé : les photos sont servies par le Worker).
+# Le bucket doit exister dans Cloudflare AVANT le déploiement, sinon le déploiement échoue.
+[[r2_buckets]]
+binding = "BUCKET"
+bucket_name = "mon-nzonzi-photos"
