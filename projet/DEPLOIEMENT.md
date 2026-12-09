@@ -227,3 +227,12 @@ Cloudflare ne garantit qu'environ 31 jours d'historique détaillé sur l'offre g
 - Ouverture automatique le 15/12/2026 à minuit, heure de Paris (`SITE_OPENING` dans `worker/catalog.js`).
 - Secret facultatif `SITE_FERME` : `oui` garde le site fermé après la date, `non` l'ouvre tout de suite. Sans secret, seule la date compte. Les autres domaines (aperçus, tests) voient le site normal.
 - Contrôle : `node scripts/check-soon.mjs`.
+
+## Suivi des nzonzi par email (09/12/2026, lot 1)
+- Code : `worker/followup.js` (assemblé en dernier par `scripts/bundle-worker.mjs`). Migration `0013_nzonzi_followup.sql` (table `followup_mails`, colonne `nzozi_profiles.reject_reason`), appliquée automatiquement au déploiement.
+- Bienvenue : envoyée juste après le code de vérification à un nouveau nzonzi (sans profil).
+- Refus d'un profil dans l'admin : motif obligatoire (liste `PROFILE_REJECT_REASONS` dans `worker/catalog.js`, commentaire obligatoire pour « Autre motif »), envoyé au nzonzi par email et affiché dans sa carte admin.
+- Tâche quotidienne (8 h UTC) : rappel « profil pas encore envoyé » 2 puis 7 jours après la vérification (comptes de moins de 30 jours) ; « une famille attend votre réponse » 24 h puis 72 h après la demande (copie à l'équipe à 72 h, un seul email par nzonzi, demandes de moins de 10 jours) ; rappel de cérémonie 7 jours puis la veille (réservations payées sur le site) ; le lundi, résumé pour `NZOZI_ADMIN_EMAILS` (profils à valider, inscriptions sans profil, demandes sans réponse, paiements non activés, cérémonies de la semaine), seulement s'il y a quelque chose.
+- Une demande compte comme « répondue » dès que le nzonzi a confirmé la réception, accepté ou refusé, ou écrit un message.
+- Chaque email n'est envoyé qu'une fois ; si Brevo échoue, il repart le lendemain. Signature « L'équipe Mon Nzonzi ».
+- Contrôle : `node scripts/check-followup.mjs`.

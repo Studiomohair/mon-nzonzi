@@ -1350,6 +1350,14 @@ export const REVIEW_REJECT_REASONS = [
   'Doute sérieux sur l’authenticité de l’avis ou conflit d’intérêts',
   'Publicité ou lien vers un autre service',
 ];
+// Motifs proposés à l'équipe quand elle refuse un profil nzonzi (envoyés au nzonzi par email, avec un commentaire facultatif).
+export const PROFILE_REJECT_REASONS = [
+  'Photo inadaptée',
+  'Présentation trop courte ou incomplète',
+  'Informations incohérentes',
+  'Expérience insuffisante pour le moment',
+  'Autre motif',
+];
 const DAY_MS = 24 * 3600 * 1000;
 const formatRating = new Intl.NumberFormat('fr-FR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 const formatMonth = new Intl.DateTimeFormat('fr-FR', { month: 'long', year: 'numeric', timeZone: 'Europe/Paris' });
@@ -2027,6 +2035,7 @@ export function adminPage(extra = '') {
 .admin-card.late{border-left:5px solid var(--bordeaux)}
 .admin-actions{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-top:12px}
 .admin-actions select{width:auto;max-width:100%;min-height:50px}
+.admin-actions input[type="text"]{width:auto;flex:1 1 220px;max-width:100%;min-height:50px}
 .admin-stars{color:var(--bordeaux);font-size:20px;letter-spacing:2px}.admin-state{font-size:13px;font-weight:650;color:var(--brown)}
 .admin-meta{display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:6px;color:var(--muted);font-size:14px}
 .admin-search{max-width:420px;margin:0 0 8px}.admin-filters{display:flex;flex-wrap:wrap;gap:12px;align-items:end;margin-bottom:14px}.admin-filters .field{margin:0;min-width:240px}
@@ -2169,6 +2178,7 @@ function renderFamilies(families) {
 }
 const reviewStates = { pending: 'Avis à valider', approved: 'Publié sur la fiche', rejected: 'Refusé ou retiré' };
 let reasons = [];
+let profileReasons = [];
 function renderReviews(data) {
   reasons = data.reasons || [];
   document.getElementById('invited-count').textContent = data.mail === false ? 'Emails désactivés (Brevo non configuré).' : (data.invited || 0) + ' invitation' + (data.invited > 1 ? 's' : '') + ' envoyée' + (data.invited > 1 ? 's' : '') + ', en attente de réponse.';
@@ -2229,26 +2239,42 @@ function card(p) {
   const details = document.createElement('details'); details.append(el('summary', 'Voir tout le profil'));
   const dl = document.createElement('dl');
   for (const [label, read] of fields) { const value = read(p); if (value) dl.append(el('dt', label), el('dd', value)); }
+  if (p.rejectReason) dl.append(el('dt', 'Motif du refus'), el('dd', p.rejectReason));
   details.append(dl);
   if (p.status === 'pending') details.open = true;
   article.append(details);
   const actions = el('div', '', 'admin-actions');
   const button = (text, action, secondary) => { const b = el('button', text, secondary ? 'btn secondary' : 'btn'); b.type = 'button'; b.onclick = () => act(p, action, b); actions.append(b); };
   if (p.status !== 'approved') button(p.published ? 'Valider les modifications' : 'Valider et publier', 'approve');
-  if (p.status === 'pending') button(p.published ? 'Refuser les modifications' : 'Refuser', 'reject', true);
+  if (p.status === 'pending') {
+    // Refus : motif obligatoire, envoyé au nzonzi par email avec le commentaire.
+    const select = document.createElement('select');
+    select.setAttribute('aria-label', 'Motif du refus');
+    select.append(new Option('Motif du refus…', ''), ...profileReasons.map((text, i) => new Option(text, String(i))));
+    const comment = document.createElement('input');
+    comment.type = 'text'; comment.maxLength = 500; comment.placeholder = 'Commentaire pour le nzonzi (facultatif)';
+    comment.setAttribute('aria-label', 'Commentaire envoyé au nzonzi');
+    const b = el('button', p.published ? 'Refuser les modifications' : 'Refuser', 'btn secondary'); b.type = 'button';
+    b.onclick = () => {
+      if (select.value === '') { statusEl.textContent = 'Choisissez d’abord le motif du refus.'; select.focus(); return; }
+      if (Number(select.value) === profileReasons.length - 1 && !comment.value.trim()) { statusEl.textContent = 'Précisez le motif dans le commentaire.'; comment.focus(); return; }
+      act(p, 'reject', b, { reason: Number(select.value), comment: comment.value.trim() });
+    };
+    actions.append(select, comment, b);
+  }
   if (p.published) button('Retirer de l’annuaire', 'unpublish', true);
   if (p.published && p.slug) { const link = el('a', 'Voir la fiche publique', 'btn secondary'); link.href = '/nzonzi/' + p.slug; link.target = '_blank'; actions.append(link); }
   article.append(actions);
   return article;
 }
-async function act(p, action, button) {
+async function act(p, action, button, extra = {}) {
   if (action === 'unpublish' && !confirmRemoval(p)) return;
   button.disabled = true; statusEl.textContent = 'Enregistrement…';
   try {
-    const r = await fetch('/api/admin/profils', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ userId: p.userId, action, updatedAt: p.updatedAt }) });
+    const r = await fetch('/api/admin/profils', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ userId: p.userId, action, updatedAt: p.updatedAt, ...extra }) });
     const data = await r.json();
     if (!r.ok) throw new Error(data.error || 'Action impossible.');
-    await load('Action enregistrée.');
+    await load(action === 'reject' ? 'Profil refusé, le nzonzi est prévenu par email avec le motif.' : 'Action enregistrée.');
   } catch (error) { statusEl.textContent = error.message; button.disabled = false; }
 }
 function confirmRemoval(p) { return window.confirm('Retirer ' + p.profile.firstName + ' ' + p.profile.lastName + ' de l’annuaire ?'); }
@@ -2387,6 +2413,7 @@ async function load(message) {
       document.querySelector('[data-panel="paiements"]') ? getJson('/api/admin/paiements', null) : null,
       getJson('/api/admin/visites', null),
     ]);
+    profileReasons = data.rejectReasons || [];
     state = { profiles: data.profiles, requests: data.requests || [], families: familiesData.families || [], reviews: reviewsData.reviews || [], payments, visits };
     render(state.profiles);
     renderRequests(state.requests);
