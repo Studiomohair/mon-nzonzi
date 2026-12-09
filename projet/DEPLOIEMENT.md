@@ -236,3 +236,9 @@ Cloudflare ne garantit qu'environ 31 jours d'historique détaillé sur l'offre g
 - Une demande compte comme « répondue » dès que le nzonzi a confirmé la réception, accepté ou refusé, ou écrit un message.
 - Chaque email n'est envoyé qu'une fois ; si Brevo échoue, il repart le lendemain. Signature « L'équipe Mon Nzonzi ».
 - Contrôle : `node scripts/check-followup.mjs`.
+
+### Lots 2 et 3 (09/12/2026)
+- Migration `0014_nzonzi_followup_news.sql` : `nzonzi_accounts.last_login_at` (mise à jour à chaque connexion ; les comptes existants partent du 09/12/2026), `news_opt_out`, `unsubscribe_token`.
+- Profil envoyé ou modifié : accusé de réception au nzonzi (« sous 48 h »). Retrait de l'annuaire dans l'admin : motif obligatoire (`PROFILE_REMOVE_REASONS`), email au nzonzi.
+- Tâche quotidienne : conseils 3 jours après la mise en ligne si le profil peut être enrichi (une fois) ; « activez vos paiements » quand `PAYMENTS_ENABLED=true` (2 envois au plus, à 7 jours) ; préparation 30 jours avant une cérémonie payée ; merci après le premier versement d'une réservation ; le 1er du mois, bilan du mois écoulé s'il y a eu au moins une visite ; relance après 60 puis 120 jours sans connexion (pas le 1er du mois).
+- Bilan du mois et relances d'inactivité : lien de désinscription en un clic (`/partenaire/emails?cle=…`, en-têtes `List-Unsubscribe`), avec possibilité de se réabonner. Les emails de service ne sont pas concernés. Politique de confidentialité mise à jour.

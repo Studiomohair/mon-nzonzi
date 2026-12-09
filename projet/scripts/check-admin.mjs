@@ -73,7 +73,9 @@ assert.equal((await (await call('/api/admin/profils','admin','POST',{userId:'aut
 assert.match(await home(),/2 profils trouvés/);
 
 // Retrait de l'annuaire.
-assert.equal((await call('/api/admin/profils','admin','POST',{userId:'autre',action:'unpublish'})).status,200);
+assert.equal((await call('/api/admin/profils','admin','POST',{userId:'autre',action:'unpublish'})).status,400,'motif du retrait obligatoire');
+assert.equal((await (await call('/api/admin/profils','admin')).json()).removeReasons[0],'À votre demande');
+assert.equal((await call('/api/admin/profils','admin','POST',{userId:'autre',action:'unpublish',reason:0})).status,200);
 assert.match(await home(),/1 profil trouvé/);
 assert.equal((await worker.fetch(new Request(origin+'/nzonzi/elodie-nsimba-2'),env)).status,404);
 assert.equal(db.prepare("SELECT status FROM nzozi_profiles WHERE user_id='autre'").get().status,'rejected');

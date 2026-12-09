@@ -1,6 +1,6 @@
 import { adminEmails, adminPage, layout, catalog, ceremonyDates, comingSoonResponse, siteClosed, partnerDashboard, partnerProfilePage, reviewsAdminApi, sendMail, sendReviewInvitations, spaceGatePage } from './catalog.js';
 import { familyRoute, familySha256 } from './family.js';
-import { nzonziFollowupCron, nzonziRejectMail, PROFILE_REJECT_OTHER, profileRejectReason, profileRejectReasons } from './followup.js';
+import { nzonziEmailsRoute, nzonziFollowupCron, nzonziReceivedMail, nzonziRejectMail, nzonziRemovedMail, profileReason, profileReasons } from './followup.js';
 import { NZONZI_AUTH_PATHS, nzonziAuthRoute, nzonziLoginPath, nzonziSession } from './nzonzi-account.js';
 import { adminPaymentsApi, adminPaymentsSection, bookingRoute, bookingsCron, conversationRoute, partnerBookings, partnerMessagesApi, partnerPaymentsApi, paymentsEnabledFor, stripeWebhook } from './payments.js';
 
@@ -37,7 +37,7 @@ async function adminApi(request,env,url,ctx){
   if(request.method==='GET'){
    const {results}=await env.DB.prepare("SELECT user_id, email, status, profile_json, published_json IS NOT NULL AS published, slug, updated_at, reviewed_at, reject_reason FROM nzozi_profiles ORDER BY CASE status WHEN 'pending' THEN 0 ELSE 1 END, updated_at DESC LIMIT 500").bind().all();
    let requests=[];try{({results:requests}=await env.DB.prepare('SELECT reference, profile_slug, family_name, family_email, family_phone, ceremony_city, ceremony_venue, ceremony_address, ceremony_date, ceremony_type, engagement_date, message, status, created_at, read_at FROM contact_requests ORDER BY created_at DESC LIMIT 500').bind().all());}catch{requests=[];}
-   return json({rejectReasons:profileRejectReasons(),profiles:results.map(r=>({userId:r.user_id,email:r.email,status:r.status,profile:JSON.parse(r.profile_json),published:Boolean(r.published),slug:r.slug,updatedAt:r.updated_at,reviewedAt:r.reviewed_at,rejectReason:r.status==='rejected'?r.reject_reason||'':''})),requests:requests.map(r=>({reference:r.reference,slug:r.profile_slug,ceremonyType:r.ceremony_type,name:r.family_name,email:r.family_email,phone:r.family_phone,city:r.ceremony_city,venue:r.ceremony_venue,address:r.ceremony_address,date:r.ceremony_date,ceremony:ceremonyDates(r),message:r.message,status:r.status,createdAt:r.created_at,readAt:r.read_at}))});
+   return json({rejectReasons:profileReasons('reject'),removeReasons:profileReasons('unpublish'),profiles:results.map(r=>({userId:r.user_id,email:r.email,status:r.status,profile:JSON.parse(r.profile_json),published:Boolean(r.published),slug:r.slug,updatedAt:r.updated_at,reviewedAt:r.reviewed_at,rejectReason:r.status==='rejected'?r.reject_reason||'':''})),requests:requests.map(r=>({reference:r.reference,slug:r.profile_slug,ceremonyType:r.ceremony_type,name:r.family_name,email:r.family_email,phone:r.family_phone,city:r.ceremony_city,venue:r.ceremony_venue,address:r.ceremony_address,date:r.ceremony_date,ceremony:ceremonyDates(r),message:r.message,status:r.status,createdAt:r.created_at,readAt:r.read_at}))});
   }
   if(request.method!=='POST')return json({error:'Méthode non autorisée.'},405);
   if(request.headers.get('Origin')!==url.origin)return json({error:'Origine non autorisée.'},403);
@@ -46,17 +46,18 @@ async function adminApi(request,env,url,ctx){
   let input;try{input=JSON.parse(body);}catch{return json({error:'Requête invalide.'},400);}
   const {userId,action,updatedAt,reason,comment}=input||{};
   if(typeof userId!=='string'||!userId||userId.length>200||!['approve','reject','unpublish'].includes(action))return json({error:'Requête invalide.'},400);
-  // Refus : motif obligatoire (envoyé au nzonzi par email), commentaire facultatif sauf pour « Autre motif ».
-  const label=action==='reject'?profileRejectReason(reason):'';const note=typeof comment==='string'?comment.trim().slice(0,500):'';
-  if(action==='reject'&&!label)return json({error:'Choisissez le motif du refus.'},400);
-  if(action==='reject'&&reason===PROFILE_REJECT_OTHER&&!note)return json({error:'Précisez le motif dans le commentaire.'},400);
+  // Refus et retrait : motif obligatoire (envoyé au nzonzi par email), commentaire facultatif sauf pour « Autre motif ».
+  const label=action==='approve'?'':profileReason(action,reason);const note=typeof comment==='string'?comment.trim().slice(0,500):'';
+  if(action!=='approve'&&!label)return json({error:action==='reject'?'Choisissez le motif du refus.':'Choisissez le motif du retrait.'},400);
+  if(action!=='approve'&&reason===profileReasons(action).length-1&&!note)return json({error:'Précisez le motif dans le commentaire.'},400);
+  const motif=[label,note].filter(Boolean).join(' : ');
   const row=await env.DB.prepare('SELECT profile_json, published_json IS NOT NULL AS published, slug, updated_at FROM nzozi_profiles WHERE user_id = ?').bind(userId).first();
   if(!row)return json({error:'Profil introuvable.'},404);
   if(action!=='unpublish'&&updatedAt!==row.updated_at)return json({error:'Ce profil vient d’être modifié. Rechargez la page avant de décider.'},409);
   const now=new Date().toISOString();
   if(action==='approve'){const slug=row.slug||await uniqueSlug(env,JSON.parse(row.profile_json));await env.DB.prepare("UPDATE nzozi_profiles SET status = 'approved', published_json = profile_json, slug = ?, reviewed_at = ? WHERE user_id = ? AND updated_at = ?").bind(slug,now,userId,row.updated_at).run();await background(ctx,notifyPublished(env,url,JSON.parse(row.profile_json),slug));return json({status:'approved',slug});}
-  if(action==='reject'){const motif=[label,note].filter(Boolean).join(' : ');await env.DB.prepare("UPDATE nzozi_profiles SET status = 'rejected', reject_reason = ?, reviewed_at = ? WHERE user_id = ?").bind(motif,now,userId).run();await background(ctx,sendMail(env,nzonziRejectMail(url.origin,JSON.parse(row.profile_json),{reason:label,comment:note,published:Boolean(row.published)})));return json({status:'rejected'});}
-  await env.DB.prepare("UPDATE nzozi_profiles SET status = 'rejected', published_json = NULL, reviewed_at = ? WHERE user_id = ?").bind(now,userId).run();return json({status:'rejected'});
+  if(action==='reject'){await env.DB.prepare("UPDATE nzozi_profiles SET status = 'rejected', reject_reason = ?, reviewed_at = ? WHERE user_id = ?").bind(motif,now,userId).run();await background(ctx,sendMail(env,nzonziRejectMail(url.origin,JSON.parse(row.profile_json),{reason:label,comment:note,published:Boolean(row.published)})));return json({status:'rejected'});}
+  await env.DB.prepare("UPDATE nzozi_profiles SET status = 'rejected', published_json = NULL, reject_reason = ?, reviewed_at = ? WHERE user_id = ?").bind(motif,now,userId).run();await background(ctx,sendMail(env,nzonziRemovedMail(url.origin,JSON.parse(row.profile_json),{reason:label,comment:note})));return json({status:'rejected'});
  }catch{return json({error:'Action impossible pour le moment. Réessayez.'},503);}
 }
 // Tableau de bord admin : comptes famille (lecture seule), avec le nombre de demandes et de réservations de chacun.
@@ -275,6 +276,8 @@ async route(request,env,ctx){
  // Compte nzonzi (email + mot de passe, worker/nzonzi-account.js) : inscription, connexion, code, mot de passe oublié.
  const authPath=url.pathname.length>12&&url.pathname.endsWith('/')?url.pathname.slice(0,-1):url.pathname;
  if(NZONZI_AUTH_PATHS.includes(authPath))return nzonziAuthRoute(request,env,authPath);
+ // Désinscription du bilan du mois et des relances (lien personnel dans ces emails, sans connexion).
+ if(url.pathname==='/partenaire/emails')return nzonziEmailsRoute(request,env,url);
  if(adminView||adminApiPath){
   const id=request.headers.get('oai-authenticated-user-id');const email=(request.headers.get('oai-authenticated-user-email')||'').trim().toLowerCase();
   if(!id||!email)return adminApiPath?json({error:'Connexion requise.'},401):page(spaceGatePage('login'),401,true);
@@ -347,7 +350,7 @@ async route(request,env,ctx){
     const before=await env.DB.prepare('SELECT status, published_json IS NOT NULL AS published FROM nzozi_profiles WHERE user_id = ?').bind(id).first();
     const updatedAt=new Date().toISOString();await env.DB.prepare("INSERT INTO nzozi_profiles (user_id, profile_json, updated_at, email, status) VALUES (?, ?, ?, ?, 'pending') ON CONFLICT(user_id) DO UPDATE SET profile_json = excluded.profile_json, updated_at = excluded.updated_at, email = excluded.email, status = 'pending'").bind(id,JSON.stringify(profile),updatedAt,email).run();
     // Une seule alerte tant que le profil attend la validation (pas à chaque enregistrement).
-    if(before?.status!=='pending')await background(ctx,alertAdmins(env,url,profile,Boolean(before?.published)));
+    if(before?.status!=='pending'){await background(ctx,alertAdmins(env,url,profile,Boolean(before?.published)));await background(ctx,sendMail(env,nzonziReceivedMail(url.origin,profile,Boolean(before?.published))));}
     return json({updatedAt,status:'pending'});
    }catch{return json({error:'Impossible d’accéder au profil. Réessayez.'},503);}
   }
