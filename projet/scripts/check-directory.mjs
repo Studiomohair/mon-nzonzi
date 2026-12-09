@@ -80,6 +80,24 @@ for (const [path, title] of [['/mentions-legales', 'Mentions légales'], ['/conf
   assert.match(fiche, new RegExp('href="' + path + '"'));
   assert.equal((await visit(path, { method: 'POST' })).status, 405);
 }
+// Page À propos (menu + pied de page) et bandeau de réassurance de l'accueil.
+const about = await visit('/a-propos');
+assert.equal(about.status, 200);
+const aboutHtml = await about.text();
+assert.match(aboutHtml, /plateforme pensée pour la diaspora/);
+assert.match(aboutHtml, /rien ne se perde/);
+assert.doesNotMatch(aboutHtml, /première plateforme/i);
+assert.match(home, /href="\/a-propos">À propos/);
+assert.equal((await visit('/a-propos', { method: 'POST' })).status, 405);
+assert.match(home, /class="trust"/);
+assert.match(home, /Profils vérifiés/);
+assert.match(home, /Avis vérifiés/);
+assert.match(home, /Gratuit et sans engagement/);
+assert.doesNotMatch(home, /Paiement sécurisé/);
+const paidHome = await (await visit('/', {}, { ...env, PAYMENTS_ENABLED: 'true', STRIPE_SECRET_KEY: 'sk_test_x' })).text();
+assert.match(paidHome, /Paiement sécurisé/);
+assert.doesNotMatch(paidHome, /Gratuit et sans engagement/);
+assert.match(await html('/sitemap.xml'), /\/a-propos/);
 const mentions = await html('/mentions-legales');
 assert.match(mentions, /<dt>SIRET<\/dt><dd>882 137 425 00022<\/dd>/);
 assert.match(mentions, /<dt>SIREN<\/dt><dd>882 137 425<\/dd>/);
