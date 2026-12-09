@@ -15,9 +15,11 @@ async function listedProfiles(env) {
 async function publishedProfiles(env) {
   if (!env?.DB) return [];
   try {
-    const { results } = await env.DB.prepare('SELECT slug, published_json FROM nzozi_profiles WHERE published_json IS NOT NULL AND slug IS NOT NULL ORDER BY reviewed_at DESC LIMIT 500').bind().all();
+    const query = columns => env.DB.prepare(`SELECT ${columns} FROM nzozi_profiles WHERE published_json IS NOT NULL AND slug IS NOT NULL ORDER BY reviewed_at DESC LIMIT 500`).bind().all();
+    // Sans la colonne published_photo (migration 0016 pas encore appliquée), l'annuaire reste affiché sans photos.
+    const { results } = await query('slug, published_json, published_photo').catch(() => query('slug, published_json'));
     const ratings = await reviewStats(env);
-    return results.map(row => ({ ...publicProfile(row.slug, JSON.parse(row.published_json)), rating: ratings.get(row.slug) || null }));
+    return results.map(row => ({ ...publicProfile(row.slug, JSON.parse(row.published_json), env.BUCKET ? row.published_photo : null), rating: ratings.get(row.slug) || null }));
   } catch {
     return [];
   }
@@ -34,10 +36,12 @@ async function reviewStats(env) {
 const splitList = (value, pattern) => String(value || '').split(pattern).map(item => item.trim()).filter(Boolean);
 const capitalize = value => value.charAt(0).toUpperCase() + value.slice(1);
 // Seules ces informations sont publiques : jamais l'email ni le téléphone.
-function publicProfile(slug, data) {
+function publicProfile(slug, data, photo = null) {
   const bio = String(data.bio || '').trim();
   return {
     slug,
+    // Photo validée par l'admin (servie par /photo/nzonzi/<slug>, voir worker/index.js), sinon les initiales.
+    photo: photo ? `/photo/nzonzi/${slug}?v=${encodeURIComponent(photo)}` : '',
     name: [data.firstName, data.lastName].filter(Boolean).join(' '),
     city: data.city || '', region: data.region || '',
     community: String(data.community || '').trim(),
@@ -175,14 +179,16 @@ function profileMotion(profile) {
       <g class="motion-orbits" stroke="currentColor" stroke-width="1.2">
         <ellipse cx="170" cy="105" rx="114" ry="59" transform="rotate(-20 170 105)"/>
         <ellipse cx="170" cy="105" rx="113" ry="62" transform="rotate(20 170 105)"/>
-        <circle cx="170" cy="105" r="66" stroke-dasharray="1 5" stroke-linecap="round"/>
+        ${profile.photo ? '' : '<circle cx="170" cy="105" r="66" stroke-dasharray="1 5" stroke-linecap="round"/>'}
         <circle cx="64" cy="137" r="4" fill="currentColor" stroke="none"/>
         <circle cx="273" cy="70" r="4" fill="currentColor" stroke="none"/>
         <path d="M56 47v18m-9-9h18m219 89v18m-9-9h18"/>
       </g>
-      <circle cx="170" cy="105" r="50" fill="var(--cream)"/>
+      ${profile.photo ? `<defs><clipPath id="photo-${profile.slug}"><circle cx="170" cy="105" r="64"/></clipPath></defs>
+      <circle cx="170" cy="105" r="70" fill="var(--cream)"/>
+      <image class="motion-photo" href="${escapeHtml(profile.photo)}" x="106" y="41" width="128" height="128" preserveAspectRatio="xMidYMid slice" clip-path="url(#photo-${profile.slug})"/>` : `<circle cx="170" cy="105" r="50" fill="var(--cream)"/>
       <circle cx="170" cy="105" r="43" stroke="var(--forest)" stroke-opacity=".28"/>
-      <text class="motion-monogram" x="170" y="106" dominant-baseline="central" text-anchor="middle">${escapeHtml(initials)}</text>
+      <text class="motion-monogram" x="170" y="106" dominant-baseline="central" text-anchor="middle">${escapeHtml(initials)}</text>`}
     </svg>
   </div>`;
 }
@@ -2049,6 +2055,10 @@ export function adminPage(extra = '') {
 .admin-list{display:grid;gap:16px}.admin-card{padding:clamp(18px,3vw,28px)}
 .admin-card dl{display:grid;grid-template-columns:max-content 1fr;gap:6px 18px;margin:14px 0}.admin-card dt{color:var(--muted);font-size:13px}.admin-card dd{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
 .admin-card.late{border-left:5px solid var(--bordeaux)}
+.admin-photo{display:flex;align-items:center;gap:14px;margin-top:12px}
+.admin-photo img{width:96px;height:96px;border-radius:50%;object-fit:cover;background:var(--olive);flex:none}
+.admin-photo span{font-size:14px;color:var(--muted)}
+.admin-photo strong{color:var(--bordeaux)}
 .admin-actions{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-top:12px}
 .admin-actions select{width:auto;max-width:100%;min-height:50px}
 .admin-actions input[type="text"]{width:auto;flex:1 1 220px;max-width:100%;min-height:50px}
@@ -2253,6 +2263,15 @@ function card(p) {
   const meta = el('div', '', 'admin-meta');
   for (const t of [[p.profile.city, p.profile.region].filter(Boolean).join(', '), p.slug ? plural(sent, 'demande') + ' reçue' + (sent > 1 ? 's' : '') : '', rated.length ? (rated.reduce((s, r) => s + r.rating, 0) / rated.length).toFixed(1).replace('.', ',') + '/5 (' + rated.length + ' avis)' : '']) if (t) meta.append(el('span', t));
   article.append(meta);
+  if (p.photo) {
+    // Photo du nzonzi (publiée sans validation ; en cas de problème, retirer la fiche ou contacter le nzonzi).
+    const box = el('div', '', 'admin-photo');
+    const img = document.createElement('img'); img.alt = 'Photo de ' + p.profile.firstName; img.loading = 'lazy';
+    img.src = '/api/admin/photo?user=' + encodeURIComponent(p.userId) + '&v=' + encodeURIComponent(p.updatedAt || '');
+    img.onerror = () => box.remove();
+    const note = el('span', p.photoPublished && !p.photoChanged ? 'Photo affichée sur la fiche.' : 'Photo ajoutée : elle sera affichée avec le profil.');
+    box.append(img, note); article.append(box);
+  }
   const details = document.createElement('details'); details.append(el('summary', 'Voir tout le profil'));
   const dl = document.createElement('dl');
   for (const [label, read] of fields) { const value = read(p); if (value) dl.append(el('dt', label), el('dd', value)); }
@@ -2630,7 +2649,7 @@ export function partnerProfilePage({ account = null, regions, photo = false, pay
       <fieldset><legend><span>1</span>Vous</legend>
         <div id="photo-block" class="full"${photo ? '' : ' hidden'}>
           <label class="field" for="photo-file"><span>Photo${opt}</span><input id="photo-file" type="file" accept="image/jpeg,image/png,image/webp"></label>
-          <p class="note">JPEG, PNG ou WebP, 5 Mo maximum.</p>
+          <p class="note">Une photo de vous, de face et bien éclairée, aide les familles à vous faire confiance. JPEG, PNG ou WebP, 5 Mo maximum. Si votre fiche est déjà en ligne, elle y apparaît dès l’enregistrement ; si vous la retirez, elle disparaît tout de suite.</p>
           <button type="button" class="btn secondary" id="remove-photo" hidden>Retirer la photo</button>
         </div>
         ${field('Prénom' + req, 'firstName', 'maxlength="80" autocomplete="given-name" required')}
@@ -2687,9 +2706,9 @@ removePhoto.onclick=()=>{pendingPhoto=null;photoRemoved=true;photoInput.value=''
 function showPublication(st,published,slug){const msgs={pending:published?'Modifications en cours de vérification. Votre fiche actuelle reste en ligne.':'Profil envoyé. Nous le vérifions avant de le publier.',approved:'Votre profil est en ligne.',rejected:published?'Vos dernières modifications n’ont pas été retenues. Votre fiche précédente reste en ligne.':'Votre profil n’est pas publié pour le moment. Contactez-nous pour en savoir plus.'};pubBox.hidden=!msgs[st];pubBox.dataset.state=st||'';pubBox.textContent=msgs[st]||'';if(published&&slug){const a=document.createElement('a');a.className='link';a.href='/nzonzi/'+encodeURIComponent(slug);a.textContent='Voir ma fiche';pubBox.appendChild(a);}}
 let pubState={published:false,slug:null};
 function preview(){const d=Object.fromEntries(new FormData(form));document.getElementById('preview-name').textContent=[d.firstName,d.lastName].filter(Boolean).join(' ')||'Votre nom';document.getElementById('preview-location').textContent=[d.city,d.region].filter(Boolean).join(' · ')||'Votre ville';const tags=[(d.community||'').trim(),...String(d.languages||'').split(/[,;/]+/).map(t=>t.trim())].filter(Boolean);document.getElementById('preview-pills').replaceChildren(...(tags.length?tags:['Vos langues']).map(t=>{const li=document.createElement('li');li.textContent=t;return li;}));document.getElementById('preview-bio').textContent=d.bio?(d.bio.length>180?d.bio.slice(0,180)+'…':d.bio):'Votre présentation apparaîtra ici.';document.getElementById('preview-rate').textContent=validRate(d.rate)?fmt.format(familyPrice(Number(d.rate)).total):'—';}
-form.addEventListener('input',()=>{preview();if(ready)status.textContent='Modifications non enregistrées.';});
+let dirty=false;form.addEventListener('input',e=>{preview();if(e.target!==photoInput)dirty=true;if(ready)status.textContent='Modifications non enregistrées.';});
 async function loadProfile(){try{const r=await fetch('/api/profil',{cache:'no-store'});if(!r.ok)throw new Error();const data=await r.json();if(data.profile){for(const [key,value] of Object.entries(data.profile)){if(form.elements.namedItem(key))form.elements.namedItem(key).value=value;}}ready=true;save.disabled=false;preview();update();pubState={published:data.published,slug:data.slug};showPublication(data.status,data.published,data.slug);status.textContent=data.updatedAt?'Enregistré le '+new Date(data.updatedAt).toLocaleString('fr-FR')+'.':'';if(!document.getElementById('photo-block').hidden){const pr=await fetch('/api/photo',{cache:'no-store'});if(pr.ok){if(photoUrl)URL.revokeObjectURL(photoUrl);photoUrl=URL.createObjectURL(await pr.blob());showPhoto(photoUrl);}}}catch{status.textContent='Impossible de charger votre profil.';const retry=document.createElement('button');retry.type='button';retry.className='btn secondary';retry.textContent='Réessayer';retry.onclick=loadProfile;status.appendChild(retry);}}
-form.onsubmit=async e=>{e.preventDefault();if(!ready)return;const missing=[...form.querySelectorAll('[required]')].find(el=>!el.value.trim());if(missing){status.textContent='Complétez les champs obligatoires (*).';missing.focus();return;}if(!validRate(input.value)){update();input.focus();return;}save.disabled=true;status.textContent='Enregistrement…';try{const r=await fetch('/api/profil',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(Object.fromEntries([...new FormData(form)].filter(([k])=>k!=='photo')))});const data=await r.json();if(!r.ok)throw new Error(data.error||'Enregistrement impossible.');if(pendingPhoto||photoRemoved){const photoResp=await fetch('/api/photo',{method:pendingPhoto?'PUT':'DELETE',headers:pendingPhoto?{'Content-Type':pendingPhoto.type}:{},body:pendingPhoto||undefined});if(!photoResp.ok)throw new Error('Profil enregistré, mais la photo n’a pas pu être sauvegardée. Réessayez.');pendingPhoto=null;photoRemoved=false;photoInput.value='';}status.textContent='Enregistré le '+new Date(data.updatedAt).toLocaleString('fr-FR')+'.';showPublication(data.status,pubState.published,pubState.slug);}catch(error){status.textContent=error.message||'Impossible d’enregistrer. Vos informations restent dans le formulaire.';}finally{save.disabled=false;}};
+form.onsubmit=async e=>{e.preventDefault();if(!ready)return;const missing=[...form.querySelectorAll('[required]')].find(el=>!el.value.trim());if(missing){status.textContent='Complétez les champs obligatoires (*).';missing.focus();return;}if(!validRate(input.value)){update();input.focus();return;}save.disabled=true;status.textContent='Enregistrement…';try{const removed=photoRemoved;const photoOnly=!dirty&&(pendingPhoto||photoRemoved)&&pubState.published;let data={updatedAt:new Date().toISOString(),status:null};if(!photoOnly){const r=await fetch('/api/profil',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(Object.fromEntries([...new FormData(form)].filter(([k])=>k!=='photo')))});data=await r.json();if(!r.ok)throw new Error(data.error||'Enregistrement impossible.');dirty=false;}if(pendingPhoto||photoRemoved){const photoResp=await fetch('/api/photo',{method:pendingPhoto?'PUT':'DELETE',headers:pendingPhoto?{'Content-Type':pendingPhoto.type}:{},body:pendingPhoto||undefined});if(!photoResp.ok)throw new Error('Profil enregistré, mais la photo n’a pas pu être sauvegardée. Réessayez.');pendingPhoto=null;photoRemoved=false;photoInput.value='';}status.textContent=photoOnly?(removed?'Photo retirée de votre fiche.':'Photo enregistrée, elle est visible sur votre fiche.'):'Enregistré le '+new Date(data.updatedAt).toLocaleString('fr-FR')+'.';if(data.status)showPublication(data.status,pubState.published,pubState.slug);}catch(error){status.textContent=error.message||'Impossible d’enregistrer. Vos informations restent dans le formulaire.';}finally{save.disabled=false;}};
 loadProfile();
 </script>`, { space: true });
 }
