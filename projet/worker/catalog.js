@@ -6,7 +6,7 @@ const SITE_ORIGIN = 'https://mon-nzonzi.fr';
 // Le site reste caché des moteurs de recherche jusqu'au lancement.
 // Passer à true UNIQUEMENT avec l'accord de la propriétaire : cela retire le noindex
 // des pages publiques et ouvre robots.txt (l'espace nzonzi reste toujours exclu).
-const SEARCH_INDEXING = false;
+const SEARCH_INDEXING = true;
 
 // Seuls les profils validés par l'équipe (colonne published_json) sont publiés.
 async function listedProfiles(env) {
