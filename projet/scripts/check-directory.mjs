@@ -98,6 +98,9 @@ const paidHome = await (await visit('/', {}, { ...env, PAYMENTS_ENABLED: 'true',
 assert.match(paidHome, /Paiement sécurisé/);
 assert.doesNotMatch(paidHome, /Gratuit et sans engagement/);
 assert.match(await html('/sitemap.xml'), /\/a-propos/);
+assert.match(await html('/sitemap.xml'), /\/faq</);
+// Bandeau de réassurance juste après « Comment ça marche ».
+assert.ok(home.indexOf('id="comment"') < home.indexOf('class="trust"') && home.indexOf('class="trust"') < home.indexOf('class="about"'));
 const mentions = await html('/mentions-legales');
 assert.match(mentions, /<dt>SIRET<\/dt><dd>882 137 425 00022<\/dd>/);
 assert.match(mentions, /<dt>SIREN<\/dt><dd>882 137 425<\/dd>/);
