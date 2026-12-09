@@ -1,5 +1,6 @@
 import { adminEmails, adminPage, layout, catalog, ceremonyDates, comingSoonResponse, siteClosed, partnerDashboard, partnerProfilePage, reviewsAdminApi, sendMail, sendReviewInvitations, spaceGatePage } from './catalog.js';
 import { familyRoute, familySha256 } from './family.js';
+import { nzonziFollowupCron, nzonziRejectMail, PROFILE_REJECT_OTHER, profileRejectReason, profileRejectReasons } from './followup.js';
 import { NZONZI_AUTH_PATHS, nzonziAuthRoute, nzonziLoginPath, nzonziSession } from './nzonzi-account.js';
 import { adminPaymentsApi, adminPaymentsSection, bookingRoute, bookingsCron, conversationRoute, partnerBookings, partnerMessagesApi, partnerPaymentsApi, paymentsEnabledFor, stripeWebhook } from './payments.js';
 
@@ -34,23 +35,27 @@ async function adminApi(request,env,url,ctx){
  if(!env.DB)return json({error:'Base de données indisponible.'},503);
  try{
   if(request.method==='GET'){
-   const {results}=await env.DB.prepare("SELECT user_id, email, status, profile_json, published_json IS NOT NULL AS published, slug, updated_at, reviewed_at FROM nzozi_profiles ORDER BY CASE status WHEN 'pending' THEN 0 ELSE 1 END, updated_at DESC LIMIT 500").bind().all();
+   const {results}=await env.DB.prepare("SELECT user_id, email, status, profile_json, published_json IS NOT NULL AS published, slug, updated_at, reviewed_at, reject_reason FROM nzozi_profiles ORDER BY CASE status WHEN 'pending' THEN 0 ELSE 1 END, updated_at DESC LIMIT 500").bind().all();
    let requests=[];try{({results:requests}=await env.DB.prepare('SELECT reference, profile_slug, family_name, family_email, family_phone, ceremony_city, ceremony_venue, ceremony_address, ceremony_date, ceremony_type, engagement_date, message, status, created_at, read_at FROM contact_requests ORDER BY created_at DESC LIMIT 500').bind().all());}catch{requests=[];}
-   return json({profiles:results.map(r=>({userId:r.user_id,email:r.email,status:r.status,profile:JSON.parse(r.profile_json),published:Boolean(r.published),slug:r.slug,updatedAt:r.updated_at,reviewedAt:r.reviewed_at})),requests:requests.map(r=>({reference:r.reference,slug:r.profile_slug,ceremonyType:r.ceremony_type,name:r.family_name,email:r.family_email,phone:r.family_phone,city:r.ceremony_city,venue:r.ceremony_venue,address:r.ceremony_address,date:r.ceremony_date,ceremony:ceremonyDates(r),message:r.message,status:r.status,createdAt:r.created_at,readAt:r.read_at}))});
+   return json({rejectReasons:profileRejectReasons(),profiles:results.map(r=>({userId:r.user_id,email:r.email,status:r.status,profile:JSON.parse(r.profile_json),published:Boolean(r.published),slug:r.slug,updatedAt:r.updated_at,reviewedAt:r.reviewed_at,rejectReason:r.status==='rejected'?r.reject_reason||'':''})),requests:requests.map(r=>({reference:r.reference,slug:r.profile_slug,ceremonyType:r.ceremony_type,name:r.family_name,email:r.family_email,phone:r.family_phone,city:r.ceremony_city,venue:r.ceremony_venue,address:r.ceremony_address,date:r.ceremony_date,ceremony:ceremonyDates(r),message:r.message,status:r.status,createdAt:r.created_at,readAt:r.read_at}))});
   }
   if(request.method!=='POST')return json({error:'Méthode non autorisée.'},405);
   if(request.headers.get('Origin')!==url.origin)return json({error:'Origine non autorisée.'},403);
   if(!(request.headers.get('Content-Type')||'').startsWith('application/json'))return json({error:'Format non autorisé.'},415);
   const body=await request.text();if(body.length>2000)return json({error:'Requête trop volumineuse.'},413);
   let input;try{input=JSON.parse(body);}catch{return json({error:'Requête invalide.'},400);}
-  const {userId,action,updatedAt}=input||{};
+  const {userId,action,updatedAt,reason,comment}=input||{};
   if(typeof userId!=='string'||!userId||userId.length>200||!['approve','reject','unpublish'].includes(action))return json({error:'Requête invalide.'},400);
-  const row=await env.DB.prepare('SELECT profile_json, slug, updated_at FROM nzozi_profiles WHERE user_id = ?').bind(userId).first();
+  // Refus : motif obligatoire (envoyé au nzonzi par email), commentaire facultatif sauf pour « Autre motif ».
+  const label=action==='reject'?profileRejectReason(reason):'';const note=typeof comment==='string'?comment.trim().slice(0,500):'';
+  if(action==='reject'&&!label)return json({error:'Choisissez le motif du refus.'},400);
+  if(action==='reject'&&reason===PROFILE_REJECT_OTHER&&!note)return json({error:'Précisez le motif dans le commentaire.'},400);
+  const row=await env.DB.prepare('SELECT profile_json, published_json IS NOT NULL AS published, slug, updated_at FROM nzozi_profiles WHERE user_id = ?').bind(userId).first();
   if(!row)return json({error:'Profil introuvable.'},404);
   if(action!=='unpublish'&&updatedAt!==row.updated_at)return json({error:'Ce profil vient d’être modifié. Rechargez la page avant de décider.'},409);
   const now=new Date().toISOString();
   if(action==='approve'){const slug=row.slug||await uniqueSlug(env,JSON.parse(row.profile_json));await env.DB.prepare("UPDATE nzozi_profiles SET status = 'approved', published_json = profile_json, slug = ?, reviewed_at = ? WHERE user_id = ? AND updated_at = ?").bind(slug,now,userId,row.updated_at).run();await background(ctx,notifyPublished(env,url,JSON.parse(row.profile_json),slug));return json({status:'approved',slug});}
-  if(action==='reject'){await env.DB.prepare("UPDATE nzozi_profiles SET status = 'rejected', reviewed_at = ? WHERE user_id = ?").bind(now,userId).run();return json({status:'rejected'});}
+  if(action==='reject'){const motif=[label,note].filter(Boolean).join(' : ');await env.DB.prepare("UPDATE nzozi_profiles SET status = 'rejected', reject_reason = ?, reviewed_at = ? WHERE user_id = ?").bind(motif,now,userId).run();await background(ctx,sendMail(env,nzonziRejectMail(url.origin,JSON.parse(row.profile_json),{reason:label,comment:note,published:Boolean(row.published)})));return json({status:'rejected'});}
   await env.DB.prepare("UPDATE nzozi_profiles SET status = 'rejected', published_json = NULL, reviewed_at = ? WHERE user_id = ?").bind(now,userId).run();return json({status:'rejected'});
  }catch{return json({error:'Action impossible pour le moment. Réessayez.'},503);}
 }
@@ -249,8 +254,9 @@ async function withWebAnalytics(request,env,response){
 const notFoundHtml=()=>layout('Page introuvable','<main class="article" id="main"><div class="shell"><h1>Page introuvable</h1><p>Cette page n’existe pas ou a été déplacée.</p><div style="display:flex;flex-wrap:wrap;align-items:center;gap:14px 22px;margin:24px 0 64px"><a class="btn" href="/">Voir les nzonzi</a><a class="link" href="/blog">Lire le blog</a></div></div></main>');
 const app = {
 // Tâche planifiée quotidienne (wrangler.toml, [triggers]) : invitations à donner un avis après la cérémonie.
+// Suivi des nzonzi (worker/followup.js) : rappels d'inscription, demandes sans réponse, rappels de cérémonie, résumé du lundi.
 // Réservations payantes : versements, emails de solde et de confirmation (sans effet si Stripe n'est pas configuré).
-async scheduled(event,env,ctx){await background(ctx,sendReviewInvitations(env));if(env.DB)await background(ctx,forgetOldViews(env,parisDay()));await background(ctx,bookingsCron(env,undefined,Date.now(),ctx));},
+async scheduled(event,env,ctx){await background(ctx,sendReviewInvitations(env));if(env.DB)await background(ctx,forgetOldViews(env,parisDay()));await background(ctx,bookingsCron(env,undefined,Date.now(),ctx));await background(ctx,nzonziFollowupCron(env));},
 async fetch(request,env,ctx){return withSecurityHeaders(await withWebAnalytics(request,env,await app.route(request,env,ctx)));},
 async route(request,env,ctx){
  const url=new URL(request.url);

@@ -52,7 +52,13 @@ assert.equal((await call('/api/profil','nzonzi','PUT',{...profile,city:'Vitry-su
 page=await home();assert.match(page,/Créteil/);assert.doesNotMatch(page,/Vitry-sur-Seine/);
 list=(await (await call('/api/admin/profils','admin')).json()).profiles;
 assert.equal(list[0].status,'pending');assert.equal(list[0].published,true);
-assert.equal((await call('/api/admin/profils','admin','POST',{userId:first.userId,action:'reject',updatedAt:list[0].updatedAt})).status,200);
+// Refus : motif obligatoire (« Autre motif » : commentaire obligatoire), gardé dans la liste admin.
+assert.equal((await call('/api/admin/profils','admin','POST',{userId:first.userId,action:'reject',updatedAt:list[0].updatedAt})).status,400);
+assert.equal((await call('/api/admin/profils','admin','POST',{userId:first.userId,action:'reject',updatedAt:list[0].updatedAt,reason:99})).status,400);
+const reasons=(await (await call('/api/admin/profils','admin')).json()).rejectReasons;assert.equal(reasons.at(-1),'Autre motif');
+assert.equal((await call('/api/admin/profils','admin','POST',{userId:first.userId,action:'reject',updatedAt:list[0].updatedAt,reason:reasons.length-1})).status,400);
+assert.equal((await call('/api/admin/profils','admin','POST',{userId:first.userId,action:'reject',updatedAt:list[0].updatedAt,reason:0,comment:'  Une photo de vous seul, de face. '})).status,200);
+assert.equal((await (await call('/api/admin/profils','admin')).json()).profiles[0].rejectReason,'Photo inadaptée : Une photo de vous seul, de face.');
 assert.match(await home(),/Créteil/);
 assert.equal((await call('/api/profil','nzonzi','PUT',{...profile,city:'Vitry-sur-Seine'})).status,200);
 list=(await (await call('/api/admin/profils','admin')).json()).profiles;

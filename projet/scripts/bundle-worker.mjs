@@ -38,4 +38,9 @@ const accountImport = /^import \{[^}]*\} from '\.\/nzonzi-account\.js';\n/m;
 const accountSource = await readFile(fromRoot('worker/nzonzi-account.js'), 'utf8');
 if (!accountImport.test(entry) || !catalogFromPayments.test(accountSource) || !familyImport.test(accountSource)) throw new Error('Worker assembly marker missing.');
 const bundledAccount = unexport(withoutFamilyImport(accountSource.replace(catalogFromPayments, '')));
-await writeFile(fromRoot('dist/server/index.js'), withoutFamilyImport(entry).replace(accountImport, '').replace(catalogImport, () => withoutFamilyImport(bundledCatalog)).replace(paymentsImport, () => bundledPayments + '\n' + bundledFamily + '\n' + bundledAccount));
+// Suivi des nzonzi par email (worker/followup.js) : placé en dernier, il utilise le catalogue, les paiements et les comptes.
+const followupImport = /^import \{[^}]*\} from '\.\/followup\.js';\n/m;
+const followupSource = await readFile(fromRoot('worker/followup.js'), 'utf8');
+if (!followupImport.test(entry) || !followupImport.test(accountSource)) throw new Error('Worker assembly marker missing.');
+const bundledFollowup = unexport(followupSource.replace(/^import \{[^}]*\} from '\.\/[a-z-]+\.js';\n/gm, ''));
+await writeFile(fromRoot('dist/server/index.js'), withoutFamilyImport(entry).replace(followupImport, '').replace(accountImport, '').replace(catalogImport, () => withoutFamilyImport(bundledCatalog)).replace(paymentsImport, () => bundledPayments + '\n' + bundledFamily + '\n' + bundledAccount.replace(followupImport, '') + '\n' + bundledFollowup));

@@ -91,7 +91,7 @@ export function payCents(value) {
 export function stripeMode(env) {
   return stripeKeyMode(env);
 }
-const payLivemode = env => stripeMode(env) === 'live' ? 1 : 0;
+export const payLivemode = env => stripeMode(env) === 'live' ? 1 : 0;
 // Le nzonzi connecté utilise-t-il les réservations payantes ?
 export function paymentsEnabledFor(env, email) {
   return Boolean(env?.DB) && bookingsActiveFor(env, email);

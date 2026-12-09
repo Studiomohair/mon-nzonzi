@@ -1,5 +1,6 @@
 import { catalogHeaders, escapeHtml, icon, layout, mailEnabled, sendMail } from './catalog.js';
 import { checkPassword, emailPattern, familySha256, hashPassword, passwordProblem, randomToken, sendCode, useCode } from './family.js';
+import { nzonziWelcomeMail } from './followup.js';
 
 // ——— Compte nzonzi (05/12/2026) ———
 // Les nzonzi créent leur compte avec email + mot de passe, sur les pages /partenaire/inscription, /partenaire/connexion…
@@ -271,6 +272,8 @@ export async function nzonziAuthRoute(request, env, path) {
       await env.DB.prepare('UPDATE nzonzi_accounts SET verified_at = ?, failed_logins = 0, locked_until = NULL, updated_at = ? WHERE id = ?').bind(now, now, row.id).run();
       // Nouveau nzonzi : directement à la création de son profil. Ancien nzonzi (profil repris) : son tableau de bord.
       const hasProfile = await env.DB.prepare('SELECT 1 AS found FROM nzozi_profiles WHERE user_id = ?').bind(row.id).first();
+      // Nouveau nzonzi : email de bienvenue (N1, worker/followup.js). Un échec d'envoi ne bloque pas la connexion.
+      if (!hasProfile) await sendMail(env, nzonziWelcomeMail(url.origin, row));
       return nzRedirect(next || (hasProfile ? '/partenaire' : '/partenaire/profil'), await nzOpenSession(env, row.id));
     }
 
