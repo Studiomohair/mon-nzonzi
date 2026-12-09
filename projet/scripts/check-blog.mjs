@@ -1,4 +1,4 @@
-// Blog pédagogique : pages, liens, SEO (meta, données structurées, sitemap) et noindex conservé.
+// Blog pédagogique : pages, liens, SEO (meta, données structurées, sitemap) et indexation ouverte (pages publiques seulement).
 import assert from 'node:assert/strict';
 import worker from '../dist/server/index.js';
 import { blogArticles } from '../worker/blog.js';
@@ -17,9 +17,9 @@ assert.equal(new Set(blogArticles.map(a => a.slug)).size, 5);
 // Index du blog
 const index = await visit('/blog');
 assert.equal(index.status, 200);
-assert.equal(index.headers.get('X-Robots-Tag'), 'noindex, nofollow');
+assert.equal(index.headers.get('X-Robots-Tag'), 'all');
 const indexHtml = await index.text();
-assert.match(indexHtml, /<meta name="robots" content="noindex,nofollow">/);
+assert.match(indexHtml, /<meta name="robots" content="index,follow">/);
 assert.match(indexHtml, /<link rel="canonical" href="https:\/\/mon-nzonzi\.fr\/blog">/);
 for (const a of blogArticles) assert.ok(indexHtml.includes('href="/blog/' + a.slug + '"'), a.slug);
 assert.deepEqual(jsonLd(indexHtml).map(d => d['@type']), ['Blog', 'BreadcrumbList']);
@@ -34,10 +34,10 @@ for (const a of blogArticles) {
   for (const [, s] of a.body.matchAll(/href="\/blog\/([^"]+)"/g)) assert.ok(slugs.has(s), 'lien ' + s);
   const res = await visit('/blog/' + a.slug);
   assert.equal(res.status, 200);
-  assert.equal(res.headers.get('X-Robots-Tag'), 'noindex, nofollow');
+  assert.equal(res.headers.get('X-Robots-Tag'), 'all');
   const html = await res.text();
   assert.equal((html.match(/<h1/g) || []).length, 1);
-  assert.match(html, /<meta name="robots" content="noindex,nofollow">/);
+  assert.match(html, /<meta name="robots" content="index,follow">/);
   assert.ok(html.includes(`<link rel="canonical" href="https://mon-nzonzi.fr/blog/${a.slug}">`));
   assert.ok(html.includes('<meta property="og:type" content="article">'));
   const types = jsonLd(html);
@@ -50,20 +50,25 @@ assert.equal((await visit('/blog/inconnu')).status, 404);
 assert.equal((await visit('/blog', { method: 'POST' })).status, 405);
 assert.equal((await visit('/blog/c-est-quoi-un-nzonzi', { method: 'HEAD' })).status, 200);
 
-// Accueil : lien Blog, aperçu des articles, toujours noindex.
+// Accueil : lien Blog, aperçu des articles, indexable.
 const home = await (await visit('/')).text();
 assert.match(home, /<a href="\/blog">Blog<\/a>/);
 assert.match(home, /Comprendre <strong>la dot<\/strong>/);
-assert.match(home, /<meta name="robots" content="noindex,nofollow">/);
+assert.match(home, /<meta name="robots" content="index,follow">/);
 assert.match(home, /<meta name="description"/);
 // Fiche : description, sans email ni téléphone.
 const fiche = await (await visit('/nzonzi/jean-mavungu')).text();
 assert.match(fiche, /<link rel="canonical" href="https:\/\/mon-nzonzi\.fr\/nzonzi\/jean-mavungu">/);
 assert.doesNotMatch(fiche, /prive@example\.test/);
 
-// robots.txt bloque tout tant que le site n'est pas lancé ; sitemap prêt.
+// robots.txt : site ouvert, espaces privés exclus, sitemap déclaré.
 const robots = await (await visit('/robots.txt')).text();
-assert.match(robots, /Disallow: \/\n/);
+assert.doesNotMatch(robots, /Disallow: \/\n/);
+assert.match(robots, /Disallow: \/partenaire/);
+assert.match(robots, /Disallow: \/api\//);
+assert.match(robots, /Sitemap: https:\/\/mon-nzonzi.fr\/sitemap.xml/);
+// Une page privée ou sans SEO reste noindex.
+assert.match(await (await visit('/mentions-legales')).text(), /<meta name="robots" content="noindex,nofollow">/);
 const map = await visit('/sitemap.xml');
 assert.match(map.headers.get('Content-Type'), /application\/xml/);
 const xml = await map.text();
