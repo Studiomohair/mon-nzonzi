@@ -221,3 +221,9 @@ Onglet « Visites » de l'admin : menu « Période » (30 derniers jours ou l'un
 appliqué aux chiffres Cloudflare (jours, pages, sources, pays, appareils ; un mois est demandé en fenêtres de 30 jours au plus)
 et à la nouvelle liste « Visites des fiches nzonzi » (compteur interne, visible même sans les secrets Cloudflare).
 Cloudflare ne garantit qu'environ 31 jours d'historique détaillé sur l'offre gratuite : un mois plus ancien peut être vide.
+
+## Page « Bientôt disponible » (09/12/2026)
+- Avant l'ouverture, sur `mon-nzonzi.fr`, l'accueil, les fiches `/nzonzi/*`, `/faq` et `/a-propos` affichent la page « Bientôt disponible » (code 503 + `Retry-After` : Google garde les pages déjà indexées). Le blog, les pages légales, l'inscription et la connexion nzonzi, l'espace famille, l'admin, les réservations, le webhook Stripe et l'API restent ouverts.
+- Ouverture automatique le 15/12/2026 à minuit, heure de Paris (`SITE_OPENING` dans `worker/catalog.js`).
+- Secret facultatif `SITE_FERME` : `oui` garde le site fermé après la date, `non` l'ouvre tout de suite. Sans secret, seule la date compte. Les autres domaines (aperçus, tests) voient le site normal.
+- Contrôle : `node scripts/check-soon.mjs`.
