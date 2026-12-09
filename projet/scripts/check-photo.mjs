@@ -13,7 +13,7 @@ assert.equal((await worker.fetch(req('a','PUT',new Uint8Array(5*1024*1024+1)),en
 assert.equal((await worker.fetch(req('a','DELETE'),env)).status,200);assert.equal((await worker.fetch(req('a'),env)).status,404);
 console.log('Photos : ajout, confidentialité, suppression, formats et taille validés.');
 
-// Publication : la photo n'est publique qu'après validation par l'admin, et disparaît tout de suite si le nzonzi la retire.
+// Publication : photo d'un nouveau profil publiée avec sa validation, puis changements de photo publiés sans validation ; retrait immédiat.
 {
 const { default: site } = await import('../dist/server/index.js');
 const { createTestDb } = await import('./d1-test-db.mjs');
@@ -45,13 +45,12 @@ let r=await site.fetch(new Request(origin+src),env);assert.equal(r.status,200);a
 assert.equal((await site.fetch(new Request(origin+'/photo/nzonzi/'+slug+'?v=autre'),env)).status,404);
 assert.equal((await site.fetch(new Request(origin+'/photo/nzonzi/'+slug),env)).status,404);
 assert.equal((await site.fetch(new Request(origin+'/photo/nzonzi/inconnu?v=1'),env)).status,404);
-// Nouvelle photo : profil en vérification, l'ancienne photo reste en ligne jusqu'à la validation.
+// Nouvelle photo sur une fiche en ligne : publiée tout de suite, sans repasser par la validation.
 await new Promise(ok=>setTimeout(ok,5));
 assert.equal((await call('/api/photo','nz','PUT',new Uint8Array([255,216,255,225,1,2]),'image/jpeg')).status,200);
-p=await admin();assert.equal(p.status,'pending');assert.equal(p.photoChanged,true);assert.equal(p.photoPublished,true);
-assert.equal(await photoSrc(),src);assert.equal((await site.fetch(new Request(origin+src),env)).status,200);
-assert.equal((await approve()).status,200);
+p=await admin();assert.equal(p.status,'approved');assert.equal(p.photoChanged,false);assert.equal(p.photoPublished,true);
 const src2=await photoSrc();assert.ok(src2&&src2!==src);
+assert.equal((await site.fetch(new Request(origin+src2),env)).status,200);
 assert.equal((await site.fetch(new Request(origin+src),env)).status,404);
 assert.equal([...store.keys()].filter(k=>k.startsWith('published-photos/')).length,1,'ancienne photo publiée supprimée');
 // Le nzonzi retire sa photo : elle disparaît tout de suite de la fiche publique.
@@ -66,5 +65,5 @@ assert.equal((await site.fetch(new Request(origin+src3),env)).status,404);
 assert.equal([...store.keys()].filter(k=>k.startsWith('published-photos/')).length,0);
 // Sans bucket R2 : annuaire normal, sans photo.
 delete env.BUCKET;assert.equal((await site.fetch(new Request(origin+'/'),env)).status,200);
-console.log('Photos publiques : vérification admin, publication, remplacement, retrait immédiat et retrait de l’annuaire : OK.');
+console.log('Photos publiques : publication avec le profil, remplacement sans validation, retrait immédiat et retrait de l’annuaire : OK.');
 }

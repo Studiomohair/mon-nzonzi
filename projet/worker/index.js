@@ -33,8 +33,8 @@ function notifyPublished(env,url,profile,slug){return sendMail(env,{to:[profile.
 // Validation des profils par l'équipe (NZOZI_ADMIN_EMAILS). Seule la version validée est publiée.
 // Photos des nzonzi (R2, binding BUCKET).
 // - profile-photos/<id> : photo envoyée par le nzonzi, privée (lui et l'admin seulement).
-// - published-photos/<id>/<version> : copie publiée quand l'admin valide le profil, servie par /photo/nzonzi/<slug>?v=<version>.
-// Le nzonzi qui retire sa photo la retire aussi tout de suite de sa fiche publique (pas besoin de validation).
+// - published-photos/<id>/<version> : copie publique, servie par /photo/nzonzi/<slug>?v=<version>. Pas de validation admin des photos :
+//   publiée dès l'envoi si la fiche est en ligne, sinon à la validation du profil. Retirée tout de suite si le nzonzi la retire.
 const draftPhotoKey=id=>'profile-photos/'+encodeURIComponent(id);
 const publishedPhotoKey=(id,version)=>'published-photos/'+encodeURIComponent(id)+'/'+version;
 const photoVersion=photoAt=>String(photoAt||'').replace(/[^0-9A-Za-z]/g,'');
@@ -349,8 +349,11 @@ async route(request,env,ctx){
     const valid=type==='image/jpeg'?bytes[0]===255&&bytes[1]===216&&bytes[2]===255:type==='image/png'?bytes[0]===137&&str(1,4)==='PNG'&&bytes[4]===13&&bytes[5]===10&&bytes[6]===26&&bytes[7]===10:str(0,4)==='RIFF'&&str(8,12)==='WEBP';
     if(!valid)return json({error:'Le fichier ne correspond pas à une image autorisée.'},400);
     await env.BUCKET.put(key,bytes,{httpMetadata:{contentType:type}});
-    // Nouvelle photo : le profil repasse en vérification (la photo publiée reste en ligne d'ici là).
-    if(env.DB){const now=new Date().toISOString();await env.DB.prepare("UPDATE nzozi_profiles SET photo_at = ?, updated_at = ?, status = 'pending' WHERE user_id = ?").bind(now,now,id).run();}
+    // Nouvelle photo : publiée tout de suite si la fiche est déjà en ligne (pas de validation admin pour les photos, choix du 09/12/2026).
+    // Sinon, elle sera publiée avec le profil lors de sa validation.
+    if(env.DB){const now=new Date().toISOString();await env.DB.prepare('UPDATE nzozi_profiles SET photo_at = ? WHERE user_id = ?').bind(now,id).run();
+     const mine=await env.DB.prepare('SELECT published_json IS NOT NULL AS published, photo_at, published_photo FROM nzozi_profiles WHERE user_id = ?').bind(id).first();
+     if(mine?.published){const version=await publishPhoto(env,id,mine);await env.DB.prepare('UPDATE nzozi_profiles SET published_photo = ? WHERE user_id = ?').bind(version,id).run();if(mine.published_photo&&mine.published_photo!==version)await env.BUCKET.delete(publishedPhotoKey(id,mine.published_photo));}}
     return json({saved:true});
    }catch{return json({error:'Impossible de sauvegarder la photo.'},503);}
   }
