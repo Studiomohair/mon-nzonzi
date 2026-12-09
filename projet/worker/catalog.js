@@ -1037,7 +1037,7 @@ function mailLayout(inner) {
 function textToHtml(text) {
   return text.split(/\n{2,}/).map(block => `<p style="margin:0 0 14px">${escapeHtml(block).replace(/\n/g, '<br>')}</p>`).join('');
 }
-export async function sendMail(env, { to, subject, text, html: inner, replyTo, bcc = [] }) {
+export async function sendMail(env, { to, subject, text, html: inner, replyTo, bcc = [], headers }) {
   if (!mailEnabled(env)) return false;
   const recipients = [...new Set(to.map(email => email.trim().toLowerCase()).filter(Boolean))];
   if (!recipients.length) return false;
@@ -1050,6 +1050,7 @@ export async function sendMail(env, { to, subject, text, html: inner, replyTo, b
   };
   if (replyTo) body.replyTo = replyTo;
   if (hidden.length) body.bcc = hidden.map(email => ({ email }));
+  if (headers) body.headers = headers;
   try {
     const response = await fetch('https://api.brevo.com/v3/smtp/email', {
       method: 'POST',
@@ -1356,6 +1357,14 @@ export const PROFILE_REJECT_REASONS = [
   'Présentation trop courte ou incomplète',
   'Informations incohérentes',
   'Expérience insuffisante pour le moment',
+  'Autre motif',
+];
+// Motifs proposés quand l'équipe retire un profil de l'annuaire (même fonctionnement).
+export const PROFILE_REMOVE_REASONS = [
+  'À votre demande',
+  'Informations à mettre à jour',
+  'Signalements de familles',
+  'Non-respect des conditions d’utilisation',
   'Autre motif',
 ];
 const DAY_MS = 24 * 3600 * 1000;
@@ -1780,6 +1789,7 @@ const legalPages = {
     <li>Publier la fiche d’un nzonzi et gérer son espace : exécution des conditions d’utilisation (article 6.1.b).</li>
     <li>Inviter une famille à donner son avis après sa cérémonie et publier les avis : intérêt légitime de Mon Nzonzi et des familles à disposer d’avis fiables (article 6.1.f). Vous pouvez ignorer l’invitation, et demander à tout moment le retrait de votre avis.</li>
     <li>Sécurité du site et lutte contre le spam : intérêt légitime de Mon Nzonzi (article 6.1.f).</li>
+    <li>Emails de suivi aux nzonzi : les emails liés au compte, au profil, aux demandes et aux réservations (bienvenue, vérification du profil, rappels de cérémonie…) relèvent de l’exécution des conditions d’utilisation (article 6.1.b) ; le bilan du mois et les relances après une longue absence relèvent de l’intérêt légitime de Mon Nzonzi (article 6.1.f), avec un lien de désinscription en un clic dans chacun de ces emails.</li>
   </ul>
   <p>La <strong>communauté</strong> est une information facultative et déclarative. Elle n’est jamais déduite d’un nom ou d’une photo. Si un nzonzi la renseigne, elle est affichée sur sa fiche publique avec son accord explicite. Il peut la retirer à tout moment depuis son espace.</p>
   <h2>Qui voit vos données</h2>
@@ -2179,6 +2189,7 @@ function renderFamilies(families) {
 const reviewStates = { pending: 'Avis à valider', approved: 'Publié sur la fiche', rejected: 'Refusé ou retiré' };
 let reasons = [];
 let profileReasons = [];
+let removeReasons = [];
 function renderReviews(data) {
   reasons = data.reasons || [];
   document.getElementById('invited-count').textContent = data.mail === false ? 'Emails désactivés (Brevo non configuré).' : (data.invited || 0) + ' invitation' + (data.invited > 1 ? 's' : '') + ' envoyée' + (data.invited > 1 ? 's' : '') + ', en attente de réponse.';
@@ -2262,7 +2273,22 @@ function card(p) {
     };
     actions.append(select, comment, b);
   }
-  if (p.published) button('Retirer de l’annuaire', 'unpublish', true);
+  if (p.published) {
+    // Retrait de l'annuaire : motif obligatoire, envoyé au nzonzi par email avec le commentaire.
+    const select = document.createElement('select');
+    select.setAttribute('aria-label', 'Motif du retrait');
+    select.append(new Option('Motif du retrait…', ''), ...removeReasons.map((text, i) => new Option(text, String(i))));
+    const comment = document.createElement('input');
+    comment.type = 'text'; comment.maxLength = 500; comment.placeholder = 'Commentaire pour le nzonzi (facultatif)';
+    comment.setAttribute('aria-label', 'Commentaire du retrait envoyé au nzonzi');
+    const b = el('button', 'Retirer de l’annuaire', 'btn secondary'); b.type = 'button';
+    b.onclick = () => {
+      if (select.value === '') { statusEl.textContent = 'Choisissez d’abord le motif du retrait.'; select.focus(); return; }
+      if (Number(select.value) === removeReasons.length - 1 && !comment.value.trim()) { statusEl.textContent = 'Précisez le motif dans le commentaire.'; comment.focus(); return; }
+      act(p, 'unpublish', b, { reason: Number(select.value), comment: comment.value.trim() });
+    };
+    actions.append(select, comment, b);
+  }
   if (p.published && p.slug) { const link = el('a', 'Voir la fiche publique', 'btn secondary'); link.href = '/nzonzi/' + p.slug; link.target = '_blank'; actions.append(link); }
   article.append(actions);
   return article;
@@ -2274,7 +2300,7 @@ async function act(p, action, button, extra = {}) {
     const r = await fetch('/api/admin/profils', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ userId: p.userId, action, updatedAt: p.updatedAt, ...extra }) });
     const data = await r.json();
     if (!r.ok) throw new Error(data.error || 'Action impossible.');
-    await load(action === 'reject' ? 'Profil refusé, le nzonzi est prévenu par email avec le motif.' : 'Action enregistrée.');
+    await load(action === 'reject' ? 'Profil refusé, le nzonzi est prévenu par email avec le motif.' : action === 'unpublish' ? 'Profil retiré, le nzonzi est prévenu par email avec le motif.' : 'Action enregistrée.');
   } catch (error) { statusEl.textContent = error.message; button.disabled = false; }
 }
 function confirmRemoval(p) { return window.confirm('Retirer ' + p.profile.firstName + ' ' + p.profile.lastName + ' de l’annuaire ?'); }
@@ -2414,6 +2440,7 @@ async function load(message) {
       getJson('/api/admin/visites', null),
     ]);
     profileReasons = data.rejectReasons || [];
+    removeReasons = data.removeReasons || [];
     state = { profiles: data.profiles, requests: data.requests || [], families: familiesData.families || [], reviews: reviewsData.reviews || [], payments, visits };
     render(state.profiles);
     renderRequests(state.requests);

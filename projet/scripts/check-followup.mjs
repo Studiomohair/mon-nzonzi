@@ -110,7 +110,11 @@ assert.match(digest[0].textContent, /Inscriptions sans profil envoyé \(4\)/);
 assert.match(digest[0].textContent, /Demandes sans réponse depuis plus de 72 h \(2\)[\s\S]*Awa Mbemba ← Famille Ancienne[\s\S]*Awa Mbemba ← Famille Nkounkou/);
 assert.match(digest[0].textContent, /Nzonzi en ligne sans paiements activés \(1\)\n- Awa Mbemba/);
 assert.match(digest[0].textContent, /Cérémonies de la semaine \(2\)\n- 14 décembre 2026[\s\S]*15 décembre 2026 · la cérémonie de dot de Famille b1 à Paris avec Awa Mbemba/);
-assert.equal(sent.filter(m => !m.subject.startsWith('Comment s’est passée')).length, 6, 'les invitations à donner un avis (existantes) partent aussi');
+// N6 : conseils pour enrichir le profil (en ligne depuis plus de 3 jours).
+const tips = sent.filter(m => m.subject === 'Nos conseils pour que les familles vous choisissent');
+assert.deepEqual(tips.map(to), ['awa@example.test']);
+assert.match(tips[0].textContent, /· quelques lignes de plus sur votre parcours\n· les étapes que vous accompagnez \(vos prestations\)\n· vos années d’expérience\n· la zone où vous vous déplacez/);
+assert.equal(sent.filter(m => !m.subject.startsWith('Comment s’est passée')).length, 7, 'les invitations à donner un avis (existantes) partent aussi');
 
 // Deuxième passage le même jour : rien n'est renvoyé.
 sent.length = 0;
@@ -132,5 +136,73 @@ Date.now = () => NOW + 24 * 3600000;
 sent.length = 0;
 await cron();
 assert.ok(!sent.some(m => m.subject.startsWith('Résumé du lundi')));
+
+// ——— Lots 2 et 3 ———
+const at = iso => { Date.now = () => Date.parse(iso); };
+const runAt = async iso => { at(iso); sent.length = 0; await cron(); return sent.filter(m => !m.subject.startsWith('Comment s’est passée') && !m.subject.startsWith('Résumé du lundi')); };
+db.prepare("INSERT INTO profile_views (profile_slug, day, visits) VALUES (?, '2026-12-03', 3), (?, '2026-12-20', 2), (?, '2027-01-02', 9)").run(slug, slug, slug);
+db.prepare("UPDATE nzonzi_accounts SET last_login_at = '2026-10-20T10:00:00.000Z' WHERE id = 'awa'").run();
+booking('bdone', '2026-12-20', 'released');
+db.prepare("UPDATE bookings SET balance_released_at = '2026-12-28T10:00:00.000Z' WHERE id = 'bdone'").run();
+booking('bprep', '2027-01-25');
+// 1er janvier : bilan de décembre (5 visites), merci pour la première mission, préparation à J-24. Pas de relance d'inactivité le 1er.
+let mails = await runAt('2027-01-01T08:00:00Z');
+const monthly = mails.filter(m => m.subject === 'Votre mois de décembre sur Mon Nzonzi');
+assert.equal(monthly.length, 1);
+assert.match(monthly[0].textContent, /· 5 visites sur votre fiche\n· [0-9]+ demandes? de famille/);
+assert.match(monthly[0].textContent, /Le conseil du mois : /);
+const unsubscribe = monthly[0].textContent.match(/Se désinscrire du bilan du mois et des rappels : (https:\/\/mon-nzonzi\.fr\/partenaire\/emails\?cle=[0-9a-f]{48})/)[1];
+assert.equal(monthly[0].headers['List-Unsubscribe'], '<' + unsubscribe + '>');
+assert.match(monthly[0].htmlContent, /Se désinscrire en un clic/);
+const thanks = mails.filter(m => m.subject === 'Merci pour votre première cérémonie sur Mon Nzonzi');
+assert.equal(thanks.length, 1);
+assert.match(thanks[0].textContent, /auprès de Famille bdone/);
+assert.ok(mails.some(m => m.subject === '[TEST] Préparez la cérémonie de dot de Famille bprep'));
+assert.ok(!mails.some(m => /Toujours disponible/.test(m.subject)));
+assert.ok(!mails.some(m => m.headers && !/Votre mois/.test(m.subject)), 'désinscription seulement sur le bilan et les relances');
+// Une seconde mission ne renvoie pas de « merci ».
+booking('bdone2', '2026-12-27', 'released');
+db.prepare("UPDATE bookings SET balance_released_at = '2027-01-01T10:00:00.000Z' WHERE id = 'bdone2'").run();
+// 2 janvier : relance d'inactivité (plus de 60 jours sans connexion).
+mails = await runAt('2027-01-02T08:00:00Z');
+assert.deepEqual(mails.map(m => m.subject), ['Toujours disponible pour les familles ?']);
+assert.match(mails[0].textContent, /n’a pas été ouvert depuis deux mois/);
+assert.equal((await runAt('2027-01-03T08:00:00Z')).length, 0);
+// Désinscription : la page demande confirmation (un simple aperçu du lien ne désinscrit pas), puis POST en un clic.
+const page = await worker.fetch(new Request(unsubscribe), env);
+assert.equal(page.status, 200);
+assert.match(await page.text(), /Me désinscrire/);
+assert.equal(db.prepare("SELECT news_opt_out FROM nzonzi_accounts WHERE id = 'awa'").get().news_opt_out, 0);
+assert.equal((await worker.fetch(new Request(unsubscribe.replace(/cle=.*/, 'cle=' + '0'.repeat(48))), env)).status, 404);
+assert.equal((await worker.fetch(new Request(unsubscribe, { method: 'POST', headers: { Origin: 'https://evil.test' } }), env)).status, 403);
+const done = await worker.fetch(new Request(unsubscribe, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'List-Unsubscribe=One-Click' }), env);
+assert.match(await done.text(), /Désinscription confirmée/);
+assert.equal(db.prepare("SELECT news_opt_out FROM nzonzi_accounts WHERE id = 'awa'").get().news_opt_out, 1);
+// Plus de bilan ni de relance (120 jours), mais toujours les emails de service.
+mails = await runAt('2027-02-01T08:00:00Z');
+assert.ok(!mails.some(m => /Votre mois|Vous nous manquez|Toujours disponible/.test(m.subject)));
+mails = await runAt('2027-02-20T08:00:00Z');
+assert.ok(!mails.some(m => /Vous nous manquez/.test(m.subject)));
+// Réinscription depuis la même page.
+await worker.fetch(new Request(unsubscribe, { method: 'POST', headers: { Origin: 'https://mon-nzonzi.fr', 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'action=reprendre' }), env);
+assert.equal(db.prepare("SELECT news_opt_out FROM nzonzi_accounts WHERE id = 'awa'").get().news_opt_out, 0);
+mails = await runAt('2027-02-21T08:00:00Z');
+assert.deepEqual(mails.map(m => m.subject), ['Vous nous manquez sur Mon Nzonzi']);
+// N7 : paiements ouverts à tous, nzonzi sans compte Stripe actif : 2 rappels au plus, à 7 jours d'écart.
+env.PAYMENTS_ENABLED = 'true';
+mails = await runAt('2027-02-22T08:00:00Z');
+assert.deepEqual(mails.map(m => m.subject), ['Bonne nouvelle : les familles peuvent réserver sur Mon Nzonzi']);
+assert.match(mails[0].htmlContent, /\/partenaire#paiements/);
+assert.equal((await runAt('2027-02-25T08:00:00Z')).length, 0);
+assert.deepEqual((await runAt('2027-03-02T08:00:00Z')).map(m => m.subject), ['Activez vos paiements pour recevoir vos réservations']);
+assert.equal((await runAt('2027-03-15T08:00:00Z')).filter(m => /paiements/.test(m.subject)).length, 0);
+delete env.PAYMENTS_ENABLED;
+// N5 : retrait de l'annuaire avec motif.
+sent.length = 0;
+assert.equal((await call('/api/admin/profils', 'admin', 'POST', { userId: 'awa', action: 'unpublish', reason: 1, comment: 'Votre numéro a changé ?' })).status, 200);
+assert.equal(sent.length, 1);
+assert.equal(sent[0].subject, 'Votre profil n’est plus visible sur Mon Nzonzi');
+assert.match(sent[0].textContent, /Informations à mettre à jour : Votre numéro a changé \?[\s\S]*Vos réservations en cours ne changent pas/);
+
 Date.now = realNow;
 console.log('Suivi des nzonzi : OK');

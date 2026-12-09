@@ -1,4 +1,4 @@
-import { adminEmails, escapeHtml, formatDate, mailButton, mailColors, mailEnabled, PROFILE_REJECT_REASONS, sendMail, SITE_ORIGIN } from './catalog.js';
+import { adminEmails, catalogHeaders, escapeHtml, formatDate, layout, mailButton, mailColors, mailEnabled, PROFILE_REJECT_REASONS, PROFILE_REMOVE_REASONS, sendMail, SITE_ORIGIN } from './catalog.js';
 import { payLivemode, stripeMode } from './payments.js';
 
 // ——— Suivi des nzonzi par email (09/12/2026, lot 1 de la stratégie d'onboarding) ———
@@ -32,13 +32,13 @@ const fuHello = name => name ? `Bonjour ${name},` : 'Bonjour,';
 const fuAgo = hours => hours >= 48 ? `${Math.floor(hours / 24)} jours` : `${Math.max(1, Math.floor(hours))} heures`;
 
 // Email simple à la charte : titre, paragraphes, un bouton. Les paragraphes sont du texte (échappé ici).
-function fuMail({ to, bcc, subject, name, title, paragraphs, button, link, note }) {
+function fuMail({ to, bcc, subject, name, title, paragraphs, button, link, note, unsubscribe }) {
   const html = `<h1 style="margin:0 0 14px;font-size:26px;line-height:1.2;font-weight:normal">${escapeHtml(fuHello(name))} <strong>${escapeHtml(title)}</strong></h1>
 ${paragraphs.map(p => `<p style="margin:0 0 14px">${escapeHtml(p).replace(/\n/g, '<br>')}</p>`).join('\n')}
 ${button ? `<p style="margin:8px 0 18px">${mailButton(button, link)}</p>` : ''}
-${note ? `<p style="margin:0 0 14px;color:${mailColors.olive};font-size:13px">${escapeHtml(note)}</p>` : ''}<p style="margin:0">Chaleureusement,<br>${FU_SIGN}</p>`;
-  const text = [fuHello(name), '', title.charAt(0).toUpperCase() + title.slice(1), '', ...paragraphs.flatMap(p => [p, '']), ...(button ? [`${button} : ${link}`, ''] : []), ...(note ? [note, ''] : []), 'Chaleureusement,', FU_SIGN].join('\n');
-  return { to, bcc: bcc || [], subject, html, text };
+${note ? `<p style="margin:0 0 14px;color:${mailColors.olive};font-size:13px">${escapeHtml(note)}</p>` : ''}<p style="margin:0">Chaleureusement,<br>${FU_SIGN}</p>${unsubscribe ? `<p style="margin:22px 0 0;color:${mailColors.olive};font-size:12px">Vous ne souhaitez plus recevoir le bilan du mois ni nos petits rappels ? <a href="${escapeHtml(unsubscribe)}" style="color:${mailColors.olive}">Se désinscrire en un clic</a>.</p>` : ''}`;
+  const text = [fuHello(name), '', title.charAt(0).toUpperCase() + title.slice(1), '', ...paragraphs.flatMap(p => [p, '']), ...(button ? [`${button} : ${link}`, ''] : []), ...(note ? [note, ''] : []), 'Chaleureusement,', FU_SIGN, ...(unsubscribe ? ['', `Se désinscrire du bilan du mois et des rappels : ${unsubscribe}`] : [])].join('\n');
+  return { to, bcc: bcc || [], subject, html, text, ...(unsubscribe ? { headers: { 'List-Unsubscribe': `<${unsubscribe}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' } } : {}) };
 }
 
 // Un email de suivi « réservé » avant l'envoi (jamais deux fois), libéré si l'envoi échoue.
@@ -231,20 +231,267 @@ ${sections.map(([title, lines]) => `<p style="margin:18px 0 6px;font-weight:bold
   if (await fuSend(env, 'digest', today, now, { to: adminEmails(env), subject: `Résumé du lundi : ${count} point${count > 1 ? 's' : ''} à suivre`, html, text })) done.digest++;
 }
 
+// ——— Lots 2 et 3 (09/12/2026) ———
+// N3 profil reçu, N5 profil retiré : appelés par index.js. Tâche quotidienne : N6 conseils (3 jours après la mise en ligne),
+// N7 activer les paiements (quand ils sont ouverts à tous), N10 préparation (30 jours avant), N11 merci pour la première
+// mission, N12 bilan du mois (le 1er, s'il y a eu au moins une visite), N13 relance après 60 puis 120 jours sans connexion.
+// N12 et N13 ont un lien de désinscription en un clic (/partenaire/emails?cle=…) ; les autres emails sont liés au service.
+const FU_TIPS_DAYS = 3;
+const FU_PAYMENTS_SECOND_DAYS = 7;
+const FU_PREPARE_DAYS = 30;
+const FU_INACTIVE_DAYS = [60, 120];
+const FU_MONTHS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
+const FU_MONTH_TIPS = [
+  'Une photo souriante, de face et bien éclairée donne tout de suite confiance aux familles.',
+  'Répondre à une demande dans la journée, même pour dire que vous n’êtes pas disponible, fait toute la différence.',
+  'Après une cérémonie, n’hésitez pas à rappeler à la famille qu’elle peut laisser un avis : il aide les autres familles à vous choisir.',
+  'Précisez dans votre présentation les étapes que vous accompagnez : présentation des familles, liste de la dot, négociation, remise.',
+  'Indiquez clairement la zone où vous vous déplacez : les familles cherchent souvent un nzonzi près de chez elles.',
+  'Vos langues sont un vrai atout : lingala, kikongo, swahili, tshiluba… dites-le dans votre profil.',
+];
+
+// N3 · Profil reçu (nouveau profil ou modifications envoyés à la vérification).
+export function nzonziReceivedMail(origin, profile, published) {
+  return fuMail({
+    to: [profile.contactEmail],
+    subject: published ? 'Nous avons bien reçu vos modifications' : 'Nous avons bien reçu votre profil',
+    name: profile.firstName,
+    title: published ? 'merci d’avoir mis votre profil à jour !' : 'merci, votre profil est bien arrivé !',
+    paragraphs: [
+      published
+        ? `Nous relisons vos modifications avec soin et revenons vers vous sous ${FU_REVIEW_HOURS} h. En attendant, votre fiche actuelle reste en ligne.`
+        : `Nous le relisons avec soin pour garantir aux familles des nzonzi de confiance, et revenons vers vous sous ${FU_REVIEW_HOURS} h.`,
+      'D’ici là, vous pouvez encore le modifier depuis votre espace.',
+    ],
+    button: 'Voir mon espace', link: origin + '/partenaire',
+  });
+}
+
+// N5 · Profil retiré de l'annuaire par l'équipe, avec le motif.
+export function nzonziRemovedMail(origin, profile, { reason, comment }) {
+  return fuMail({
+    to: [profile.contactEmail],
+    subject: 'Votre profil n’est plus visible sur Mon Nzonzi',
+    name: profile.firstName,
+    title: 'votre profil a été retiré de l’annuaire.',
+    paragraphs: [
+      'Voici la raison :',
+      [reason, comment].filter(Boolean).join(' : '),
+      'Vos réservations en cours ne changent pas : nous restons à vos côtés pour les mener à bien.',
+      'Pour en parler ou remettre votre profil en ligne, répondez simplement à cet email. Nous serons heureux d’échanger avec vous.',
+    ],
+    button: 'Voir mon espace', link: origin + '/partenaire',
+  });
+}
+
+// Lien de désinscription personnel (clé aléatoire créée au premier besoin).
+async function fuUnsubscribeLink(env, origin, accountId) {
+  let row = await env.DB.prepare('SELECT unsubscribe_token FROM nzonzi_accounts WHERE id = ?').bind(accountId).first();
+  if (!row) return '';
+  if (!row.unsubscribe_token) {
+    const token = [...crypto.getRandomValues(new Uint8Array(24))].map(b => b.toString(16).padStart(2, '0')).join('');
+    await env.DB.prepare('UPDATE nzonzi_accounts SET unsubscribe_token = ? WHERE id = ? AND unsubscribe_token IS NULL').bind(token, accountId).run();
+    row = await env.DB.prepare('SELECT unsubscribe_token FROM nzonzi_accounts WHERE id = ?').bind(accountId).first();
+  }
+  return origin + '/partenaire/emails?cle=' + row.unsubscribe_token;
+}
+
+// Ce qui manque à un profil en ligne pour donner envie (photo seulement si les photos sont activées).
+async function fuProfileGaps(env, userId, nz) {
+  const gaps = [];
+  if (env.BUCKET) { try { if (!await env.BUCKET.head('profile-photos/' + encodeURIComponent(userId))) gaps.push('une photo de vous'); } catch {} }
+  if (String(nz.bio || '').length < 200) gaps.push('quelques lignes de plus sur votre parcours');
+  if (!nz.services) gaps.push('les étapes que vous accompagnez (vos prestations)');
+  if (!nz.experience) gaps.push('vos années d’expérience');
+  if (!nz.travelArea) gaps.push('la zone où vous vous déplacez');
+  return gaps;
+}
+
+// N6 · Conseils, 3 jours après la mise en ligne, si le profil peut être enrichi (une seule fois).
+async function fuTipsReminders(env, origin, now, today, done) {
+  const { results } = await env.DB.prepare("SELECT user_id, published_json, profile_json FROM nzozi_profiles WHERE published_json IS NOT NULL AND reviewed_at < ? AND reviewed_at > ? AND NOT EXISTS (SELECT 1 FROM followup_mails f WHERE f.kind = 'tips' AND f.ref = user_id) LIMIT 100")
+    .bind(new Date(now - FU_TIPS_DAYS * FU_DAY).toISOString(), new Date(now - 30 * FU_DAY).toISOString()).all();
+  for (const row of results) {
+    const nz = fuProfile(row);
+    const gaps = await fuProfileGaps(env, row.user_id, nz);
+    if (!gaps.length || !nz.contactEmail) continue;
+    const mail = fuMail({
+      to: [nz.contactEmail], subject: 'Nos conseils pour que les familles vous choisissent', name: nz.firstName,
+      title: 'votre profil est en ligne depuis quelques jours, bravo !',
+      paragraphs: [
+        'Les familles choisissent plus volontiers un nzonzi qu’elles sentent proche : une photo, un parcours raconté avec vos mots, des prestations claires.',
+        'Pour que votre fiche vous ressemble encore plus, vous pourriez ajouter :\n' + gaps.map(g => '· ' + g).join('\n'),
+        'Quelques minutes suffisent, et vos modifications sont relues sous 48 h.',
+      ],
+      button: 'Enrichir mon profil', link: origin + '/partenaire/profil',
+    });
+    if (await fuSend(env, 'tips', row.user_id, now, mail)) done.tips++;
+  }
+}
+
+// N7 · Activer les paiements, quand les réservations payantes sont ouvertes à tous (PAYMENTS_ENABLED) : 2 envois au plus.
+async function fuPaymentsReminders(env, origin, now, today, done) {
+  if (env.PAYMENTS_ENABLED !== 'true' || !stripeMode(env)) return;
+  const { results } = await env.DB.prepare("SELECT p.user_id, p.published_json, p.profile_json, f.sent_at AS first_at FROM nzozi_profiles p LEFT JOIN followup_mails f ON f.kind = 'payments-1' AND f.ref = p.user_id WHERE p.published_json IS NOT NULL AND NOT EXISTS (SELECT 1 FROM stripe_accounts s WHERE s.user_id = p.user_id AND s.livemode = ? AND s.transfers_active = 1) AND NOT EXISTS (SELECT 1 FROM followup_mails g WHERE g.kind = 'payments-2' AND g.ref = p.user_id) LIMIT 100").bind(payLivemode(env)).all();
+  for (const row of results) {
+    const kind = !row.first_at ? 'payments-1' : now - Date.parse(row.first_at) >= FU_PAYMENTS_SECOND_DAYS * FU_DAY ? 'payments-2' : '';
+    const nz = fuProfile(row);
+    if (!kind || !nz.contactEmail) continue;
+    const mail = fuMail({
+      to: [nz.contactEmail], subject: kind === 'payments-1' ? 'Bonne nouvelle : les familles peuvent réserver sur Mon Nzonzi' : 'Activez vos paiements pour recevoir vos réservations', name: nz.firstName,
+      title: kind === 'payments-1' ? 'une belle étape pour Mon Nzonzi !' : 'il ne manque qu’une étape pour vos réservations.',
+      paragraphs: [
+        'Les familles peuvent maintenant réserver et payer leur nzonzi directement sur le site. L’argent est mis en sécurité jusqu’à la cérémonie, puis il vous est versé : plus besoin de courir après un paiement.',
+        'Pour recevoir vos réservations, activez vos paiements depuis votre espace. Cela prend environ 5 minutes avec Stripe, notre partenaire de paiement.',
+      ],
+      button: 'Activer mes paiements', link: origin + '/partenaire#paiements',
+      note: 'Une question sur les paiements ? Répondez à cet email, nous vous expliquons tout.',
+    });
+    if (await fuSend(env, kind, row.user_id, now, mail)) done.payments++;
+  }
+}
+
+// N10 · Préparation, 30 jours avant la cérémonie (réservations payées). Entre J-29 et J-8, envoyé au premier passage.
+async function fuPrepareReminders(env, origin, now, today, done) {
+  if (!stripeMode(env)) return;
+  const day = n => new Date(Date.parse(today + 'T12:00:00Z') + n * FU_DAY).toISOString().slice(0, 10);
+  const { results } = await env.DB.prepare(`SELECT b.id, b.family_name, b.ceremony_date, b.ceremony_type, b.livemode, p.published_json, p.profile_json FROM bookings b LEFT JOIN nzozi_profiles p ON p.user_id = b.user_id
+    WHERE b.livemode = ? AND b.status IN ('reserved', 'paid') AND b.ceremony_date >= ? AND b.ceremony_date <= ? AND NOT EXISTS (SELECT 1 FROM followup_mails f WHERE f.kind = 'ceremony-30' AND f.ref = b.id) LIMIT 200`).bind(payLivemode(env), day(8), day(FU_PREPARE_DAYS)).all();
+  for (const row of results) {
+    const nz = fuProfile(row);
+    if (!nz.contactEmail) continue;
+    const what = FU_WHAT[row.ceremony_type] || FU_WHAT.dot;
+    const mail = fuMail({
+      to: [nz.contactEmail], subject: (row.livemode ? '' : '[TEST] ') + `Préparez ${what} de ${row.family_name}`, name: nz.firstName,
+      title: `plus qu’un mois avant ${what} de ${row.family_name} !`,
+      paragraphs: [
+        `La cérémonie a lieu le ${fuFmtDay(row.ceremony_date)}.`,
+        'C’est le bon moment pour faire le point ensemble : la liste de la dot, les membres de chaque famille présents, le déroulé de la journée. Votre expérience les rassure.',
+      ],
+      button: 'Écrire à la famille', link: origin + '/partenaire#demandes',
+    });
+    if (await fuSend(env, 'ceremony-30', row.id, now, mail)) done.prepare++;
+  }
+}
+
+// N11 · Merci pour la première mission : le premier versement d'une réservation au nzonzi (une seule fois par nzonzi).
+async function fuFirstMission(env, origin, now, today, done) {
+  if (!stripeMode(env)) return;
+  const { results } = await env.DB.prepare(`SELECT b.user_id, b.family_name, p.published_json, p.profile_json FROM bookings b LEFT JOIN nzozi_profiles p ON p.user_id = b.user_id
+    WHERE b.livemode = ? AND b.status = 'released' AND b.balance_released_at > ? AND NOT EXISTS (SELECT 1 FROM followup_mails f WHERE f.kind = 'first-mission' AND f.ref = b.user_id)
+      AND NOT EXISTS (SELECT 1 FROM bookings o WHERE o.user_id = b.user_id AND o.livemode = b.livemode AND o.status = 'released' AND o.balance_released_at < b.balance_released_at) LIMIT 100`)
+    .bind(payLivemode(env), new Date(now - 7 * FU_DAY).toISOString()).all();
+  for (const row of results) {
+    const nz = fuProfile(row);
+    if (!nz.contactEmail) continue;
+    const mail = fuMail({
+      to: [nz.contactEmail], subject: 'Merci pour votre première cérémonie sur Mon Nzonzi', name: nz.firstName,
+      title: 'merci pour cette première cérémonie !',
+      paragraphs: [
+        `Votre première mission sur Mon Nzonzi, auprès de ${row.family_name}, est terminée et votre paiement est parti. Merci pour votre confiance.`,
+        'La famille va recevoir une invitation à laisser un avis. N’hésitez pas à lui en parler : les avis aident les autres familles à vous choisir.',
+        'Et vous, comment cela s’est-il passé ? Répondez simplement à cet email, nous lisons chaque message avec attention.',
+      ],
+      button: 'Voir mon espace', link: origin + '/partenaire',
+    });
+    if (await fuSend(env, 'first-mission', row.user_id, now, mail)) done.firstMission++;
+  }
+}
+
+// N12 · Bilan du mois écoulé, le 1er du mois (heure de Paris), seulement s'il y a eu au moins une visite.
+async function fuMonthlyReport(env, origin, now, today, done) {
+  if (!today.endsWith('-01')) return;
+  const last = new Date(Date.parse(today + 'T12:00:00Z') - 2 * FU_DAY).toISOString().slice(0, 7);
+  const monthName = FU_MONTHS.at(Number(last.slice(5, 7)) - 1);
+  const { results } = await env.DB.prepare(`SELECT p.user_id, p.slug, p.published_json, p.profile_json, SUM(v.visits) AS visits FROM nzozi_profiles p
+    JOIN nzonzi_accounts a ON a.id = p.user_id JOIN profile_views v ON v.profile_slug = p.slug AND substr(v.day, 1, 7) = ?
+    WHERE p.published_json IS NOT NULL AND a.news_opt_out = 0 AND NOT EXISTS (SELECT 1 FROM followup_mails f WHERE f.kind = 'monthly' AND f.ref = p.user_id || ':' || ?)
+    GROUP BY p.user_id HAVING SUM(v.visits) > 0 LIMIT 200`).bind(last, last).all();
+  for (const row of results) {
+    const nz = fuProfile(row);
+    if (!nz.contactEmail) continue;
+    const requests = await env.DB.prepare("SELECT COUNT(*) AS n FROM contact_requests WHERE profile_slug = ? AND status = 'sent' AND substr(created_at, 1, 7) = ?").bind(row.slug, last).first();
+    let ceremonies = { n: 0 };
+    try { ceremonies = await env.DB.prepare("SELECT COUNT(*) AS n FROM bookings WHERE user_id = ? AND status IN ('reserved', 'paid', 'released') AND substr(ceremony_date, 1, 7) = ?").bind(row.user_id, last).first(); } catch {}
+    const plural = (n, word) => `${n} ${word}${n > 1 ? 's' : ''}`;
+    const unsubscribe = await fuUnsubscribeLink(env, origin, row.user_id);
+    const mail = fuMail({
+      to: [nz.contactEmail], subject: `Votre mois de ${monthName} sur Mon Nzonzi`, name: nz.firstName,
+      title: `voici votre mois de ${monthName}.`,
+      paragraphs: [
+        [`· ${plural(Number(row.visits), 'visite')} sur votre fiche`, `· ${plural(Number(requests?.n || 0), 'demande')} de famille`, ...(Number(ceremonies?.n || 0) ? [`· ${plural(Number(ceremonies.n), 'cérémonie')}`] : [])].join('\n'),
+        Number(requests?.n || 0) ? 'Merci pour votre présence auprès des familles, elles comptent sur des nzonzi comme vous.' : 'Des familles découvrent votre fiche : continuez, votre première demande n’est peut-être pas loin !',
+        'Le conseil du mois : ' + (tip => tip.charAt(0).toLowerCase() + tip.slice(1))(FU_MONTH_TIPS.at((Number(last.slice(5, 7)) - 1) % FU_MONTH_TIPS.length)),
+      ],
+      button: 'Voir mon tableau de bord', link: origin + '/partenaire', unsubscribe,
+    });
+    if (await fuSend(env, 'monthly', row.user_id + ':' + last, now, mail)) done.monthly++;
+  }
+}
+
+// N13 · Relance après 60 puis 120 jours sans connexion (profil en ligne). Repart de zéro à chaque nouvelle connexion.
+async function fuInactiveReminders(env, origin, now, today, done) {
+  if (today.endsWith('-01')) return;   // le 1er : jour du bilan du mois, une seule relance par jour
+  const { results } = await env.DB.prepare(`SELECT a.id, a.last_login_at, p.published_json, p.profile_json FROM nzonzi_accounts a JOIN nzozi_profiles p ON p.user_id = a.id
+    WHERE p.published_json IS NOT NULL AND a.news_opt_out = 0 AND a.last_login_at IS NOT NULL AND a.last_login_at < ? LIMIT 200`).bind(new Date(now - FU_INACTIVE_DAYS[0] * FU_DAY).toISOString()).all();
+  for (const row of results) {
+    const away = now - Date.parse(row.last_login_at);
+    const step = away >= FU_INACTIVE_DAYS[1] * FU_DAY ? 2 : 1;
+    const ref = row.id + '@' + row.last_login_at;
+    if (await env.DB.prepare('SELECT 1 AS found FROM followup_mails WHERE kind = ? AND ref = ?').bind('inactive-' + step, ref).first()) continue;
+    const nz = fuProfile(row);
+    if (!nz.contactEmail) continue;
+    const unsubscribe = await fuUnsubscribeLink(env, origin, row.id);
+    const mail = fuMail({
+      to: [nz.contactEmail], subject: step === 1 ? 'Toujours disponible pour les familles ?' : 'Vous nous manquez sur Mon Nzonzi', name: nz.firstName,
+      title: step === 1 ? 'cela fait un moment !' : 'nous pensons à vous.',
+      paragraphs: [
+        `Votre espace n’a pas été ouvert depuis ${step === 1 ? 'deux mois' : 'quatre mois'}. Pendant ce temps, des familles continuent de découvrir votre fiche.`,
+        'Prenez une minute pour vérifier que vos informations, votre zone et votre tarif sont toujours à jour. Et si vous faites une pause, dites-le-nous simplement en répondant à cet email : nous pourrons masquer votre profil le temps qu’il faudra.',
+      ],
+      button: 'Mettre à jour mon profil', link: origin + '/partenaire/profil', unsubscribe,
+    });
+    if (await fuSend(env, 'inactive-' + step, ref, now, mail)) done.inactive++;
+  }
+}
+
+// /partenaire/emails?cle=… : désinscription (ou réinscription) au bilan du mois et aux relances, sans connexion.
+// Un POST sans origine est accepté (désinscription « en un clic » des messageries, en-tête List-Unsubscribe-Post).
+export async function nzonziEmailsRoute(request, env, url) {
+  const respond = (title, body, status = 200) => new Response(layout(title, `<main class="legal" id="main"><div class="shell"><p class="kicker">Emails Mon Nzonzi</p><h1>${title}</h1>${body}<p style="margin-top:22px"><a class="btn secondary" href="/partenaire">Mon espace nzonzi</a></p></div></main>`), { status, headers: { ...catalogHeaders, 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'private, no-store', 'X-Robots-Tag': 'noindex, nofollow' } });
+  if (!['GET', 'POST'].includes(request.method)) return new Response('Méthode non autorisée', { status: 405 });
+  const key = url.searchParams.get('cle') || '';
+  const row = env.DB && /^[0-9a-f]{48}$/.test(key) ? await env.DB.prepare('SELECT id, news_opt_out FROM nzonzi_accounts WHERE unsubscribe_token = ?').bind(key).first() : null;
+  if (!row) return respond('Lien invalide', '<p>Ce lien de désinscription n’est pas valable. Vous pouvez nous écrire à contact@mon-nzonzi.fr.</p>', 404);
+  if (request.method === 'POST') {
+    const origin = request.headers.get('Origin');
+    if (origin && origin !== url.origin) return respond('Action refusée', '<p>Origine de la demande non autorisée.</p>', 403);
+    const form = await request.formData().catch(() => null);
+    const resume = form?.get('action') === 'reprendre';
+    await env.DB.prepare('UPDATE nzonzi_accounts SET news_opt_out = ? WHERE id = ?').bind(resume ? 0 : 1, row.id).run();
+    return respond(resume ? 'C’est noté, merci !' : 'Désinscription confirmée',
+      resume ? '<p>Vous recevrez à nouveau le bilan du mois et nos petits rappels.</p>' : '<p>Vous ne recevrez plus le bilan du mois ni les relances. Les emails liés à vos demandes, réservations et à votre profil continuent d’arriver, car ils font partie du service.</p>');
+  }
+  const action = escapeHtml(url.pathname + '?cle=' + key);
+  return row.news_opt_out
+    ? respond('Désinscription confirmée', `<p>Vous ne recevez plus le bilan du mois ni les relances.</p><form method="post" action="${action}" style="margin-top:18px"><input type="hidden" name="action" value="reprendre"><button class="btn" type="submit">Recevoir à nouveau ces emails</button></form>`)
+    : respond('Se désinscrire', `<p>Vous ne souhaitez plus recevoir le bilan du mois ni les relances après une longue absence ? Les emails liés à vos demandes, réservations et à votre profil continueront d’arriver.</p><form method="post" action="${action}" style="margin-top:18px"><input type="hidden" name="action" value="arreter"><button class="btn" type="submit">Me désinscrire</button></form>`);
+}
+
 // Tâche quotidienne (worker/index.js, scheduled). Chaque partie est indépendante : une erreur n'empêche pas les autres.
 export async function nzonziFollowupCron(env, origin = SITE_ORIGIN, now = Date.now()) {
-  const done = { signup: 0, requests: 0, ceremonies: 0, digest: 0 };
+  const done = { signup: 0, requests: 0, ceremonies: 0, digest: 0, tips: 0, payments: 0, prepare: 0, firstMission: 0, monthly: 0, inactive: 0 };
   if (!env?.DB || !mailEnabled(env)) return done;
   const today = fuParisDay(now);
-  for (const step of [fuSignupReminders, fuRequestReminders, fuCeremonyReminders, fuMondayDigest]) {
+  for (const step of [fuSignupReminders, fuRequestReminders, fuCeremonyReminders, fuMondayDigest, fuTipsReminders, fuPaymentsReminders, fuPrepareReminders, fuFirstMission, fuMonthlyReport, fuInactiveReminders]) {
     try { await step(env, origin, now, today, done); } catch (error) { console.error('Suivi nzonzi', step.name, error?.message); }
   }
   return done;
 }
 
-// Motif de refus d'un profil (index dans PROFILE_REJECT_REASONS) ou '' si invalide.
-export function profileRejectReason(index) {
-  return Number.isInteger(index) && PROFILE_REJECT_REASONS[index] ? PROFILE_REJECT_REASONS[index] : '';
+// Motifs de refus (reject) ou de retrait (unpublish) d'un profil : liste, et libellé d'un index ('' si invalide).
+export const profileReasons = action => action === 'unpublish' ? PROFILE_REMOVE_REASONS : PROFILE_REJECT_REASONS;
+export function profileReason(action, index) {
+  const list = profileReasons(action);
+  return Number.isInteger(index) && list[index] ? list[index] : '';
 }
-export const profileRejectReasons = () => PROFILE_REJECT_REASONS;
-export const PROFILE_REJECT_OTHER = PROFILE_REJECT_REASONS.length - 1;   // « Autre motif » : commentaire obligatoire

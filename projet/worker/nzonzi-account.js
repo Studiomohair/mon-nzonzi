@@ -40,6 +40,8 @@ async function nzOpenSession(env, accountId) {
   const token = randomToken();
   const now = new Date();
   await env.DB.prepare('DELETE FROM nzonzi_sessions WHERE expires_at < ?').bind(now.toISOString()).run();
+  // Dernière connexion : sert à la relance après une longue absence (worker/followup.js).
+  await env.DB.prepare('UPDATE nzonzi_accounts SET last_login_at = ? WHERE id = ?').bind(now.toISOString(), accountId).run();
   await env.DB.prepare('INSERT INTO nzonzi_sessions (token_hash, account_id, created_at, expires_at) VALUES (?, ?, ?, ?)')
     .bind(await familySha256(token), accountId, now.toISOString(), new Date(now.getTime() + NZ_SESSION_DAYS * NZ_DAY_MS).toISOString()).run();
   return `${NZ_COOKIE}=${token}; Path=/; Max-Age=${NZ_SESSION_DAYS * 86400}; HttpOnly; Secure; SameSite=Lax`;

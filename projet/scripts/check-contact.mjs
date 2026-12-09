@@ -21,10 +21,15 @@ const profile = { firstName: 'Élodie', lastName: 'Nsimba', contactEmail: 'elodi
 
 // Alerte admin : une seule tant que le profil attend la validation.
 assert.equal((await api('/api/profil', 'nzonzi', 'PUT', profile)).status, 200);
-assert.equal(sent.length, 1);
+// Le nzonzi reçoit aussi un accusé de réception (N3, worker/followup.js).
+assert.equal(sent.length, 2);
 assert.deepEqual(sent[0].to, [{ email: 'admin@example.test' }]);
 assert.match(sent[0].subject, /Nouveau profil à valider : Élodie Nsimba/);
 assert.match(sent[0].textContent, /https:\/\/test\.example\/partenaire\/admin/);
+assert.deepEqual(sent[1].to, [{ email: 'elodie@example.test' }]);
+assert.equal(sent[1].subject, 'Nous avons bien reçu votre profil');
+assert.match(sent[1].textContent, /sous 48 h/);
+sent.splice(1);
 assert.equal((await api('/api/profil', 'nzonzi', 'PUT', { ...profile, city: 'Ivry' })).status, 200);
 assert.equal(sent.length, 1);
 // Sans clé Brevo : aucune alerte, l'enregistrement fonctionne.
