@@ -358,6 +358,11 @@ input::placeholder,textarea::placeholder{color:#8A8472}
 .panel{border:1px solid var(--line)}
 .empty{padding:40px 24px;text-align:center;background:var(--blanc);border:0}
 .empty p{margin:10px auto 20px;color:var(--muted);max-width:46ch}
+.soon .method{padding:clamp(48px,7vw,80px) 0 0}
+.soon .directory{padding:clamp(40px,6vw,64px) 0 72px}
+.soon-date{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;margin:22px 0 26px}
+.soon-day{font-size:clamp(20px,2.2vw,26px);font-weight:600;color:var(--blanc)}
+.soon-count{border-radius:999px;background:var(--bordeaux);color:#fff;padding:6px 14px;font-size:14px;font-weight:500}
 .recruit{border-radius:28px;overflow:hidden;background:var(--bordeaux);color:var(--blanc)}
 .recruit-copy{padding:clamp(28px,5vw,56px)}
 .recruit .kicker{color:var(--blanc);opacity:.9}
@@ -721,7 +726,7 @@ document.addEventListener('click', e => { for (const d of document.querySelector
 document.addEventListener('keydown', e => { if (e.key === 'Escape') for (const d of document.querySelectorAll('.nav-login[open]')) { d.open = false; d.querySelector('summary').focus(); } });
 </script>`;
 function layout(title, main, options = {}) {
-  const { space = false, seo = null } = options;
+  const { space = false, seo = null, closed = false } = options;
   const fullTitle = seo?.fullTitle || `${title} · Mon Nzonzi`;
   const links = space
     ? space === 'admin'
@@ -729,7 +734,10 @@ function layout(title, main, options = {}) {
       ? `<a href="/">Voir les nzonzi</a><a class="btn secondary" href="/cdn-cgi/access/logout">Se déconnecter</a>`
       // Espace nzonzi : compte avec mot de passe (worker/nzonzi-account.js).
       : `<a href="/">Voir les nzonzi</a><form method="post" action="/partenaire/deconnexion" class="nav-logout"><button class="btn secondary" type="submit">Se déconnecter</button></form>`
-    : `<a href="/#nzonzi">Les nzonzi</a><a href="/#comment">Comment ça marche</a><a href="/blog">Blog</a><a href="/a-propos">À propos</a>${loginMenu}<a class="btn secondary nav-partner" href="/partenaire/inscription">Vous êtes nzonzi ?</a>`;
+    : closed
+      // Site fermé avant l'ouverture : seulement ce qui reste accessible.
+      ? `<a href="/blog">Blog</a>${loginMenu}<a class="btn secondary nav-partner" href="/partenaire/inscription">Vous êtes nzonzi ?</a>`
+      : `<a href="/#nzonzi">Les nzonzi</a><a href="/#comment">Comment ça marche</a><a href="/blog">Blog</a><a href="/a-propos">À propos</a>${loginMenu}<a class="btn secondary nav-partner" href="/partenaire/inscription">Vous êtes nzonzi ?</a>`;
   return `<!doctype html>
 <html lang="fr">
 <head>
@@ -751,7 +759,7 @@ ${seoTags(fullTitle, seo)}
   <div class="nav-links">${links}</div>
 </nav></header>
 ${main}
-<footer><div class="shell"><a class="brand" href="/" aria-label="Mon Nzonzi, accueil">${brandLogo(true)}</a><span>Une parole qui rassemble.</span><span class="footer-links"><a class="social" href="https://www.instagram.com/monnzonzi/" target="_blank" rel="noopener" aria-label="Mon Nzonzi sur Instagram">${icon('instagram')}<span>@monnzonzi</span></a><a href="/a-propos">À propos</a><a href="/faq">FAQ</a><a href="/blog">Blog</a><a href="/famille">Espace famille</a><a href="/partenaire">Espace nzonzi</a></span>
+<footer><div class="shell"><a class="brand" href="/" aria-label="Mon Nzonzi, accueil">${brandLogo(true)}</a><span>Une parole qui rassemble.</span><span class="footer-links"><a class="social" href="https://www.instagram.com/monnzonzi/" target="_blank" rel="noopener" aria-label="Mon Nzonzi sur Instagram">${icon('instagram')}<span>@monnzonzi</span></a>${closed ? '' : '<a href="/a-propos">À propos</a><a href="/faq">FAQ</a>'}<a href="/blog">Blog</a><a href="/famille">Espace famille</a><a href="/partenaire">Espace nzonzi</a></span>
 <nav class="legal-links" aria-label="Informations légales"><a href="/mentions-legales">Mentions légales</a><a href="/confidentialite">Confidentialité</a><a href="/cgu">Conditions d’utilisation</a></nav></div></footer>
 </body></html>`;
 }
@@ -1828,6 +1836,62 @@ const legalPages = {
   <h2>7. Modifications et droit applicable</h2>
   <p>Ces conditions peuvent évoluer. La version en vigueur est celle publiée sur cette page. Elles sont soumises au droit français.</p>`),
 };
+
+// Page « Bientôt disponible » (9/12/2026) : avant l'ouverture, l'accueil, les fiches, la FAQ et « À propos »
+// affichent cette page. Le blog, les pages légales, les espaces famille / nzonzi, l'admin, les paiements et l'API
+// restent ouverts. Ouverture automatique le 15/12/2026 à minuit (heure de Paris).
+// Secret SITE_FERME : « oui » garde le site fermé après la date, « non » l'ouvre tout de suite.
+// Sans secret, seul le domaine mon-nzonzi.fr est fermé (les aperçus et les tests voient le site normal).
+export const SITE_OPENING = '2026-12-15T00:00:00+01:00';
+const CLOSED_PATHS = new Set(['/', '/index.html', '/faq', '/a-propos']);
+export function siteClosed(request, env, now = Date.now()) {
+  const url = new URL(request.url);
+  if (!CLOSED_PATHS.has(url.pathname) && !url.pathname.startsWith('/nzonzi/')) return false;
+  const flag = String(env?.SITE_FERME || '').trim().toLowerCase();
+  if (flag === 'non') return false;
+  if (flag === 'oui') return true;
+  return /(^|\.)mon-nzonzi\.fr$/.test(url.hostname) && now < Date.parse(SITE_OPENING);
+}
+// Réponse 503 + Retry-After : Google comprend que la fermeture est temporaire et garde les pages déjà indexées.
+export function comingSoonResponse(request, now = Date.now()) {
+  const opening = Date.parse(SITE_OPENING);
+  const retry = Math.max(3600, Math.round((opening - now) / 1000));
+  return new Response(request.method === 'HEAD' ? null : comingSoonPage(now), { status: 503, headers: { ...catalogHeaders, 'Cache-Control': 'no-store', 'Retry-After': String(retry), 'Content-Type': 'text/html; charset=utf-8' } });
+}
+export function comingSoonPage(now = Date.now()) {
+  const days = Math.ceil((Date.parse(SITE_OPENING) - now) / 864e5);
+  const countdown = days > 1 ? `Plus que ${days} jours` : days === 1 ? 'Ouverture demain' : 'Ouverture imminente';
+  return layout('Bientôt disponible', `<main id="main" class="soon">
+<section class="hero" aria-labelledby="soon-title"><div class="shell">
+  <div class="hero-copy"><p class="kicker">Bientôt disponible</p>
+  <h1 id="soon-title">Mon Nzonzi ouvre le <strong>15 décembre</strong>.</h1>
+  <p class="lead">Mon Nzonzi met en relation les familles et les nzonzi, les porte-paroles qui parlent au nom de la famille aux fiançailles et à la cérémonie de dot. Bientôt, vous pourrez trouver un nzonzi qui parle vos langues et connaît vos coutumes, près de chez vous.</p>
+  <p class="soon-date"><span class="soon-day">Mardi 15 décembre 2026</span><span class="soon-count">${countdown}</span></p>
+  <div class="hero-actions"><a class="btn light" href="/partenaire/inscription">Je suis nzonzi, je m’inscris ${icon('arrow')}</a><a class="link" href="/blog">Lire le blog</a></div></div>
+  <figure class="hero-art">${motionScene}<figcaption>Une parole qui rassemble.</figcaption></figure>
+</div></section>
+<section class="method" aria-labelledby="soon-how"><div class="shell">
+  <div class="section-heading"><p class="kicker">Dès l’ouverture</p><h2 id="soon-how">Ce que vous <strong>pourrez faire</strong></h2></div>
+  <ol class="steps">
+    <li><h3>Cherchez</h3><p>Des nzonzi près de chez vous, par région, langue ou communauté.</p></li>
+    <li><h3>Choisissez</h3><p>Des profils vérifiés par notre équipe, avec leur forfait fiançailles + dot.</p></li>
+    <li><h3>Contactez</h3><p>Échangez avec le nzonzi pour préparer votre cérémonie.</p></li>
+  </ol>
+</div></section>
+<section class="directory" aria-labelledby="recruit-title"><div class="shell"><div class="recruit">
+  <div class="recruit-copy"><p class="kicker">Vous êtes nzonzi ?</p>
+  <h3 id="recruit-title">Inscrivez-vous <strong>avant l’ouverture</strong>.</h3>
+  <p>Vous portez la parole des familles aux fiançailles ou à la dot ? Créez votre profil dès maintenant : il sera visible des familles le jour de l’ouverture.</p>
+  <ul class="recruit-points">
+    <li>${icon('check')} Inscription gratuite, sans engagement</li>
+    <li>${icon('check')} Vous fixez votre forfait fiançailles + dot</li>
+    <li>${icon('check')} Profil vérifié par notre équipe avant publication</li>
+  </ul>
+  <a class="btn light" href="/partenaire/inscription">Créer mon compte nzonzi ${icon('arrow')}</a></div>
+  <p class="recruit-family">Vous êtes une famille ? Rendez-vous le 15 décembre. D’ici là, suivez-nous sur <a href="https://www.instagram.com/monnzonzi/" target="_blank" rel="noopener">Instagram</a> ou lisez <a href="/blog">notre blog</a>.</p>
+</div></div></section>
+</main>`, { closed: true });
+}
 
 export async function catalog(request, env, regions) {
   const url = new URL(request.url);
