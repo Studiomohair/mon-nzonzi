@@ -376,7 +376,7 @@ input::placeholder,textarea::placeholder{color:#8A8472}
 .invite-card .more{color:#fff;font-weight:600;display:inline-flex;align-items:center;gap:6px;margin-top:8px}
 .invite-card .more svg{width:18px;height:18px}
 
-.trust{padding:40px 0 0}
+.trust{padding:0 0 80px}
 .trust-list{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:20px;margin:0;padding:0;list-style:none}
 .trust-list li{display:flex;gap:14px;align-items:flex-start;background:var(--card);border:1px solid var(--line);border-radius:22px;padding:20px}
 .trust-icon{display:grid;place-items:center;flex:none;width:44px;height:44px;border-radius:50%;background:var(--bordeaux);color:#fff}
@@ -392,13 +392,15 @@ input::placeholder,textarea::placeholder{color:#8A8472}
 .about-page a.btn.secondary:hover{color:var(--paper)}
 .method{padding:0 0 80px}
 .about{padding:0 0 80px}
-.about-grid{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:56px;align-items:start}
+.about-grid>div{max-width:820px}
 .about h2{margin:4px 0 16px}
 .about p{font-weight:300}
 .about p+p{margin-top:12px}
 .about a{color:var(--bordeaux);font-weight:500;text-underline-offset:3px}
-.faq.home-faq>h2{font-weight:250;margin:30px 0 0}
-.home-faq h3:first-of-type{margin-top:16px}
+.faq-page .faq h2{font-size:clamp(20px,2vw,24px);font-weight:600;margin:32px 0 8px}
+.faq-page h1 strong{color:var(--bordeaux)}
+.faq-more{margin-top:36px}
+.faq-page a.btn{color:#fff}
 .method .section-heading{text-align:left}
 .steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px;margin:0;padding:0;list-style:none;counter-reset:step}
 .steps li{border-top:2px solid var(--brun);padding-top:20px;counter-increment:step}
@@ -669,9 +671,8 @@ legend span{display:grid;place-items:center;width:34px;height:34px;border-radius
   .hero-art figcaption{font-size:11px;bottom:10px;left:10px;padding:6px 10px}.motion-replay{right:8px;bottom:8px}
   .directory{padding:48px 0}
   .method,.join{padding-bottom:48px}
-  .trust{padding-top:28px}
-  .filters,.profile-head,.profile-layout,.cards,.trust-list,.steps,.about-grid,fieldset{grid-template-columns:1fr}
-  .about-grid{gap:32px}
+  .trust{padding-bottom:48px}
+  .filters,.profile-head,.profile-layout,.cards,.trust-list,.steps,fieldset{grid-template-columns:1fr}
   .about{padding-bottom:48px}
   .filters{padding:12px}
   .filters .btn{width:100%}
@@ -750,7 +751,7 @@ ${seoTags(fullTitle, seo)}
   <div class="nav-links">${links}</div>
 </nav></header>
 ${main}
-<footer><div class="shell"><a class="brand" href="/" aria-label="Mon Nzonzi, accueil">${brandLogo(true)}</a><span>Une parole qui rassemble.</span><span class="footer-links"><a class="social" href="https://www.instagram.com/monnzonzi/" target="_blank" rel="noopener" aria-label="Mon Nzonzi sur Instagram">${icon('instagram')}<span>@monnzonzi</span></a><a href="/a-propos">À propos</a><a href="/blog">Blog</a><a href="/famille">Espace famille</a><a href="/partenaire">Espace nzonzi</a></span>
+<footer><div class="shell"><a class="brand" href="/" aria-label="Mon Nzonzi, accueil">${brandLogo(true)}</a><span>Une parole qui rassemble.</span><span class="footer-links"><a class="social" href="https://www.instagram.com/monnzonzi/" target="_blank" rel="noopener" aria-label="Mon Nzonzi sur Instagram">${icon('instagram')}<span>@monnzonzi</span></a><a href="/a-propos">À propos</a><a href="/faq">FAQ</a><a href="/blog">Blog</a><a href="/famille">Espace famille</a><a href="/partenaire">Espace nzonzi</a></span>
 <nav class="legal-links" aria-label="Informations légales"><a href="/mentions-legales">Mentions légales</a><a href="/confidentialite">Confidentialité</a><a href="/cgu">Conditions d’utilisation</a></nav></div></footer>
 </body></html>`;
 }
@@ -820,7 +821,6 @@ function directoryPage(filters, regions, profiles, payments = false) {
     });
   </script>
 </div></section>
-${trustStrip(payments)}
 <section class="directory" id="nzonzi" aria-labelledby="directory-title"><div class="shell">
   <div class="section-heading"><p class="kicker">L’annuaire</p><h2 id="directory-title">Les <strong>nzonzi</strong></h2><p>Chaque profil est vérifié par notre équipe avant d’être publié.</p></div>
   <form class="filters" role="search" action="/#nzonzi" method="get" aria-label="Rechercher un nzonzi">
@@ -840,13 +840,12 @@ ${trustStrip(payments)}
     <li><h3>Contactez</h3><p>Échangez avec le nzonzi pour préparer votre cérémonie.</p></li>
   </ol>
 </div></section>
+${trustStrip(payments)}
 <section class="about" aria-labelledby="about-title"><div class="shell about-grid">
   <div><p class="kicker">Fiançailles et dot</p><h2 id="about-title">Le nzonzi, <strong>porte-parole</strong> de votre famille</h2>
     <p>Dans les familles congolaises, ce sont les nzonzi qui parlent au nom des familles pendant les <a href="/blog/fiancailles-congolaises-pre-dot">fiançailles</a> (on dit aussi présentation ou pré-dot) et la <a href="/blog/la-dot-c-est-quoi">cérémonie de la dot</a>. Ils présentent la famille, discutent la liste de la dot et mènent la négociation avec respect. Cet art de la parole porte un nom : le <a href="/blog/c-est-quoi-le-kinzonzi">kinzonzi</a>.</p>
     <p>Loin du pays, l’oncle ou l’aîné qui tenait ce rôle n’est pas toujours là. Mon Nzonzi vous aide à trouver un nzonzi qui parle vos langues (lingala, kikongo, tshiluba, swahili, français…) et connaît vos coutumes. La plupart des familles gardent le même nzonzi des fiançailles à la dot.</p>
-    <p><a href="/blog/c-est-quoi-un-nzonzi">En savoir plus sur le rôle du nzonzi</a></p></div>
-  <div class="faq home-faq"><h2 id="home-faq-title">Questions <strong>fréquentes</strong></h2>
-    ${homeFaq.map(item => `<h3>${escapeHtml(item.q)}</h3><p>${escapeHtml(item.a)}</p>`).join('')}</div>
+    <p><a href="/blog/c-est-quoi-un-nzonzi">En savoir plus sur le rôle du nzonzi</a> · <a href="/faq">Questions fréquentes</a></p></div>
 </div></section>
 ${blogTeaser()}
 ${profiles.length ? `<section class="join" aria-labelledby="join-title"><div class="shell">
@@ -855,7 +854,6 @@ ${profiles.length ? `<section class="join" aria-labelledby="join-title"><div cla
 </div></section>` : ''}
 </main>`, { seo: { path: '/', fullTitle: 'Mon Nzonzi · Trouver un nzonzi pour vos fiançailles et votre dot', description: 'Trouvez un nzonzi, porte-parole de votre famille pour les fiançailles et la cérémonie de dot : profils vérifiés, langues, coutumes et prix affichés, près de chez vous.', jsonLd: [
     { '@context': 'https://schema.org', '@type': 'WebSite', name: 'Mon Nzonzi', url: SITE_ORIGIN + '/', inLanguage: 'fr-FR', publisher },
-    { '@context': 'https://schema.org', '@type': 'FAQPage', mainEntity: homeFaq.map(item => ({ '@type': 'Question', name: item.q, acceptedAnswer: { '@type': 'Answer', text: item.a } })) },
   ] } });
 }
 
@@ -889,7 +887,21 @@ function aboutPage() {
   ] } });
 }
 
-// Questions fréquentes de l'accueil (affichées et en données structurées FAQPage).
+// Page /faq (liée depuis le pied de page) : questions affichées et en données structurées FAQPage.
+function faqPage() {
+  const description = 'Questions fréquentes sur Mon Nzonzi : rôle du nzonzi, prix, fiançailles et dot, contact et vérification des profils.';
+  return layout('Questions fréquentes', `<main class="legal faq-page" id="main"><div class="shell">
+  <p class="kicker">FAQ</p>
+  <h1>Questions <strong>fréquentes</strong></h1>
+  <div class="faq">${homeFaq.map(item => `<h2>${escapeHtml(item.q)}</h2><p>${escapeHtml(item.a)}</p>`).join('')}</div>
+  <p class="faq-more">Une autre question ? Écrivez-nous à <a href="mailto:contact@mon-nzonzi.fr">contact@mon-nzonzi.fr</a>.</p>
+  <div class="about-actions"><a class="btn" href="/#nzonzi">Trouver un nzonzi ${icon('arrow')}</a></div>
+</div></main>`, { seo: { path: '/faq', description, jsonLd: [
+    { '@context': 'https://schema.org', '@type': 'FAQPage', mainEntity: homeFaq.map(item => ({ '@type': 'Question', name: item.q, acceptedAnswer: { '@type': 'Answer', text: item.a } })) },
+    breadcrumbs([['Accueil', '/'], ['Questions fréquentes', '/faq']]),
+  ] } });
+}
+// Questions fréquentes (page /faq).
 const homeFaq = [
   { q: 'Qu’est-ce qu’un nzonzi ?', a: 'Le nzonzi est le porte-parole d’une famille congolaise pendant les fiançailles et la cérémonie de dot. Il présente la famille, discute la liste de la dot et mène la négociation avec le nzonzi de l’autre famille, dans le respect des coutumes.' },
   { q: 'Combien coûte un nzonzi ?', a: 'Chaque nzonzi fixe librement son forfait pour les fiançailles et la dot. Le prix affiché sur sa fiche inclut la commission de Mon Nzonzi. Pour une seule des deux cérémonies, le nzonzi adapte son prix en répondant à votre demande.' },
@@ -971,7 +983,7 @@ function blogTeaser() {
 // Plan du site pour les moteurs de recherche (pages publiques seulement).
 function sitemap(profiles) {
   const latest = blogArticles.map(article => article.updated || article.published).sort().at(-1);
-  const entries = [['/', null], ['/a-propos', null], ['/blog', latest], ...blogArticles.map(article => ['/blog/' + article.slug, article.updated || article.published]), ...profiles.map(profile => ['/nzonzi/' + profile.slug, null])];
+  const entries = [['/', null], ['/a-propos', null], ['/faq', null], ['/blog', latest], ...blogArticles.map(article => ['/blog/' + article.slug, article.updated || article.published]), ...profiles.map(profile => ['/nzonzi/' + profile.slug, null])];
   return `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
 ${entries.map(([path, date]) => `  <url><loc>${SITE_ORIGIN}${escapeHtml(path)}</loc>${date ? `<lastmod>${date}</lastmod>` : ''}</url>`).join('\n')}
@@ -1842,6 +1854,10 @@ export async function catalog(request, env, regions) {
     const article = pathname === '/blog' ? null : blogArticles.find(entry => pathname === '/blog/' + entry.slug);
     if (pathname !== '/blog' && !article) return catalogResponse(request.method === 'HEAD' ? null : layout('Article introuvable', '<main class="article" id="main"><div class="shell"><h1>Article introuvable</h1><a class="back" href="/blog">Tous les articles</a></div></main>'), 404);
     return catalogResponse(request.method === 'HEAD' ? null : article ? articlePage(article) : blogIndexPage());
+  }
+  if (pathname === '/faq') {
+    if (!isRead) return new Response(null, { status: 405, headers: catalogHeaders });
+    return catalogResponse(request.method === 'HEAD' ? null : faqPage());
   }
   if (pathname === '/a-propos') {
     if (!isRead) return new Response(null, { status: 405, headers: catalogHeaders });
