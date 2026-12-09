@@ -94,6 +94,11 @@ const glyphs = {
   instagram: '<rect x="3.5" y="3.5" width="17" height="17" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.2" cy="6.8" r=".9" fill="currentColor" stroke="none"/>',
   check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
   lock: '<rect x="6" y="10" width="12" height="10" rx="2"/><path d="M9 10V7a3 3 0 0 1 6 0v3"/>',
+  shield: '<path d="M12 3 5 6v5c0 4.5 3 8.3 7 10 4-1.7 7-5.5 7-10V6l-7-3Z"/><path d="m9 12 2 2 4-4"/>',
+  star: '<path d="m12 4 2.4 5 5.4.6-4 3.7 1.1 5.3L12 16l-4.8 2.6 1.1-5.3-4-3.7 5.4-.6L12 4Z"/>',
+  card: '<rect x="3" y="5.5" width="18" height="13" rx="2.5"/><path d="M3 10h18M7 15h4"/>',
+  mail: '<rect x="3.5" y="5.5" width="17" height="13" rx="2.5"/><path d="m4 7 8 6 8-6"/>',
+  gift: '<rect x="4" y="9" width="16" height="11" rx="1.5"/><path d="M3 9h18M12 9v11M12 9c-1-3-5-4-5.5-2S9 9 12 9Zm0 0c1-3 5-4 5.5-2S15 9 12 9Z"/>',
 };
 function icon(name) {
   return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + glyphs[name] + '</svg>';
@@ -371,6 +376,20 @@ input::placeholder,textarea::placeholder{color:#8A8472}
 .invite-card .more{color:#fff;font-weight:600;display:inline-flex;align-items:center;gap:6px;margin-top:8px}
 .invite-card .more svg{width:18px;height:18px}
 
+.trust{padding:40px 0 0}
+.trust-list{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:20px;margin:0;padding:0;list-style:none}
+.trust-list li{display:flex;gap:14px;align-items:flex-start;background:var(--card);border:1px solid var(--line);border-radius:22px;padding:20px}
+.trust-icon{display:grid;place-items:center;flex:none;width:44px;height:44px;border-radius:50%;background:var(--bordeaux);color:#fff}
+.trust-icon svg{width:22px;height:22px}
+.trust h3{font-size:17px;font-weight:600;margin:0 0 4px}
+.trust p{margin:0;color:var(--muted);font-size:15px;font-weight:300}
+.trust a{color:var(--bordeaux);font-weight:500;overflow-wrap:anywhere}
+.about-page h1 strong{color:var(--bordeaux)}
+.about-page .lead{font-size:clamp(19px,2vw,22px);margin-bottom:18px}
+.about-actions{margin-top:32px;display:flex;flex-wrap:wrap;gap:12px}
+.about-page a.btn:not(.secondary){color:#fff}
+.about-page a.btn.secondary{color:var(--ink)}
+.about-page a.btn.secondary:hover{color:var(--paper)}
 .method{padding:0 0 80px}
 .about{padding:0 0 80px}
 .about-grid{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:56px;align-items:start}
@@ -627,7 +646,7 @@ legend span{display:grid;place-items:center;width:34px;height:34px;border-radius
 @media(max-width:960px){
   .shell{width:calc(100% - 48px)}
   .filters{grid-template-columns:1fr 1fr}
-  .cards{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .cards,.trust-list{grid-template-columns:repeat(2,minmax(0,1fr))}
   .nav-links{gap:18px}
   .space-grid{grid-template-columns:1fr}
   .dash-grid{grid-template-columns:1fr 1fr}
@@ -650,7 +669,8 @@ legend span{display:grid;place-items:center;width:34px;height:34px;border-radius
   .hero-art figcaption{font-size:11px;bottom:10px;left:10px;padding:6px 10px}.motion-replay{right:8px;bottom:8px}
   .directory{padding:48px 0}
   .method,.join{padding-bottom:48px}
-  .filters,.profile-head,.profile-layout,.cards,.steps,.about-grid,fieldset{grid-template-columns:1fr}
+  .trust{padding-top:28px}
+  .filters,.profile-head,.profile-layout,.cards,.trust-list,.steps,.about-grid,fieldset{grid-template-columns:1fr}
   .about-grid{gap:32px}
   .about{padding-bottom:48px}
   .filters{padding:12px}
@@ -708,7 +728,7 @@ function layout(title, main, options = {}) {
       ? `<a href="/">Voir les nzonzi</a><a class="btn secondary" href="/cdn-cgi/access/logout">Se déconnecter</a>`
       // Espace nzonzi : compte avec mot de passe (worker/nzonzi-account.js).
       : `<a href="/">Voir les nzonzi</a><form method="post" action="/partenaire/deconnexion" class="nav-logout"><button class="btn secondary" type="submit">Se déconnecter</button></form>`
-    : `<a href="/#nzonzi">Les nzonzi</a><a href="/#comment">Comment ça marche</a><a href="/blog">Blog</a>${loginMenu}<a class="btn secondary nav-partner" href="/partenaire/inscription">Vous êtes nzonzi ?</a>`;
+    : `<a href="/#nzonzi">Les nzonzi</a><a href="/#comment">Comment ça marche</a><a href="/blog">Blog</a><a href="/a-propos">À propos</a>${loginMenu}<a class="btn secondary nav-partner" href="/partenaire/inscription">Vous êtes nzonzi ?</a>`;
   return `<!doctype html>
 <html lang="fr">
 <head>
@@ -730,7 +750,7 @@ ${seoTags(fullTitle, seo)}
   <div class="nav-links">${links}</div>
 </nav></header>
 ${main}
-<footer><div class="shell"><a class="brand" href="/" aria-label="Mon Nzonzi, accueil">${brandLogo(true)}</a><span>Une parole qui rassemble.</span><span class="footer-links"><a class="social" href="https://www.instagram.com/monnzonzi/" target="_blank" rel="noopener" aria-label="Mon Nzonzi sur Instagram">${icon('instagram')}<span>@monnzonzi</span></a><a href="/blog">Blog</a><a href="/famille">Espace famille</a><a href="/partenaire">Espace nzonzi</a></span>
+<footer><div class="shell"><a class="brand" href="/" aria-label="Mon Nzonzi, accueil">${brandLogo(true)}</a><span>Une parole qui rassemble.</span><span class="footer-links"><a class="social" href="https://www.instagram.com/monnzonzi/" target="_blank" rel="noopener" aria-label="Mon Nzonzi sur Instagram">${icon('instagram')}<span>@monnzonzi</span></a><a href="/a-propos">À propos</a><a href="/blog">Blog</a><a href="/famille">Espace famille</a><a href="/partenaire">Espace nzonzi</a></span>
 <nav class="legal-links" aria-label="Informations légales"><a href="/mentions-legales">Mentions légales</a><a href="/confidentialite">Confidentialité</a><a href="/cgu">Conditions d’utilisation</a></nav></div></footer>
 </body></html>`;
 }
@@ -751,7 +771,7 @@ function card(profile, query) {
     <span class="more" aria-hidden="true">Voir le profil ${icon('arrow')}</span></div></div>
   </article>`;
 }
-function directoryPage(filters, regions, profiles) {
+function directoryPage(filters, regions, profiles, payments = false) {
   const { q, region, communaute } = filters;
   const words = normalize(q).split(/\s+/).filter(Boolean);
   const filtered = profiles.filter(profile => {
@@ -800,6 +820,7 @@ function directoryPage(filters, regions, profiles) {
     });
   </script>
 </div></section>
+${trustStrip(payments)}
 <section class="directory" id="nzonzi" aria-labelledby="directory-title"><div class="shell">
   <div class="section-heading"><p class="kicker">L’annuaire</p><h2 id="directory-title">Les <strong>nzonzi</strong></h2><p>Chaque profil est vérifié par notre équipe avant d’être publié.</p></div>
   <form class="filters" role="search" action="/#nzonzi" method="get" aria-label="Rechercher un nzonzi">
@@ -835,6 +856,36 @@ ${profiles.length ? `<section class="join" aria-labelledby="join-title"><div cla
 </main>`, { seo: { path: '/', fullTitle: 'Mon Nzonzi · Trouver un nzonzi pour vos fiançailles et votre dot', description: 'Trouvez un nzonzi, porte-parole de votre famille pour les fiançailles et la cérémonie de dot : profils vérifiés, langues, coutumes et prix affichés, près de chez vous.', jsonLd: [
     { '@context': 'https://schema.org', '@type': 'WebSite', name: 'Mon Nzonzi', url: SITE_ORIGIN + '/', inLanguage: 'fr-FR', publisher },
     { '@context': 'https://schema.org', '@type': 'FAQPage', mainEntity: homeFaq.map(item => ({ '@type': 'Question', name: item.q, acceptedAnswer: { '@type': 'Answer', text: item.a } })) },
+  ] } });
+}
+
+// Bandeau de réassurance de l'accueil. Le paiement sécurisé n'est annoncé que si les paiements sont ouverts à tous.
+function trustStrip(payments) {
+  const items = [
+    ['shield', 'Profils vérifiés', 'Chaque nzonzi est relu et validé par notre équipe avant d’apparaître sur le site.'],
+    payments
+      ? ['card', 'Paiement sécurisé', 'Paiement par carte avec Stripe. L’argent est versé au nzonzi seulement après la cérémonie, une fois confirmée par la famille.']
+      : ['gift', 'Gratuit et sans engagement', 'Envoyer une demande à un nzonzi est gratuit et ne vous engage à rien.'],
+    ['star', 'Avis vérifiés', 'Seules les familles accompagnées par un nzonzi peuvent laisser un avis.'],
+    ['mail', 'Une équipe à l’écoute', 'Une question ? Écrivez-nous à <a href="mailto:contact@mon-nzonzi.fr">contact@mon-nzonzi.fr</a>.'],
+  ];
+  return `<section class="trust" aria-labelledby="trust-title"><div class="shell">
+  <h2 id="trust-title" class="sr-only">En toute confiance</h2>
+  <ul class="trust-list">${items.map(([name, title, text]) => `<li><span class="trust-icon">${icon(name)}</span><div><h3>${title}</h3><p>${text}</p></div></li>`).join('')}</ul>
+</div></section>`;
+}
+function aboutPage() {
+  const description = 'Mon Nzonzi est la plateforme pensée pour la diaspora qui met en relation les familles et les nzonzi pour les fiançailles et la dot.';
+  return layout('À propos', `<main class="legal about-page" id="main"><div class="shell">
+  <p class="kicker">À propos</p>
+  <h1>À propos de <strong>Mon Nzonzi</strong></h1>
+  <p class="lead">${description}</p>
+  <p>Elle est née d’une volonté simple : perpétuer nos traditions auprès de la nouvelle génération, pour que rien ne se perde.</p>
+  <p>Loin du pays, il n’est pas toujours facile de trouver la bonne personne pour porter la parole de sa famille. Sur Mon Nzonzi, vous trouvez un nzonzi vérifié, vous consultez les avis d’autres familles et vous lui écrivez directement.</p>
+  <div class="hero-actions about-actions"><a class="btn" href="/#nzonzi">Trouver un nzonzi ${icon('arrow')}</a><a class="btn secondary" href="/partenaire/inscription">Devenir nzonzi</a></div>
+</div></main>`, { seo: { path: '/a-propos', description, jsonLd: [
+    { '@context': 'https://schema.org', '@type': 'AboutPage', name: 'À propos de Mon Nzonzi', url: SITE_ORIGIN + '/a-propos', inLanguage: 'fr-FR', description, publisher },
+    breadcrumbs([['Accueil', '/'], ['À propos', '/a-propos']]),
   ] } });
 }
 
@@ -920,7 +971,7 @@ function blogTeaser() {
 // Plan du site pour les moteurs de recherche (pages publiques seulement).
 function sitemap(profiles) {
   const latest = blogArticles.map(article => article.updated || article.published).sort().at(-1);
-  const entries = [['/', null], ['/blog', latest], ...blogArticles.map(article => ['/blog/' + article.slug, article.updated || article.published]), ...profiles.map(profile => ['/nzonzi/' + profile.slug, null])];
+  const entries = [['/', null], ['/a-propos', null], ['/blog', latest], ...blogArticles.map(article => ['/blog/' + article.slug, article.updated || article.published]), ...profiles.map(profile => ['/nzonzi/' + profile.slug, null])];
   return `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
 ${entries.map(([path, date]) => `  <url><loc>${SITE_ORIGIN}${escapeHtml(path)}</loc>${date ? `<lastmod>${date}</lastmod>` : ''}</url>`).join('\n')}
@@ -1792,6 +1843,10 @@ export async function catalog(request, env, regions) {
     if (pathname !== '/blog' && !article) return catalogResponse(request.method === 'HEAD' ? null : layout('Article introuvable', '<main class="article" id="main"><div class="shell"><h1>Article introuvable</h1><a class="back" href="/blog">Tous les articles</a></div></main>'), 404);
     return catalogResponse(request.method === 'HEAD' ? null : article ? articlePage(article) : blogIndexPage());
   }
+  if (pathname === '/a-propos') {
+    if (!isRead) return new Response(null, { status: 405, headers: catalogHeaders });
+    return catalogResponse(request.method === 'HEAD' ? null : aboutPage());
+  }
   const legal = legalPages[pathname];
   if (legal) {
     if (!isRead) return new Response(null, { status: 405, headers: catalogHeaders });
@@ -1803,7 +1858,7 @@ export async function catalog(request, env, regions) {
   const filters = filterState(url.searchParams, regions, profiles);
   if (pathname === '/' || pathname === '/index.html') {
     if (!isRead) return new Response(null, { status: 405, headers: catalogHeaders });
-    return catalogResponse(request.method === 'HEAD' ? null : directoryPage(filters, regions, profiles));
+    return catalogResponse(request.method === 'HEAD' ? null : directoryPage(filters, regions, profiles, paymentsPublic(env)));
   }
   const profile = profiles.find(entry => pathname === '/nzonzi/' + entry.slug);
   if (!profile) return catalogResponse(request.method === 'HEAD' ? null : layout('Profil introuvable', '<main class="profile" id="main"><div class="shell"><h1>Profil introuvable</h1><a class="back" href="/#nzonzi">Retour aux profils</a></div></main>'), 404);
