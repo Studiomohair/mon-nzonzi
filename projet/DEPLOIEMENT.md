@@ -242,3 +242,12 @@ Cloudflare ne garantit qu'environ 31 jours d'historique détaillé sur l'offre g
 - Profil envoyé ou modifié : accusé de réception au nzonzi (« sous 48 h »). Retrait de l'annuaire dans l'admin : motif obligatoire (`PROFILE_REMOVE_REASONS`), email au nzonzi.
 - Tâche quotidienne : conseils 3 jours après la mise en ligne si le profil peut être enrichi (une fois) ; « activez vos paiements » quand `PAYMENTS_ENABLED=true` (2 envois au plus, à 7 jours) ; préparation 30 jours avant une cérémonie payée ; merci après le premier versement d'une réservation ; le 1er du mois, bilan du mois écoulé s'il y a eu au moins une visite ; relance après 60 puis 120 jours sans connexion (pas le 1er du mois).
 - Bilan du mois et relances d'inactivité : lien de désinscription en un clic (`/partenaire/emails?cle=…`, en-têtes `List-Unsubscribe`), avec possibilité de se réabonner. Les emails de service ne sont pas concernés. Politique de confidentialité mise à jour.
+
+## Suivi des familles par email (09/12/2026, lot 1)
+- Code : partie « familles » de `worker/followup.js` ; bienvenue dans `worker/family.js` ; annulation faute de paiement dans `worker/payments.js`. Migration `0015_family_followup.sql` (`family_accounts.origin_path`, `reviews.reminder_token_hash`), appliquée automatiquement au déploiement.
+- Bienvenue (F1) juste après le code, si la famille ne vient pas d'une fiche ; sinon, une ligne de bienvenue est ajoutée à la confirmation de sa première demande.
+- « Prénom a bien reçu votre demande » (E4) : même déclencheur qu'avant, désormais à la charte.
+- Tâche quotidienne (8 h UTC) : code jamais saisi, 1 jour après l'inscription (une fois, avec la fiche d'origine) ; comptes jamais vérifiés supprimés après 30 jours ; demande sans réponse du nzonzi après 4 jours, avec jusqu'à 3 nzonzi de la même région (paiements ouverts : seule une réponse sur le site compte) ; rappel de paiement à J-45 puis J-21 (3 jours au moins entre deux emails de paiement) et alerte à `NZOZI_ADMIN_EMAILS` à J-7 ; rappel d'avis 10 jours après l'invitation, avec un second lien (le premier reste valable).
+- Réservation acceptée jamais réglée : annulée le lendemain de la date prévue (comme avant), et la famille est maintenant prévenue (F6).
+- Emails de service, sans lien de désinscription. Les rappels « sans réponse » et « avis » ne partent qu'aux familles qui ont encore un compte vérifié.
+- Contrôle : `node scripts/check-family-followup.mjs`.

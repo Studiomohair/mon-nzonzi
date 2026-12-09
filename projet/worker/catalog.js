@@ -1185,7 +1185,7 @@ function profilePage(profile, query, state = {}, env = {}) {
 // Demandes des familles : conservées 12 mois (voir la politique de confidentialité).
 const CONTACT_RETENTION_MS = 365 * 24 * 3600 * 1000;
 const CONTACT_LIMIT_PER_HOUR = 5;
-async function sha256(value) {
+export async function sha256(value) {
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value));
   return [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, '0')).join('');
 }
@@ -1249,6 +1249,8 @@ async function sendContactRequest(request, env, profile, query) {
       .bind(values.reference, profile.slug, values.name, values.email, values.phone, values.city, values.venue, values.address, values.date, values.type, values.engagementDate, values.message, ipHash, now.toISOString()).run();
     // Double clic ou rechargement : la demande est déjà partie.
     if (!changes(inserted)) return done();
+    // Première demande de la famille : la confirmation lui souhaite aussi la bienvenue (F1, worker/followup.js).
+    const firstRequest = !await env.DB.prepare("SELECT 1 AS found FROM contact_requests WHERE lower(family_email) = lower(?) AND reference != ? AND status != 'pending' LIMIT 1").bind(values.email, values.reference).first();
     const firstName = profile.name.split(' ')[0];
     // Messagerie sur le site (réservations payantes) : lien personnel de la famille.
     const talk = masked ? new URL(request.url).origin + '/echange/' + await conversationToken(env, values.reference) : '';
@@ -1303,13 +1305,15 @@ ${masked ? `<p style="margin:0 0 22px">${mailButton('Répondre à la famille', o
       to: [values.email],
       subject: `Votre demande a bien été transmise à ${firstName}`,
       html: `<h1 style="margin:0 0 14px;font-size:26px;line-height:1.2;font-weight:normal">Merci ${escapeHtml(values.name)}, <strong>votre demande est bien partie.</strong></h1>
-<p style="margin:0 0 6px">${masked ? `${escapeHtml(firstName)} l’a reçue et vous répondra sur Mon Nzonzi : vous recevrez un email dès qu’il ou elle aura accepté (avec la date et le prix) ou décliné votre demande. Vos coordonnées ne lui sont transmises qu’après votre réservation.` : `${escapeHtml(firstName)} l’a reçue par email et vous répondra directement${values.phone ? ' par email ou par téléphone' : ' par email'}. Vous recevrez aussi un message dès qu’il ou elle aura confirmé la réception.`}</p>
+${firstRequest ? `<p style="margin:0 0 14px">${escapeHtml(FAMILY_WELCOME_LINE)}</p>` : ''}<p style="margin:0 0 6px">${masked ? `${escapeHtml(firstName)} l’a reçue et vous répondra sur Mon Nzonzi : vous recevrez un email dès qu’il ou elle aura accepté (avec la date et le prix) ou décliné votre demande. Vos coordonnées ne lui sont transmises qu’après votre réservation.` : `${escapeHtml(firstName)} l’a reçue par email et vous répondra directement${values.phone ? ' par email ou par téléphone' : ' par email'}. Vous recevrez aussi un message dès qu’il ou elle aura confirmé la réception.`}</p>
 ${mailDetails([['Nzonzi', profile.name], ['Ville', values.city], ['Lieu', values.venue], ['Adresse', values.address], ['Cérémonie', ceremonyDates({ ceremony_type: values.type, ceremony_date: values.date, engagement_date: values.engagementDate })]])}
 <p style="margin:0 0 8px;color:${mailColors.olive};font-size:13px">Votre message</p>
 <div style="margin:0 0 22px;padding:16px 18px;border-left:4px solid ${mailColors.bordeaux};background:${mailColors.fond};border-radius:0 12px 12px 0;white-space:pre-wrap">${escapeHtml(values.message)}</div>
 <p style="margin:0">${talk ? mailButton('Écrire à ' + firstName, talk) + ' ' : ''}${mailButton('Suivre ma demande', origin + '/famille', true)}</p>`,
       text: [
         `Bonjour ${values.name},`,
+        '',
+        firstRequest ? FAMILY_WELCOME_LINE : '',
         '',
         masked ? `Votre demande a bien été transmise à ${firstName} via Mon Nzonzi. Vous recevrez un email dès qu’il ou elle l’aura acceptée (avec la date et le prix) ou déclinée. Vos coordonnées ne lui sont transmises qu’après votre réservation.` : `Votre demande a bien été transmise à ${firstName} via Mon Nzonzi. ${firstName} vous répondra directement par email${values.phone ? ' ou par téléphone' : ''}.`,
         masked ? '' : 'Vous recevrez aussi un email dès qu’il ou elle aura confirmé la réception de votre demande.',
@@ -1420,7 +1424,7 @@ function reviewsSection(profile, reviews) {
 function tokenOk(token) {
   return /^[A-Za-z0-9_-]{32,64}$/.test(token);
 }
-function newToken() {
+export function newToken() {
   const bytes = crypto.getRandomValues(new Uint8Array(32));
   return btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
@@ -1470,7 +1474,7 @@ async function reviewRoute(request, env, token) {
   if (!tokenOk(token) || !env?.DB) return invalid();
   let row;
   try {
-    row = await env.DB.prepare('SELECT r.reference, r.profile_slug, r.family_name, r.ceremony_date, r.status, r.invited_at, p.published_json FROM reviews r LEFT JOIN nzozi_profiles p ON p.slug = r.profile_slug WHERE r.token_hash = ?').bind(await sha256(token)).first();
+    row = await env.DB.prepare('SELECT r.reference, r.profile_slug, r.family_name, r.ceremony_date, r.status, r.invited_at, p.published_json FROM reviews r LEFT JOIN nzozi_profiles p ON p.slug = r.profile_slug WHERE r.token_hash = ? OR r.reminder_token_hash = ?').bind(...await sha256(token).then(hash => [hash, hash])).first();
   } catch {
     row = null;
   }
@@ -1680,6 +1684,8 @@ export async function conversationToken(env, reference) {
   await env.DB.prepare('INSERT INTO conversations (reference, token, created_at) VALUES (?, ?, ?) ON CONFLICT(reference) DO NOTHING').bind(reference, token, new Date().toISOString()).run();
   return (await env.DB.prepare('SELECT token FROM conversations WHERE reference = ?').bind(reference).first()).token;
 }
+// Paragraphe de bienvenue ajouté à la confirmation de la première demande d'une famille (F1, voir worker/followup.js).
+export const FAMILY_WELCOME_LINE = 'Bienvenue sur Mon Nzonzi ! Votre compte famille est prêt : vous y suivez vos demandes, vos messages et vos réservations.';
 export function paymentsPublic(env) {
   return env?.PAYMENTS_ENABLED === 'true' && Boolean(env?.STRIPE_SECRET_KEY);
 }

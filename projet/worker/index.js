@@ -1,6 +1,6 @@
 import { adminEmails, adminPage, layout, catalog, ceremonyDates, comingSoonResponse, siteClosed, partnerDashboard, partnerProfilePage, reviewsAdminApi, sendMail, sendReviewInvitations, spaceGatePage } from './catalog.js';
 import { familyRoute, familySha256 } from './family.js';
-import { nzonziEmailsRoute, nzonziFollowupCron, nzonziReceivedMail, nzonziRejectMail, nzonziRemovedMail, profileReason, profileReasons } from './followup.js';
+import { familyFollowupCron, familyReadMail, nzonziEmailsRoute, nzonziFollowupCron, nzonziReceivedMail, nzonziRejectMail, nzonziRemovedMail, profileReason, profileReasons } from './followup.js';
 import { NZONZI_AUTH_PATHS, nzonziAuthRoute, nzonziLoginPath, nzonziSession } from './nzonzi-account.js';
 import { adminPaymentsApi, adminPaymentsSection, bookingRoute, bookingsCron, conversationRoute, partnerBookings, partnerMessagesApi, partnerPaymentsApi, paymentsEnabledFor, stripeWebhook } from './payments.js';
 
@@ -257,7 +257,7 @@ const app = {
 // Tâche planifiée quotidienne (wrangler.toml, [triggers]) : invitations à donner un avis après la cérémonie.
 // Suivi des nzonzi (worker/followup.js) : rappels d'inscription, demandes sans réponse, rappels de cérémonie, résumé du lundi.
 // Réservations payantes : versements, emails de solde et de confirmation (sans effet si Stripe n'est pas configuré).
-async scheduled(event,env,ctx){await background(ctx,sendReviewInvitations(env));if(env.DB)await background(ctx,forgetOldViews(env,parisDay()));await background(ctx,bookingsCron(env,undefined,Date.now(),ctx));await background(ctx,nzonziFollowupCron(env));},
+async scheduled(event,env,ctx){await background(ctx,sendReviewInvitations(env));if(env.DB)await background(ctx,forgetOldViews(env,parisDay()));await background(ctx,bookingsCron(env,undefined,Date.now(),ctx));await background(ctx,nzonziFollowupCron(env));await background(ctx,familyFollowupCron(env));},
 async fetch(request,env,ctx){return withSecurityHeaders(await withWebAnalytics(request,env,await app.route(request,env,ctx)));},
 async route(request,env,ctx){
  const url=new URL(request.url);
@@ -334,7 +334,7 @@ async route(request,env,ctx){
     const readAt=new Date().toISOString();
     await env.DB.prepare('UPDATE contact_requests SET read_at = ? WHERE reference = ? AND read_at IS NULL').bind(readAt,reference).run();
     const nz=JSON.parse(row.published_json||row.profile_json);
-    await background(ctx,sendMail(env,{to:[row.family_email],subject:nz.firstName+' a bien reçu votre demande',text:'Bonjour '+row.family_name+',\n\n'+nz.firstName+' '+nz.lastName+' a bien reçu votre demande envoyée via Mon Nzonzi et va vous répondre.\n\nSa fiche : '+url.origin+'/nzonzi/'+row.slug+'\n\nL’équipe Mon Nzonzi'}));
+    await background(ctx,sendMail(env,familyReadMail(env,url.origin,row,nz)));
     return json({readAt});
    }catch{return json({error:'Action impossible pour le moment. Réessayez.'},503);}
   }
