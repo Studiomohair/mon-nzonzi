@@ -386,9 +386,9 @@ async function fuFirstMission(env, origin, now, today, done) {
     if (!nz.contactEmail) continue;
     const mail = fuMail({
       to: [nz.contactEmail], subject: 'Merci pour votre première cérémonie sur Mon Nzonzi', name: nz.firstName,
-      title: 'du fond du cœur, merci !',
+      title: 'merci pour cette première cérémonie !',
       paragraphs: [
-        `Votre première mission sur Mon Nzonzi, auprès de ${row.family_name}, est terminée et votre paiement est parti. C’est un vrai moment pour nous aussi : merci de votre confiance.`,
+        `Votre première mission sur Mon Nzonzi, auprès de ${row.family_name}, est terminée et votre paiement est parti. Merci pour votre confiance.`,
         'La famille va recevoir une invitation à laisser un avis. N’hésitez pas à lui en parler : les avis aident les autres familles à vous choisir.',
         'Et vous, comment cela s’est-il passé ? Répondez simplement à cet email, nous lisons chaque message avec attention.',
       ],
