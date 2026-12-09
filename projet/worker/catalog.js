@@ -372,6 +372,14 @@ input::placeholder,textarea::placeholder{color:#8A8472}
 .invite-card .more svg{width:18px;height:18px}
 
 .method{padding:0 0 80px}
+.about{padding:0 0 80px}
+.about-grid{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:56px;align-items:start}
+.about h2{margin:4px 0 16px}
+.about p{font-weight:300}
+.about p+p{margin-top:12px}
+.about a{color:var(--bordeaux);font-weight:500;text-underline-offset:3px}
+.faq.home-faq>h2{font-weight:250;margin:30px 0 0}
+.home-faq h3:first-of-type{margin-top:16px}
 .method .section-heading{text-align:left}
 .steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px;margin:0;padding:0;list-style:none;counter-reset:step}
 .steps li{border-top:2px solid var(--brun);padding-top:20px;counter-increment:step}
@@ -642,7 +650,9 @@ legend span{display:grid;place-items:center;width:34px;height:34px;border-radius
   .hero-art figcaption{font-size:11px;bottom:10px;left:10px;padding:6px 10px}.motion-replay{right:8px;bottom:8px}
   .directory{padding:48px 0}
   .method,.join{padding-bottom:48px}
-  .filters,.profile-head,.profile-layout,.cards,.steps,fieldset{grid-template-columns:1fr}
+  .filters,.profile-head,.profile-layout,.cards,.steps,.about-grid,fieldset{grid-template-columns:1fr}
+  .about-grid{gap:32px}
+  .about{padding-bottom:48px}
   .filters{padding:12px}
   .filters .btn{width:100%}
   .profile-head>div:first-child{min-height:0;aspect-ratio:1.7}
@@ -809,6 +819,14 @@ function directoryPage(filters, regions, profiles) {
     <li><h3>Contactez</h3><p>Échangez avec le nzonzi pour préparer votre cérémonie.</p></li>
   </ol>
 </div></section>
+<section class="about" aria-labelledby="about-title"><div class="shell about-grid">
+  <div><p class="kicker">Fiançailles et dot</p><h2 id="about-title">Le nzonzi, <strong>porte-parole</strong> de votre famille</h2>
+    <p>Dans les familles congolaises, ce sont les nzonzi qui parlent au nom des familles pendant les <a href="/blog/fiancailles-congolaises-pre-dot">fiançailles</a> (on dit aussi présentation ou pré-dot) et la <a href="/blog/la-dot-c-est-quoi">cérémonie de la dot</a>. Ils présentent la famille, discutent la liste de la dot et mènent la négociation avec respect. Cet art de la parole porte un nom : le <a href="/blog/c-est-quoi-le-kinzonzi">kinzonzi</a>.</p>
+    <p>Loin du pays, l’oncle ou l’aîné qui tenait ce rôle n’est pas toujours là. Mon Nzonzi vous aide à trouver un nzonzi qui parle vos langues (lingala, kikongo, tshiluba, swahili, français…) et connaît vos coutumes. La plupart des familles gardent le même nzonzi des fiançailles à la dot.</p>
+    <p><a href="/blog/c-est-quoi-un-nzonzi">En savoir plus sur le rôle du nzonzi</a></p></div>
+  <div class="faq home-faq"><h2 id="home-faq-title">Questions <strong>fréquentes</strong></h2>
+    ${homeFaq.map(item => `<h3>${escapeHtml(item.q)}</h3><p>${escapeHtml(item.a)}</p>`).join('')}</div>
+</div></section>
 ${blogTeaser()}
 ${profiles.length ? `<section class="join" aria-labelledby="join-title"><div class="shell">
   <div><h2 id="join-title">Vous êtes <strong>nzonzi ?</strong></h2><p>Vous accompagnez les familles aux fiançailles et à la dot ? Créez votre profil gratuitement. Il apparaît dans l’annuaire après notre validation.</p></div>
@@ -816,9 +834,18 @@ ${profiles.length ? `<section class="join" aria-labelledby="join-title"><div cla
 </div></section>` : ''}
 </main>`, { seo: { path: '/', fullTitle: 'Mon Nzonzi · Trouver un nzonzi pour vos fiançailles et votre dot', description: 'Trouvez un nzonzi, porte-parole de votre famille pour les fiançailles et la cérémonie de dot : profils vérifiés, langues, coutumes et prix affichés, près de chez vous.', jsonLd: [
     { '@context': 'https://schema.org', '@type': 'WebSite', name: 'Mon Nzonzi', url: SITE_ORIGIN + '/', inLanguage: 'fr-FR', publisher },
+    { '@context': 'https://schema.org', '@type': 'FAQPage', mainEntity: homeFaq.map(item => ({ '@type': 'Question', name: item.q, acceptedAnswer: { '@type': 'Answer', text: item.a } })) },
   ] } });
 }
 
+// Questions fréquentes de l'accueil (affichées et en données structurées FAQPage).
+const homeFaq = [
+  { q: 'Qu’est-ce qu’un nzonzi ?', a: 'Le nzonzi est le porte-parole d’une famille congolaise pendant les fiançailles et la cérémonie de dot. Il présente la famille, discute la liste de la dot et mène la négociation avec le nzonzi de l’autre famille, dans le respect des coutumes.' },
+  { q: 'Combien coûte un nzonzi ?', a: 'Chaque nzonzi fixe librement son forfait pour les fiançailles et la dot. Le prix affiché sur sa fiche inclut la commission de Mon Nzonzi. Pour une seule des deux cérémonies, le nzonzi adapte son prix en répondant à votre demande.' },
+  { q: 'Peut-on garder le même nzonzi pour les fiançailles et la dot ?', a: 'Oui, c’est le plus courant. Dans votre demande, vous choisissez les fiançailles, la dot ou les deux : le même nzonzi vous accompagne alors du début à la fin.' },
+  { q: 'Comment contacter un nzonzi ?', a: 'Choisissez un profil dans l’annuaire et envoyez votre demande depuis sa fiche. Vous créez un compte famille avec votre e-mail pour suivre sa réponse et échanger avec lui.' },
+  { q: 'Les profils sont-ils vérifiés ?', a: 'Oui. Chaque nzonzi est relu et validé par notre équipe avant d’apparaître dans l’annuaire.' },
+];
 // Blog pédagogique : /blog et /blog/<slug> (contenu dans worker/blog.js).
 const blogDate = new Intl.DateTimeFormat('fr-FR', { dateStyle: 'long', timeZone: 'Europe/Paris' });
 const blogArt = {
@@ -826,9 +853,10 @@ const blogArt = {
   circle: '<circle cx="200" cy="130" r="88" stroke-dasharray="2 10"/><circle cx="200" cy="130" r="56"/><circle cx="200" cy="42" r="14"/><circle cx="200" cy="218" r="14"/><circle cx="112" cy="130" r="14"/><circle cx="288" cy="130" r="14"/><path d="M186 124h28M186 136h18"/>',
   gift: '<rect x="128" y="96" width="144" height="112" rx="10"/><path d="M118 96h164v-26H118zM200 70v138"/><path d="M200 70c-10-26-46-34-50-12-3 16 26 16 50 12Zm0 0c10-26 46-34 50-12 3 16-26 16-50 12Z"/><path d="M80 210h240"/>',
   steps: '<path d="M60 196h70v-40h70v-40h70V76h70" /><circle cx="95" cy="176" r="8"/><circle cx="165" cy="136" r="8"/><circle cx="235" cy="96" r="8"/><circle cx="305" cy="56" r="8"/><path d="M60 216h280"/>',
+  door: '<path d="M150 214V64a10 10 0 0 1 10-10h80a10 10 0 0 1 10 10v150"/><path d="M120 214h160"/><circle cx="228" cy="138" r="6"/><path d="M170 84h60v40h-60zM170 150h60v40h-60"/><path d="M290 110c14 8 22 20 22 34M306 92c22 12 34 32 34 54"/>',
   people: '<circle cx="200" cy="96" r="30"/><path d="M146 210c0-46 24-72 54-72s54 26 54 72"/><circle cx="110" cy="126" r="22"/><path d="M70 214c0-34 18-54 40-54 12 0 22 5 29 15"/><circle cx="290" cy="126" r="22"/><path d="M330 214c0-34-18-54-40-54-12 0-22 5-29 15"/>',
 };
-const blogAccents = { voices: 'var(--olive)', circle: 'var(--brun)', gift: 'var(--bordeaux)', steps: 'var(--olive)', people: 'var(--brun)' };
+const blogAccents = { door: 'var(--bordeaux)', voices: 'var(--olive)', circle: 'var(--brun)', gift: 'var(--bordeaux)', steps: 'var(--olive)', people: 'var(--brun)' };
 function articleArt(article) {
   return `<div class="article-art" style="background:${blogAccents[article.art] || 'var(--olive)'}"><svg viewBox="0 0 400 240" fill="none" stroke="var(--blanc)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${blogArt[article.art] || ''}</svg></div>`;
 }
@@ -864,7 +892,7 @@ function articlePage(article) {
   <article>
     <header class="article-head"><p class="kicker">${escapeHtml(article.kicker)}</p><h1>${escapeHtml(article.title)}</h1>
       <p class="lead">${escapeHtml(article.lead)}</p>
-      <p class="article-meta"><time datetime="${article.published}">${blogDate.format(new Date(article.published + 'T12:00:00Z'))}</time> · ${article.minutes} min de lecture · L’équipe Mon Nzonzi</p></header>
+      <p class="article-meta"><time datetime="${article.published}">${blogDate.format(new Date(article.published + 'T12:00:00Z'))}</time>${article.updated ? ` · Mis à jour le <time datetime="${article.updated}">${blogDate.format(new Date(article.updated + 'T12:00:00Z'))}</time>` : ''} · ${article.minutes} min de lecture · L’équipe Mon Nzonzi</p></header>
     <aside class="takeaways" aria-label="À retenir"><h2>À retenir</h2><ul>${article.takeaways.map(item => `<li>${escapeHtml(item)}</li>`).join('')}</ul></aside>
     <div class="article-body">${article.body}</div>
     <section class="faq" aria-labelledby="faq-title"><h2 id="faq-title">Questions fréquentes</h2>
@@ -1079,7 +1107,7 @@ function profilePage(profile, query, state = {}, env = {}) {
       </div>
       ${contactSection(profile, url, state, env)}
     </div>
-  </div></main>`, { seo: { path: '/nzonzi/' + profile.slug, description: `${profile.name}, nzonzi à ${profile.city} (${profile.region}). ${profile.summary}`.slice(0, 300) } });
+  </div></main>`, { seo: { path: '/nzonzi/' + profile.slug, fullTitle: `${profile.name}, nzonzi${profile.city ? ' à ' + profile.city : ''} · fiançailles et dot`, description: `${profile.name}, nzonzi à ${profile.city} (${profile.region}). ${profile.summary}`.slice(0, 300) } });
 }
 
 // Demandes des familles : conservées 12 mois (voir la politique de confidentialité).

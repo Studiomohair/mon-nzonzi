@@ -11,8 +11,8 @@ const env = { DB };
 const visit = (path, init) => worker.fetch(new Request('https://test.example' + path, init), env);
 const jsonLd = html => [...html.matchAll(/<script type="application\/ld\+json">(.*?)<\/script>/gs)].map(m => JSON.parse(m[1]));
 
-assert.equal(blogArticles.length, 5);
-assert.equal(new Set(blogArticles.map(a => a.slug)).size, 5);
+assert.equal(blogArticles.length, 6);
+assert.equal(new Set(blogArticles.map(a => a.slug)).size, 6);
 
 // Index du blog
 const index = await visit('/blog');
@@ -56,10 +56,17 @@ assert.match(home, /<a href="\/blog">Blog<\/a>/);
 assert.match(home, /Comprendre <strong>la dot<\/strong>/);
 assert.match(home, /<meta name="robots" content="index,follow">/);
 assert.match(home, /<meta name="description"/);
+// Accueil : texte sur le rôle du nzonzi + FAQ (affichée et en données structurées).
+assert.match(home, /Le nzonzi, <strong>porte-parole<\/strong> de votre famille/);
+assert.ok(home.includes('href="/blog/fiancailles-congolaises-pre-dot"'));
+const homeLd = jsonLd(home);
+assert.deepEqual(homeLd.map(d => d['@type']), ['WebSite', 'FAQPage']);
+for (const q of homeLd[1].mainEntity) assert.ok(home.includes(q.name.replace(/’/g, '’')), q.name);
 // Fiche : description, sans email ni téléphone.
 const fiche = await (await visit('/nzonzi/jean-mavungu')).text();
 assert.match(fiche, /<link rel="canonical" href="https:\/\/mon-nzonzi\.fr\/nzonzi\/jean-mavungu">/);
 assert.doesNotMatch(fiche, /prive@example\.test/);
+assert.match(fiche, /<title>Jean M\.?[^<]*, nzonzi à Saint-Denis · fiançailles et dot<\/title>/);
 
 // robots.txt : site ouvert, espaces privés exclus, sitemap déclaré.
 const robots = await (await visit('/robots.txt')).text();

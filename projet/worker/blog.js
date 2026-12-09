@@ -8,16 +8,18 @@ export const blogArticles = [
   {
     slug: 'c-est-quoi-un-nzonzi',
     title: 'C’est quoi un nzonzi ?',
-    seoTitle: 'C’est quoi un nzonzi ? Le porte-parole de la dot',
-    description: 'Le nzonzi est le porte-parole d’une famille lors de la dot. Origine du mot, rôle pendant la cérémonie, qualités attendues : on vous explique simplement.',
+    seoTitle: 'C’est quoi un nzonzi ? Porte-parole des fiançailles et de la dot',
+    description: 'Le nzonzi est le porte-parole d’une famille aux fiançailles et à la dot. Origine du mot, rôle, déroulé de la cérémonie, prix : on vous explique simplement.',
     kicker: 'Les bases',
-    lead: 'Le nzonzi est la personne qui parle au nom d’une famille pendant la dot. Sans lui, pas de dialogue entre les deux familles.',
+    lead: 'Le nzonzi est la personne qui parle au nom d’une famille pendant les fiançailles et la dot. Sans lui, pas de dialogue entre les deux familles.',
     published: '2026-11-26',
-    minutes: 4,
+    updated: '2026-12-09',
+    minutes: 7,
     art: 'voices',
     takeaways: [
       'Le nzonzi est le porte-parole et le médiateur d’une famille.',
       'Chaque famille a le sien : celle du futur marié et celle de la future mariée.',
+      'Il intervient dès les fiançailles, et reste souvent le même jusqu’à la dot.',
       'Il connaît les coutumes, parle avec respect et cherche toujours l’accord.',
     ],
     body: `
@@ -52,13 +54,90 @@ export const blogArticles = [
 
 <h2>Pourquoi faire appel à un nzonzi aujourd’hui ?</h2>
 <p>Traditionnellement, le nzonzi est un aîné ou un proche de la famille. Mais en France et en Europe, beaucoup de familles n’ont pas toujours cette personne à côté d’elles : les oncles sont restés au pays, personne ne maîtrise assez la langue ou les codes, ou la famille préfère une personne neutre et expérimentée.</p>
-<p>C’est pour cela que Mon Nzonzi existe : vous aider à trouver un nzonzi qui parle vos langues et connaît vos coutumes, près de chez vous.</p>`,
+<p>C’est pour cela que Mon Nzonzi existe : vous aider à trouver un nzonzi qui parle vos langues et connaît vos coutumes, près de chez vous.</p>
+
+<h2>Le nzonzi intervient aussi aux fiançailles</h2>
+<p>Le nzonzi n’attend pas le jour de la dot. Dès les <a href="/blog/fiancailles-congolaises-pre-dot">fiançailles</a> (on dit aussi présentation ou pré-dot), il accompagne la famille du futur marié qui vient « frapper à la porte », ou accueille cette visite pour la famille de la future mariée. C’est souvent à ce moment que la demande est acceptée, que la liste de la dot est remise et qu’une date est fixée.</p>
+<p>La plupart des familles gardent <strong>le même nzonzi des fiançailles à la dot</strong>. Il connaît déjà l’autre famille, les échanges qui ont eu lieu et ce qui a été promis : la dot n’en est que plus sereine.</p>
+
+<h2>Comment se passe une dot avec un nzonzi ?</h2>
+<p>Chaque famille a ses habitudes, mais on retrouve souvent ces moments :</p>
+<ol>
+  <li><strong>Avant la cérémonie</strong>, le nzonzi rencontre sa famille. Il apprend son histoire, ses attentes, ce qui est négociable et ce qui ne l’est pas.</li>
+  <li><strong>L’accueil et les salutations</strong> : les nzonzi se saluent, présentent les familles et rappellent la raison de la rencontre.</li>
+  <li><strong>La présentation de la dot</strong> : la <a href="/blog/la-dot-c-est-quoi">liste</a> est reprise point par point, ce qui a été apporté est montré.</li>
+  <li><strong>La discussion</strong> : chaque nzonzi plaide pour sa famille, avec patience, formules et proverbes, jusqu’à trouver un accord.</li>
+  <li><strong>L’accord</strong> : la dot est acceptée, la famille de la future mariée la reçoit, puis viennent les conseils des aînés, les bénédictions et le repas.</li>
+</ol>
+<p>Pour voir où se placent ces moments dans l’ensemble du mariage, lisez <a href="/blog/etapes-du-mariage-en-rdc">les étapes du mariage en RDC</a>.</p>
+
+<h2>Combien coûte un nzonzi ?</h2>
+<p>Il n’y a pas de tarif unique. Un proche de la famille reçoit souvent un remerciement. Un nzonzi extérieur fixe une rémunération à l’avance, qui dépend de son expérience, de la durée, des déplacements et du nombre de cérémonies (fiançailles, dot ou les deux).</p>
+<p>Sur Mon Nzonzi, chaque nzonzi affiche son <strong>forfait fiançailles + dot</strong> sur sa fiche. Pour une seule des deux cérémonies, il adapte son prix en répondant à votre demande.</p>`,
     faq: [
-      { q: 'Quelle est la différence entre un nzonzi et un témoin ?', a: 'Le témoin accompagne les mariés, surtout au mariage civil ou religieux. Le nzonzi, lui, parle au nom de la famille pendant la dot et mène la négociation avec l’autre famille.' },
+      { q: 'Quelle est la différence entre un nzonzi et un témoin ?', a: 'Le témoin accompagne les mariés, surtout au mariage civil ou religieux. Le nzonzi, lui, parle au nom de la famille pendant les fiançailles et la dot, et mène la négociation avec l’autre famille.' },
       { q: 'Le nzonzi est-il payé ?', a: 'Cela dépend des familles. Quand c’est un proche, il reçoit souvent un remerciement. Quand la famille fait appel à un nzonzi extérieur, une rémunération est convenue à l’avance.' },
       { q: 'Faut-il parler kikongo pour être nzonzi ?', a: 'Non. Le mot vient du kikongo, mais la cérémonie se déroule dans la langue des familles : lingala, kikongo, tshiluba, swahili, français, ou un mélange.' },
+      { q: 'Faut-il le même nzonzi pour les fiançailles et la dot ?', a: 'Ce n’est pas obligatoire, mais c’est le plus courant. Le nzonzi qui a mené les fiançailles connaît déjà l’autre famille et ce qui a été convenu.' },
+      { q: 'Combien de temps avant la dot faut-il trouver un nzonzi ?', a: 'Le plus tôt possible, idéalement avant les fiançailles. Le nzonzi a besoin de temps pour connaître votre famille et préparer la cérémonie.' },
     ],
-    related: ['c-est-quoi-le-kinzonzi', 'qui-peut-faire-le-kinzonzi', 'la-dot-c-est-quoi'],
+    related: ['fiancailles-congolaises-pre-dot', 'c-est-quoi-le-kinzonzi', 'qui-peut-faire-le-kinzonzi'],
+  },
+  {
+    slug: 'fiancailles-congolaises-pre-dot',
+    title: 'Les fiançailles congolaises (pré-dot)',
+    seoTitle: 'Fiançailles congolaises (pré-dot) : déroulement et nzonzi',
+    description: 'Présentation, « frapper à la porte », pré-dot : comment se passent les fiançailles congolaises, ce qu’on apporte et le rôle du nzonzi avant la dot.',
+    kicker: 'Fiançailles',
+    lead: 'Avant la dot, il y a les fiançailles : la première visite officielle de la famille du futur marié. Un moment court, mais décisif pour la suite.',
+    published: '2026-12-09',
+    minutes: 6,
+    art: 'door',
+    takeaways: [
+      'Les fiançailles (présentation ou pré-dot) sont la demande officielle faite à la famille de la future mariée.',
+      'Elles ouvrent la voie à la dot : la liste est souvent remise et une date fixée.',
+      'Les nzonzi y parlent déjà au nom des familles, et restent souvent les mêmes jusqu’à la dot.',
+    ],
+    body: `
+<p>Selon les familles et les régions, on parle de <strong>fiançailles</strong>, de <strong>présentation</strong>, de <strong>pré-dot</strong> ou de visite pour <strong>« frapper à la porte »</strong>. En lingala, on entend aussi <em>kanga lopango</em>. Les mots changent, l’idée reste la même : la famille du futur marié vient demander officiellement la main de la future mariée.</p>
+
+<h2>Les fiançailles, c’est quoi ?</h2>
+<p>C’est la <strong>première rencontre officielle</strong> entre les deux familles. Le futur marié ne vient pas seul : il est accompagné de membres de sa famille et, souvent, de son <a href="/blog/c-est-quoi-un-nzonzi">nzonzi</a>. La famille de la future mariée les reçoit, écoute la demande et y répond.</p>
+<p>Les fiançailles ne sont pas encore le mariage. Elles engagent les deux familles à préparer la <a href="/blog/la-dot-c-est-quoi">dot</a>, qui reste l’étape du mariage coutumier. L’<a href="https://acp.cd/culture/rdc-la-pre-dot-est-une-etape-preparatoire-et-non-un-mariage-analyse/" rel="noopener">Agence congolaise de presse</a> le rappelait en 2026 : la pré-dot est une étape préparatoire, pas un mariage.</p>
+
+<h2>Comment se déroulent les fiançailles ?</h2>
+<p>Le déroulé varie, mais on retrouve souvent ces étapes :</p>
+<ol>
+  <li><strong>L’arrivée et les salutations</strong> : la famille du futur marié se présente, les nzonzi échangent les premières paroles.</li>
+  <li><strong>La demande</strong> : le nzonzi du futur marié explique la raison de la visite et présente le prétendant et sa famille.</li>
+  <li><strong>La réponse</strong> : la famille de la future mariée se concerte. On demande souvent à la jeune femme si elle accepte.</li>
+  <li><strong>Les présents</strong> : la famille du futur marié remet ce qui a été prévu, souvent une lettre, des boissons ou une enveloppe, selon les coutumes.</li>
+  <li><strong>La suite</strong> : selon les familles, la liste de la dot est remise ce jour-là ou plus tard, et une date est fixée pour la dot.</li>
+</ol>
+<p>La rencontre se termine en général par un moment partagé : un repas, des boissons, des échanges plus détendus entre les deux familles.</p>
+
+<h2>Que faut-il apporter ?</h2>
+<p>Il n’existe pas de liste unique pour les fiançailles. Le plus souvent, la famille du futur marié apporte une <strong>lettre de demande</strong> et des <strong>présents symboliques</strong> : boissons, parfois une enveloppe. Certaines familles communiquent à l’avance ce qu’elles attendent. Le plus simple est de poser la question par l’intermédiaire des nzonzi : c’est précisément leur rôle.</p>
+
+<h2>Le rôle du nzonzi aux fiançailles</h2>
+<ul>
+  <li><strong>Préparer la visite</strong> avec sa famille : qui vient, ce qu’on apporte, ce qu’on va dire.</li>
+  <li><strong>Porter la demande</strong> avec les mots et les formules attendus, sans brusquer l’autre famille.</li>
+  <li><strong>Recevoir les conditions</strong> de l’autre famille, et parfois la liste de la dot.</li>
+  <li><strong>Négocier le calendrier</strong> : la date de la dot, les étapes suivantes.</li>
+</ul>
+<p>Comme il a tout entendu le jour des fiançailles, le même nzonzi est souvent choisi pour mener la dot. C’est le cas de la plupart des familles.</p>
+
+<h2>Fiançailles et dot dans la diaspora</h2>
+<p>En France et en Belgique, les familles s’adaptent : les fiançailles peuvent se faire en petit comité à la maison, la dot quelques mois plus tard dans une salle, ou au pays. Parfois, une partie de la famille suit la rencontre par téléphone ou en vidéo depuis Kinshasa ou Brazzaville. L’essentiel est que les deux familles s’accordent sur le déroulé.</p>
+<p>Quand aucun aîné n’est sur place pour porter la parole, un nzonzi extérieur peut accompagner la famille des fiançailles à la dot. Pour bien le choisir, lisez <a href="/blog/qui-peut-faire-le-kinzonzi">Qui peut faire le kinzonzi ?</a></p>`,
+    faq: [
+      { q: 'Quelle est la différence entre les fiançailles et la dot ?', a: 'Les fiançailles sont la demande officielle faite à la famille de la future mariée. La dot est la cérémonie qui scelle le mariage coutumier, quand la famille du futur marié apporte ce qui a été demandé.' },
+      { q: 'Faut-il un nzonzi pour les fiançailles ?', a: 'Ce n’est pas toujours obligatoire, mais c’est fréquent. Le nzonzi porte la demande avec les codes attendus et prépare déjà la dot avec l’autre famille.' },
+      { q: 'Combien de temps entre les fiançailles et la dot ?', a: 'Il n’y a pas de règle : de quelques semaines à plus d’un an, selon le temps nécessaire pour réunir la dot et les familles.' },
+      { q: 'Les fiançailles ont-elles une valeur légale ?', a: 'Non. En France, seul le mariage civil à la mairie a une valeur légale. Les fiançailles sont un engagement entre les familles.' },
+    ],
+    related: ['c-est-quoi-un-nzonzi', 'la-dot-c-est-quoi', 'etapes-du-mariage-en-rdc'],
   },
   {
     slug: 'c-est-quoi-le-kinzonzi',
@@ -169,6 +248,7 @@ export const blogArticles = [
     kicker: 'Mariage',
     lead: 'Un mariage congolais se vit en plusieurs temps. Voici les grandes étapes les plus courantes, de la première visite à la fête.',
     published: '2026-11-26',
+    updated: '2026-12-09',
     minutes: 6,
     art: 'steps',
     takeaways: [
@@ -179,8 +259,8 @@ export const blogArticles = [
     body: `
 <p>Chaque famille a ses habitudes, et l’ordre des étapes peut changer, surtout dans la diaspora. Voici le déroulé le plus courant, pour vous repérer.</p>
 
-<h2>1. La présentation : « frapper à la porte »</h2>
-<p>Le futur marié, accompagné de quelques membres de sa famille, se présente à la famille de la future mariée pour demander officiellement sa main. On dit souvent qu’il vient « frapper à la porte ». Il apporte en général une lettre et un présent, comme des boissons. C’est la première rencontre officielle entre les deux familles.</p>
+<h2>1. La présentation ou les fiançailles : « frapper à la porte »</h2>
+<p>Le futur marié, accompagné de quelques membres de sa famille, se présente à la famille de la future mariée pour demander officiellement sa main. On dit souvent qu’il vient « frapper à la porte ». Il apporte en général une lettre et un présent, comme des boissons. C’est la première rencontre officielle entre les deux familles. On parle aussi de <a href="/blog/fiancailles-congolaises-pre-dot">fiançailles ou de pré-dot</a>.</p>
 
 <h2>2. La remise de la liste de la dot</h2>
 <p>Si la demande est acceptée, la famille de la future mariée se réunit et prépare la <a href="/blog/la-dot-c-est-quoi">liste de la dot</a>. Elle la remet ensuite à la famille du futur marié, parfois lors d’une rencontre dédiée. Les deux familles fixent aussi une date pour la cérémonie.</p>
