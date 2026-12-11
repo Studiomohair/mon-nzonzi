@@ -266,3 +266,14 @@ Ne pas activer l'accès public du bucket : les photos sont servies par le Worker
 - Le nzonzi qui retire sa photo la retire immédiatement de sa fiche publique ; le retrait de l'annuaire supprime aussi la photo publiée.
 - Migration `0016_profile_photos.sql` (colonnes `photo_at`, `published_photo`), appliquée automatiquement au déploiement.
   Contrôle : `node scripts/check-photo.mjs`. Aperçus : `apercus/photos-nzonzi/`.
+
+## Belgique, Suisse, Luxembourg (décembre 2026)
+
+- Régions groupées par pays : `REGION_GROUPS` dans `worker/catalog.js` (le pays se déduit de la région ; aucun champ ni migration en plus).
+  L'annuaire filtre par pays (« Toute la Belgique ») ou par région ; la carte affiche « Bruxelles-Capitale, Belgique ».
+- Demande famille : champ « Pays de la cérémonie » (pays du nzonzi par défaut). Hors de France, le pays est ajouté à la ville
+  enregistrée (« Bruxelles (Belgique) »), donc emails, espaces et admin l'affichent sans changement de base.
+- Paiements : le compte Stripe du nzonzi est créé dans le pays de sa région (FR, BE, LU, CH ; devise CHF pour la Suisse).
+  Un compte suisse n'est jamais créé en Accounts v2 (versement transfrontalier impossible vers un compte « destinataire »).
+- CGU et confidentialité : pays couverts, autorités APD (BE), CNPD (LU), PFPDT (CH). Aucun réglage Cloudflare.
+  Contrôles : `check-directory`, `check-contact`, `check-payments`. Aperçus : `apercus/international/`.

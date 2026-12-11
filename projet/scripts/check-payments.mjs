@@ -483,3 +483,24 @@ assert.match(await page('/cgu', null, { ...env, PAYMENTS_ENABLED: 'true' }), /Pa
 assert.doesNotMatch(await page('/cgu', null, env), /Paiement, annulation et remboursement/);
 
 console.log('Réservations payantes : OK');
+
+// Pays du compte Stripe = pays de la région du profil (Belgique, Suisse, Luxembourg) ; Suisse jamais en Accounts v2.
+for (const [region, country, currency] of [['Bruxelles-Capitale', 'BE', 'eur'], ['Grand-Duché de Luxembourg', 'LU', 'eur'], ['Genève', 'CH', 'chf'], ['Autre territoire / hors de France', 'FR', 'eur']]) {
+  const json = JSON.stringify({ ...profile, region });
+  db.prepare('UPDATE nzozi_profiles SET profile_json = ?, published_json = ? WHERE user_id = ?').run(json, json, 'nzonzi');
+  db.prepare('DELETE FROM stripe_accounts').run();
+  stripe.length = 0;
+  assert.equal((await api('/api/paiements/stripe', 'nzonzi', 'POST', { action: 'onboard' }, env)).status, 200);
+  const made = stripe.find(c => c.path === '/accounts');
+  assert.equal(made.params.country, country, region);
+  assert.equal(made.params.default_currency, currency, region);
+}
+const geneva = JSON.stringify({ ...profile, region: 'Genève' });
+db.prepare('UPDATE nzozi_profiles SET profile_json = ?, published_json = ? WHERE user_id = ?').run(geneva, geneva, 'nzonzi');
+db.prepare('DELETE FROM stripe_accounts').run();
+stripe.length = 0;
+v1Blocked = true;
+assert.equal((await api('/api/paiements/stripe', 'nzonzi', 'POST', { action: 'onboard' }, env)).status, 503);
+assert.equal(stripe.filter(c => c.path === '/v2/core/accounts').length, 0);
+v1Blocked = false;
+console.log('Pays des comptes Stripe : OK');

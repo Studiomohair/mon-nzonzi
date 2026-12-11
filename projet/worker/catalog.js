@@ -121,7 +121,7 @@ function filterState(params, regions, profiles) {
   const community = params.get('communaute') || '';
   return {
     q: (params.get('q') || '').trim().slice(0, 100),
-    region: regions.includes(region) ? region : '',
+    region: regions.includes(region) || COUNTRIES.includes(region) ? region : '',
     communaute: community && profiles.some(profile => profile.community === community) ? community : '',
   };
 }
@@ -131,6 +131,32 @@ function filterQuery(filters) {
 }
 function options(values, selected) {
   return values.map(value => `<option${value === selected ? ' selected' : ''}>${escapeHtml(value)}</option>`).join('');
+}
+// Pays ouverts et leurs régions (France, Belgique, Suisse, Luxembourg). La région est le seul champ
+// enregistré dans le profil : le pays s'en déduit. « Autre territoire / hors de France » est gardé
+// tel quel pour les profils existants. « Province de Luxembourg » (Belgique) ≠ « Grand-Duché de Luxembourg ».
+export const REGION_GROUPS = [
+  ['France', ['Auvergne-Rhône-Alpes', 'Bourgogne-Franche-Comté', 'Bretagne', 'Centre-Val de Loire', 'Corse', 'Grand Est', 'Hauts-de-France', 'Île-de-France', 'Normandie', 'Nouvelle-Aquitaine', 'Occitanie', 'Pays de la Loire', 'Provence-Alpes-Côte d’Azur', 'Guadeloupe', 'Martinique', 'Guyane', 'La Réunion', 'Mayotte']],
+  ['Belgique', ['Bruxelles-Capitale', 'Anvers', 'Brabant flamand', 'Brabant wallon', 'Flandre-Occidentale', 'Flandre-Orientale', 'Hainaut', 'Liège', 'Limbourg', 'Province de Luxembourg', 'Namur']],
+  ['Suisse', ['Genève', 'Vaud', 'Neuchâtel', 'Fribourg', 'Valais', 'Jura', 'Berne', 'Bâle-Ville', 'Bâle-Campagne', 'Zurich', 'Argovie', 'Lucerne', 'Soleure', 'Saint-Gall', 'Tessin', 'Thurgovie', 'Grisons', 'Schaffhouse', 'Schwytz', 'Zoug', 'Glaris', 'Uri', 'Obwald', 'Nidwald', 'Appenzell Rhodes-Extérieures', 'Appenzell Rhodes-Intérieures']],
+  ['Luxembourg', ['Grand-Duché de Luxembourg']],
+  ['Autre', ['Autre territoire / hors de France']],
+];
+export const regions = REGION_GROUPS.flatMap(([, list]) => list);
+export const COUNTRIES = REGION_GROUPS.map(([country]) => country).filter(country => country !== 'Autre');
+// Pays d'une région de la liste ('' pour « Autre » ou une valeur inconnue).
+export function regionCountry(region) {
+  const group = REGION_GROUPS.find(([country, list]) => country !== 'Autre' && list.includes(region));
+  return group ? group[0] : '';
+}
+// Liste déroulante groupée par pays. withCountries : une option « Tout le pays » en tête de chaque groupe (filtre de l'annuaire).
+function regionOptions(selected, withCountries = false) {
+  return REGION_GROUPS.map(([country, list]) => `<optgroup label="${escapeHtml(country)}">${withCountries && country !== 'Autre' ? `<option value="${escapeHtml(country)}"${country === selected ? ' selected' : ''}>${country === 'Luxembourg' ? 'Tout le Luxembourg' : 'Toute la ' + escapeHtml(country)}</option>` : ''}${options(list, selected)}</optgroup>`).join('');
+}
+// « Bruxelles-Capitale, Belgique » ; rien n'est ajouté pour la France ni quand le pays est déjà dans le nom.
+function regionLabel(region) {
+  const country = regionCountry(region);
+  return country && country !== 'France' && !String(region).includes(country) ? `${region}, ${country}` : region;
 }
 const motionScene = `<svg class="motion-scene" viewBox="0 0 620 500" fill="none" aria-hidden="true" focusable="false" preserveAspectRatio="xMidYMid meet">
   <defs>
@@ -774,7 +800,7 @@ function pills(values) {
   return `<ul class="pills">${values.map(value => `<li>${escapeHtml(value)}</li>`).join('')}</ul>`;
 }
 function location(profile) {
-  return `<p class="location">${icon('pin')}${escapeHtml(profile.city)} · ${escapeHtml(profile.region)}</p>`;
+  return `<p class="location">${icon('pin')}${escapeHtml(profile.city)} · ${escapeHtml(regionLabel(profile.region))}</p>`;
 }
 function card(profile, query) {
   return `<article class="card" data-profile="${profile.slug}">
@@ -790,8 +816,8 @@ function directoryPage(filters, regions, profiles, payments = false) {
   const { q, region, communaute } = filters;
   const words = normalize(q).split(/\s+/).filter(Boolean);
   const filtered = profiles.filter(profile => {
-    const searchable = normalize([profile.name, profile.city, profile.region, profile.community, ...profile.languages].join(' '));
-    return (!region || profile.region === region) && (!communaute || profile.community === communaute)
+    const searchable = normalize([profile.name, profile.city, profile.region, regionCountry(profile.region), profile.community, ...profile.languages].join(' '));
+    return (!region || profile.region === region || regionCountry(profile.region) === region) && (!communaute || profile.community === communaute)
       && words.every(word => searchable.includes(word));
   });
   const query = filterQuery(filters);
@@ -839,7 +865,7 @@ function directoryPage(filters, regions, profiles, payments = false) {
   <div class="section-heading"><p class="kicker">L’annuaire</p><h2 id="directory-title">Les <strong>nzonzi</strong></h2><p>Chaque profil est vérifié par notre équipe avant d’être publié.</p></div>
   <form class="filters" role="search" action="/#nzonzi" method="get" aria-label="Rechercher un nzonzi">
     <label class="field">Recherche<span class="searchbox">${icon('search')}<input name="q" type="search" maxlength="100" placeholder="Nom, ville ou langue" value="${escapeHtml(q)}"></span></label>
-    <label class="field">Région<select name="region"><option value="">Toutes</option>${options(regions, region)}</select></label>
+    <label class="field">Pays ou région<select name="region"><option value="">Tous</option>${regionOptions(region, true)}</select></label>
     <label class="field">Communauté<select name="communaute"><option value="">Toutes</option>${options(communities, communaute)}</select></label>
     <button type="submit" class="btn">Rechercher</button>
   </form>
@@ -1092,6 +1118,7 @@ function contactForm(profile, url, state) {
             <label class="field">Votre nom<input name="nom" maxlength="100" autocomplete="name" required value="${escapeHtml(name)}"></label>
             <label class="field"><span>Téléphone <span class="optional">(facultatif)</span></span><input name="telephone" type="tel" maxlength="40" autocomplete="tel" value="${escapeHtml(phone)}"></label>
           </div>
+          <label class="field">Pays de la cérémonie<select name="pays" required>${options(COUNTRIES, values.country || regionCountry(profile.region) || 'France')}</select></label>
           <div class="two-fields venue-row">
             <label class="field">Ville de la cérémonie<input name="ville" maxlength="100" required value="${escapeHtml(values.city || '')}"></label>
             <label class="field">Lieu<select name="lieu" required><option value="">Choisir</option>${options(VENUES, values.venue || '')}</select></label>
@@ -1131,10 +1158,10 @@ function contactForm(profile, url, state) {
           for (const k of kinds) k.addEventListener('change', syncDates);
           // Brouillon gardé dans ce navigateur pendant la création du compte famille (effacé après l'envoi).
           const form = venue.form; const key = 'mnz-demande:${profile.slug}';
-          const names = ['nom', 'telephone', 'ville', 'lieu', 'adresse', 'date', 'date_fiancailles', 'message'];
+          const names = ['nom', 'telephone', 'pays', 'ville', 'lieu', 'adresse', 'date', 'date_fiancailles', 'message'];
           try {
             const draft = JSON.parse(localStorage.getItem(key) || 'null');
-            if (draft) for (const n of names) { const el = form.elements.namedItem(n); if (el && draft[n] && (!el.value || n === 'message' || n === 'lieu')) el.value = draft[n]; }
+            if (draft) for (const n of names) { const el = form.elements.namedItem(n); if (el && draft[n] && (!el.value || n === 'message' || n === 'lieu' || n === 'pays')) el.value = draft[n]; }
             if (draft?.ceremonie && !kinds.some(k => k.checked)) for (const k of kinds) k.checked = k.value === draft.ceremonie;
           } catch {}
           sync(); syncDates();
@@ -1185,7 +1212,7 @@ function profilePage(profile, query, state = {}, env = {}) {
       </div>
       ${contactSection(profile, url, state, env)}
     </div>
-  </div></main>`, { seo: { path: '/nzonzi/' + profile.slug, fullTitle: `${profile.name}, nzonzi${profile.city ? ' à ' + profile.city : ''} · fiançailles et dot`, description: `${profile.name}, nzonzi à ${profile.city} (${profile.region}). ${profile.summary}`.slice(0, 300) } });
+  </div></main>`, { seo: { path: '/nzonzi/' + profile.slug, fullTitle: `${profile.name}, nzonzi${profile.city ? ' à ' + profile.city : ''} · fiançailles et dot`, description: `${profile.name}, nzonzi à ${profile.city} (${regionLabel(profile.region)}). ${profile.summary}`.slice(0, 300) } });
 }
 
 // Demandes des familles : conservées 12 mois (voir la politique de confidentialité).
@@ -1214,7 +1241,7 @@ async function sendContactRequest(request, env, profile, query) {
     reference: safeId.test(reference) ? reference : undefined,
     // Email : celui du compte famille, vérifié par code.
     name: get('nom', 100), email: family.email, phone: get('telephone', 40),
-    city: get('ville', 100), venue: get('lieu', 40), address: get('adresse', 200), date: get('date', 10), message: get('message', 2000),
+    city: get('ville', 100), country: get('pays', 40), venue: get('lieu', 40), address: get('adresse', 200), date: get('date', 10), message: get('message', 2000),
     // Cérémonie : dot par défaut (anciens formulaires) ; pour les fiançailles seules, leur date devient la date de la demande.
     type: fields.has('ceremonie') ? get('ceremonie', 20) : 'dot', engagementDate: get('date_fiancailles', 10),
     consent: fields.get('accord') === 'oui',
@@ -1229,6 +1256,7 @@ async function sendContactRequest(request, env, profile, query) {
   const isDate = date => !date || (/^\d{4}-\d{2}-\d{2}$/.test(date) && !Number.isNaN(Date.parse(date)) && new Date(date).toISOString().slice(0, 10) === date);
   const validDate = isDate(values.date) && isDate(values.engagementDate);
   if (!values.reference || !values.name || !values.city || !values.message) return error('Complétez votre nom, la ville et votre message.');
+  if (!COUNTRIES.includes(values.country)) values.country = 'France';   // anciens formulaires sans le champ pays
   if (!Object.hasOwn(CEREMONY_TYPES, values.type)) return error('Choisissez la cérémonie : dot, fiançailles ou les deux.');
   if (!VENUES.includes(values.venue)) return error('Choisissez le lieu de la cérémonie.');
   if (!ADDRESS_VENUES.includes(values.venue)) values.address = '';
@@ -1251,6 +1279,8 @@ async function sendContactRequest(request, env, profile, query) {
       .bind(ipHash, new Date(now - 3600 * 1000).toISOString()).first();
     if (Number(recent?.count || 0) >= CONTACT_LIMIT_PER_HOUR) return show({ values, error: 'Trop de demandes envoyées. Réessayez dans une heure.' }, 429);
     await env.DB.prepare('DELETE FROM contact_requests WHERE created_at < ?').bind(new Date(now - CONTACT_RETENTION_MS).toISOString()).run();
+    // Hors de France, le pays est ajouté à la ville (« Bruxelles (Belgique) ») : emails, espaces et admin l'affichent sans changement de base.
+    if (values.country !== 'France' && !values.city.includes(values.country)) values.city = `${values.city} (${values.country})`;
     const inserted = await env.DB.prepare("INSERT INTO contact_requests (reference, profile_slug, family_name, family_email, family_phone, ceremony_city, ceremony_venue, ceremony_address, ceremony_date, ceremony_type, engagement_date, message, ip_hash, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?) ON CONFLICT(reference) DO NOTHING")
       .bind(values.reference, profile.slug, values.name, values.email, values.phone, values.city, values.venue, values.address, values.date, values.type, values.engagementDate, values.message, ipHash, now.toISOString()).run();
     // Double clic ou rechargement : la demande est déjà partie.
@@ -1828,11 +1858,11 @@ const legalPages = {
   <p>Pour montrer à chaque nzonzi combien de personnes consultent sa fiche, le site compte aussi les visites des fiches, sans cookie. Votre adresse IP n’est pas enregistrée : seule une empreinte chiffrée et impossible à relier à vous, effacée le lendemain, évite de compter deux fois la même visite dans la journée. Seul le nombre de visites par jour est conservé.</p>
   <h2>Vos droits</h2>
   <p>Vous pouvez demander l’accès à vos données, leur correction, leur suppression, leur portabilité, ou vous opposer à leur utilisation, en écrivant à ${contactLink()}. Nous répondons sous un mois.</p>
-  <p>Si vous estimez que vos droits ne sont pas respectés, vous pouvez saisir la CNIL : <a href="https://www.cnil.fr/fr/plaintes" target="_blank" rel="noopener">cnil.fr/fr/plaintes</a>.</p>`),
+  <p>Si vous estimez que vos droits ne sont pas respectés, vous pouvez saisir la CNIL : <a href="https://www.cnil.fr/fr/plaintes" target="_blank" rel="noopener">cnil.fr/fr/plaintes</a>. Si vous vivez en Belgique, vous pouvez aussi saisir l’Autorité de protection des données (<a href="https://www.autoriteprotectiondonnees.be" target="_blank" rel="noopener">autoriteprotectiondonnees.be</a>) ; au Luxembourg, la CNPD (<a href="https://cnpd.public.lu" target="_blank" rel="noopener">cnpd.public.lu</a>) ; en Suisse, le Préposé fédéral à la protection des données et à la transparence (<a href="https://www.edoeb.admin.ch" target="_blank" rel="noopener">edoeb.admin.ch</a>), la loi suisse sur la protection des données s’appliquant alors aussi.</p>`),
 
   '/cgu': env => legalPage('Conditions d’utilisation', `
   <h2>1. Le service</h2>
-  <p>Mon Nzonzi est un annuaire qui aide les familles à trouver un nzonzi (porte-parole ou médiateur) pour préparer les fiançailles et la cérémonie de dot, dans le respect des coutumes de chacun. Mon Nzonzi met en relation les familles et les nzonzi. Il n’organise pas la cérémonie et n’est pas partie à l’accord conclu entre une famille et un nzonzi.</p>
+  <p>Mon Nzonzi est un annuaire qui aide les familles à trouver un nzonzi (porte-parole ou médiateur) pour préparer les fiançailles et la cérémonie de dot, dans le respect des coutumes de chacun, en France, en Belgique, en Suisse et au Luxembourg. Mon Nzonzi met en relation les familles et les nzonzi. Il n’organise pas la cérémonie et n’est pas partie à l’accord conclu entre une famille et un nzonzi.</p>
   <h2>2. Pour les familles</h2>
   <ul>
     <li>La consultation de l’annuaire et l’envoi d’une demande sont gratuits et sans engagement.</li>
@@ -1864,7 +1894,7 @@ const legalPages = {
   <h2>6. Données personnelles</h2>
   <p>Voir la <a href="/confidentialite">politique de confidentialité</a>.</p>
   <h2>7. Modifications et droit applicable</h2>
-  <p>Ces conditions peuvent évoluer. La version en vigueur est celle publiée sur cette page. Elles sont soumises au droit français.</p>`),
+  <p>Ces conditions peuvent évoluer. La version en vigueur est celle publiée sur cette page. Elles sont soumises au droit français. Si vous êtes un consommateur résidant en Belgique, en Suisse ou au Luxembourg, vous gardez les protections que vous accorde la loi de votre pays.</p>`),
 };
 
 // Page « Bientôt disponible » (9/12/2026) : avant l'ouverture, l'accueil, les fiches, la FAQ et « À propos »
@@ -2658,7 +2688,7 @@ export function partnerProfilePage({ account = null, regions, photo = false, pay
         ${field('Téléphone' + opt, 'phone', 'type="tel" maxlength="40" autocomplete="tel"')}
         <p class="note full">Votre email et votre téléphone ne sont jamais affichés sur le site.</p>
         ${field('Ville' + req, 'city', 'maxlength="100" autocomplete="address-level2" required')}
-        <label class="field"><span>Région${req}</span><select name="region" required><option value="">Choisir</option>${options(regions, '')}</select></label>
+        <label class="field"><span>Région${req}</span><select name="region" required><option value="">Choisir</option>${regionOptions('')}</select></label>
         ${field('Langues parlées' + req, 'languages', 'maxlength="250" placeholder="Ex. français, lingala, kikongo" required', ' full')}
       </fieldset>
       <fieldset><legend><span>2</span>Votre accompagnement</legend>
@@ -2667,7 +2697,7 @@ export function partnerProfilePage({ account = null, regions, photo = false, pay
         ${field('Coutumes que vous connaissez' + opt, 'traditions', 'maxlength="500"', ' full')}
         <label class="field full"><span>Communauté${opt}</span><input name="community" maxlength="200" aria-describedby="community-help"><span id="community-help" class="note">À indiquer seulement si vous le souhaitez. Elle sera affichée sur votre fiche publique.</span></label>
         ${field('Années d’expérience' + opt, 'experience', 'type="number" min="0" max="80" step="1" inputmode="numeric"')}
-        ${field('Où vous déplacez-vous ?' + opt, 'travelArea', 'maxlength="250" placeholder="Ex. Île-de-France"')}
+        ${field('Où vous déplacez-vous ?' + opt, 'travelArea', 'maxlength="250" placeholder="Ex. Île-de-France, Bruxelles, Genève"')}
       </fieldset>
       <fieldset><legend><span>3</span>Votre tarif</legend>
         <label class="field"><span>Votre forfait fiançailles + dot : ce que vous souhaitez recevoir (€)${req}</span><input id="net" name="rate" type="number" min="1" max="100000" step="0.01" inputmode="decimal" required aria-describedby="calc-error"></label>
