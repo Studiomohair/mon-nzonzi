@@ -1,4 +1,4 @@
-import { CEREMONY_TYPES, PAYMENT_RULES, SITE_ORIGIN, adminEmails, bookingsActiveFor, ceremonyDates, ceremonyPhrase, ceremonyType, conversationToken, mailColors, maskContacts, stripeKeyMode, catalogHeaders, escapeHtml, formatDate, icon, layout, mailButton, mailDetails, paymentRulesHtml, paymentStepsHtml, sendMail } from './catalog.js';
+import { CEREMONY_TYPES, PAYMENT_RULES, SITE_ORIGIN, adminEmails, bookingsActiveFor, ceremonyDates, ceremonyPhrase, ceremonyType, conversationToken, mailColors, maskContacts, regionCountry, stripeKeyMode, catalogHeaders, escapeHtml, formatDate, icon, layout, mailButton, mailDetails, paymentRulesHtml, paymentStepsHtml, sendMail } from './catalog.js';
 
 // ——— Réservation et paiement sur la plateforme (Stripe Connect, comptes Express) ———
 // 1. La famille envoie une demande depuis la fiche (formulaire existant).
@@ -92,6 +92,8 @@ export function stripeMode(env) {
   return stripeKeyMode(env);
 }
 export const payLivemode = env => stripeMode(env) === 'live' ? 1 : 0;
+// Codes pays Stripe des pays ouverts (voir REGION_GROUPS dans catalog.js).
+const PAY_COUNTRY_CODES = { France: 'FR', Belgique: 'BE', Suisse: 'CH', Luxembourg: 'LU' };
 // Le nzonzi connecté utilise-t-il les réservations payantes ?
 export function paymentsEnabledFor(env, email) {
   return Boolean(env?.DB) && bookingsActiveFor(env, email);
@@ -376,24 +378,29 @@ export async function partnerPaymentsApi(request, env, url, ctx, userId, email) 
       }
       if (input.action !== 'onboard') return payJson({ error: 'Requête invalide.' }, 400);
       if (!account) {
-        const mine = await env.DB.prepare('SELECT slug, published_json FROM nzozi_profiles WHERE user_id = ?').bind(userId).first();
+        const mine = await env.DB.prepare('SELECT slug, published_json, profile_json FROM nzozi_profiles WHERE user_id = ?').bind(userId).first();
+        // Pays du compte Stripe = pays de la région du profil (France par défaut). Il ne peut plus changer ensuite.
+        let region = '';
+        try { region = JSON.parse(mine?.published_json || mine?.profile_json || '{}').region || ''; } catch {}
+        const country = PAY_COUNTRY_CODES[regionCountry(region)] || 'FR';
         let created;
         try {
           created = await stripeCall(env, 'POST', '/accounts', {
-            type: 'express', country: 'FR', email, default_currency: 'eur',
+            type: 'express', country, email, default_currency: country === 'CH' ? 'chf' : 'eur',
             capabilities: { card_payments: { requested: true }, transfers: { requested: true } },
             business_profile: { mcc: '7299', product_description: 'Accompagnement des fiançailles et cérémonies de dot (nzonzi) réservé via Mon Nzonzi', url: mine?.published_json && mine.slug ? url.origin + '/nzonzi/' + mine.slug : undefined },
             metadata: { user_id: userId },
           }, 'account-' + livemode + '-' + userId);
         } catch (err) {
-          if (!stripeWantsV2(err)) throw err;
+          // Suisse : versement transfrontalier, impossible vers un compte « destinataire » v2.
+          if (!stripeWantsV2(err) || country === 'CH') throw err;
           // Accounts v2 : compte « destinataire » (reçoit les virements de Mon Nzonzi), tableau de bord Express.
           let nz = {};
           try { nz = JSON.parse(mine?.published_json || '{}'); } catch {}
           created = await stripeCallV2(env, 'POST', '/v2/core/accounts', {
             contact_email: email,
             display_name: [nz.firstName, nz.lastName].filter(Boolean).join(' ').slice(0, 100) || undefined,
-            identity: { country: 'fr' },
+            identity: { country: country.toLowerCase() },
             configuration: { recipient: { capabilities: { stripe_balance: { stripe_transfers: { requested: true } } } } },
             defaults: { currency: 'eur', responsibilities: { fees_collector: 'application', losses_collector: 'application' } },
             dashboard: 'express',

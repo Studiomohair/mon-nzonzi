@@ -143,3 +143,19 @@ assert.equal(ico.status, 301);
 assert.equal(ico.headers.get('Location'), '/assets/favicon.png');
 assert.equal((await visit('/api/profil')).headers.get('X-Frame-Options'), 'DENY');
 console.log('Annuaire sans profils fictifs, filtres, fiches, ressources et pages légales : OK.');
+
+// Belgique, Suisse, Luxembourg : régions groupées par pays, filtre par pays, pays affiché sur la carte.
+publish('u3', 'marie-lukusa', { ...base, firstName: 'Marie', lastName: 'Lukusa', city: 'Bruxelles', region: 'Bruxelles-Capitale', languages: 'français, lingala', community: 'Luba', rate: '200' });
+const international = await html('/');
+assert.match(international, /<optgroup label="Belgique"><option value="Belgique">Toute la Belgique<\/option>/);
+assert.match(international, /<optgroup label="Suisse">.*<option>Genève<\/option>/s);
+assert.match(international, /Tout le Luxembourg/);
+assert.match(international, /Bruxelles · Bruxelles-Capitale, Belgique/);
+assert.match(await html('/?region=Belgique'), /1 profil trouvé[\s\S]*Marie Lukusa/);
+assert.match(await html('/?region=France'), /2 profils trouvés/);
+assert.match(await html('/?region=Bruxelles-Capitale'), /Marie Lukusa/);
+assert.match(await html('/?q=belgique'), /Marie Lukusa/);
+assert.match(await html('/?region=Pays-Inconnu'), /3 profils trouvés/);
+assert.match(await html('/cgu'), /en France, en Belgique, en Suisse et au Luxembourg/);
+assert.match(await html('/confidentialite'), /Autorité de protection des données/);
+console.log('Annuaire international OK');
