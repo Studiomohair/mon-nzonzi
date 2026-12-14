@@ -643,6 +643,16 @@ legend span{display:grid;place-items:center;width:34px;height:34px;border-radius
 .review small{display:block;margin-top:8px;color:var(--muted);font-size:13px}
 .verified{display:inline-flex;align-items:center;gap:5px;color:var(--olive);font-size:13px;font-weight:500}
 .verified svg{width:15px;height:15px}
+.verified-badge{gap:5px;color:var(--brun);font-weight:600;box-shadow:0 2px 8px #382D201f}
+.verified-badge svg{width:15px;height:15px;flex:none;color:var(--olive)}
+.verified-info{margin:2px 0 4px}
+.verified-info summary{display:inline-flex;align-items:center;gap:6px;list-style:none;cursor:pointer;font-size:14px;font-weight:600;color:var(--olive);background:var(--card);border:1px solid var(--line);padding:6px 12px;border-radius:999px}
+.verified-info summary::-webkit-details-marker{display:none}
+.verified-info summary svg{width:17px;height:17px;flex:none}
+.verified-info summary:after{content:'?';display:inline-grid;place-items:center;width:18px;height:18px;border-radius:50%;background:var(--olive);color:var(--blanc);font-size:12px;font-weight:600;margin-left:2px}
+.verified-info[open] summary:after{content:'×'}
+.verified-info p{margin:10px 0 0;padding:12px 14px;border-radius:14px;background:var(--card);color:var(--brun);font-size:14px;max-width:420px}
+.faq h2[id]{scroll-margin-top:90px}
 .review-page{padding:32px 0 80px}
 .review-page .shell{max-width:720px}
 .review-page h1{font-size:clamp(34px,4.4vw,52px);margin:10px 0 8px}
@@ -776,9 +786,15 @@ function pills(values) {
 function location(profile) {
   return `<p class="location">${icon('pin')}${escapeHtml(profile.city)} · ${escapeHtml(profile.region)}</p>`;
 }
+// Badge « Nzonzi vérifié » : affiché pour tout profil publié, car l'équipe vérifie chaque nzonzi
+// avant de valider son profil dans l'admin (pas d'étape supplémentaire).
+const VERIFIED_TEXT = 'Profil vérifié par l’équipe Mon Nzonzi avant publication.';
+function verifiedBadge() {
+  return `<span class="badge verified-badge" title="${VERIFIED_TEXT}">${icon('shield')}Nzonzi vérifié</span>`;
+}
 function card(profile, query) {
   return `<article class="card" data-profile="${profile.slug}">
-    <div class="card-image">${profileMotion(profile)}</div>
+    <div class="card-image">${profileMotion(profile)}${verifiedBadge()}</div>
     <div class="card-content"><h3><a href="/nzonzi/${profile.slug}${query}">${escapeHtml(profile.name)}</a></h3>${location(profile)}${profile.rating ? ratingLine(profile.rating) : ''}
     ${pills([profile.community, ...profile.languages].filter(Boolean))}
     <p>${escapeHtml(profile.summary)}</p>
@@ -907,7 +923,7 @@ function faqPage() {
   return layout('Questions fréquentes', `<main class="legal faq-page" id="main"><div class="shell">
   <p class="kicker">FAQ</p>
   <h1>Questions <strong>fréquentes</strong></h1>
-  <div class="faq">${homeFaq.map(item => `<h2>${escapeHtml(item.q)}</h2><p>${escapeHtml(item.a)}</p>`).join('')}</div>
+  <div class="faq">${homeFaq.map(item => `<h2${item.id ? ` id="${item.id}"` : ''}>${escapeHtml(item.q)}</h2><p>${escapeHtml(item.a)}</p>`).join('')}</div>
   <p class="faq-more">Une autre question ? Écrivez-nous à <a href="mailto:contact@mon-nzonzi.fr">contact@mon-nzonzi.fr</a>.</p>
   <div class="about-actions"><a class="btn" href="/#nzonzi">Trouver un nzonzi ${icon('arrow')}</a></div>
 </div></main>`, { seo: { path: '/faq', description, jsonLd: [
@@ -921,7 +937,7 @@ const homeFaq = [
   { q: 'Combien coûte un nzonzi ?', a: 'Chaque nzonzi fixe librement son forfait pour les fiançailles et la dot. Le prix affiché sur sa fiche inclut la commission de Mon Nzonzi. Pour une seule des deux cérémonies, le nzonzi adapte son prix en répondant à votre demande.' },
   { q: 'Peut-on garder le même nzonzi pour les fiançailles et la dot ?', a: 'Oui, c’est le plus courant. Dans votre demande, vous choisissez les fiançailles, la dot ou les deux : le même nzonzi vous accompagne alors du début à la fin.' },
   { q: 'Comment contacter un nzonzi ?', a: 'Choisissez un profil dans l’annuaire et envoyez votre demande depuis sa fiche. Vous créez un compte famille avec votre e-mail pour suivre sa réponse et échanger avec lui.' },
-  { q: 'Les profils sont-ils vérifiés ?', a: 'Oui. Chaque nzonzi est relu et validé par notre équipe avant d’apparaître dans l’annuaire.' },
+  { id: 'verification', q: 'Les profils sont-ils vérifiés ?', a: 'Oui. Chaque nzonzi est vérifié et validé par l’équipe Mon Nzonzi avant d’apparaître dans l’annuaire. C’est ce que signifie le badge « Nzonzi vérifié » affiché sur son profil.' },
 ];
 // Blog pédagogique : /blog et /blog/<slug> (contenu dans worker/blog.js).
 const blogDate = new Intl.DateTimeFormat('fr-FR', { dateStyle: 'long', timeZone: 'Europe/Paris' });
@@ -1174,6 +1190,7 @@ function profilePage(profile, query, state = {}, env = {}) {
     <section class="panel profile-head" aria-labelledby="profile-name">
       <div>${profileMotion(profile)}</div>
       <div class="profile-intro"><h1 id="profile-name">${escapeHtml(profile.name)}</h1>
+      <details class="verified-info"><summary>${icon('shield')}Nzonzi vérifié<span class="sr-only"> : en savoir plus</span></summary><p>${VERIFIED_TEXT} <a class="link" href="/faq#verification">En savoir plus</a></p></details>
       ${location(profile)}${profile.rating ? ratingLine(profile.rating, '#avis') : ''}${pills([profile.community, ...profile.languages].filter(Boolean))}<p class="lead">${escapeHtml(profile.summary)}</p></div>
     </section>
     <div class="profile-layout">

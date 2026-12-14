@@ -26,6 +26,8 @@ assert.equal((await visit('/presentation')).status, 404);
 
 const home = await html('/');
 assert.match(home, /2 profils trouvés/);
+// Badge « Nzonzi vérifié » : sur chaque carte publiée, sans étape admin en plus.
+assert.equal(home.match(/class="badge verified-badge"/g).length, 2);
 // Annuaire rempli : une carte d'invitation en fin de liste (pas quand des filtres sont actifs).
 assert.match(home, /class="card invite-card" href="\/partenaire\/profil"/);
 assert.doesNotMatch(home, /class="recruit"/);
@@ -43,6 +45,8 @@ assert.equal((await visit('/partenaire', { headers: { 'oai-authenticated-user-id
 const fiche = await html('/nzonzi/jean-mavungu?communaute=Kongo');
 assert.match(fiche, /data-motion-profile="jean-mavungu"/);
 assert.match(fiche, /300\s*€/);
+assert.match(fiche, /<details class="verified-info"><summary>.*Nzonzi vérifié/);
+assert.match(fiche, /Profil vérifié par l’équipe Mon Nzonzi avant publication\. <a class="link" href="\/faq#verification">/);
 assert.match(fiche, /href="\/\?communaute=Kongo#nzonzi"/);
 assert.match(fiche, /La prise de contact en ligne ouvre très bientôt/);
 assert.doesNotMatch(fiche, /<form method="post"|prive@example\.test|0600000000|démonstration/);
