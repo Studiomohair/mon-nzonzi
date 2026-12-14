@@ -110,10 +110,10 @@ assert.match(mentions, /<dt>SIRET<\/dt><dd>882 137 425 00022<\/dd>/);
 assert.match(mentions, /<dt>SIREN<\/dt><dd>882 137 425<\/dd>/);
 assert.match(mentions, /service édité par MiAgency/);
 assert.match(mentions, /<dt>Statut<\/dt><dd>Entrepreneur individuel \(EI\), micro-entreprise<\/dd>/);
-assert.match(mentions, /<dd>Sanda MIGUEL EI<\/dd>/);
-assert.match(mentions, /Sanda MIGUEL, pour MiAgency/);
+assert.doesNotMatch(mentions, /MIGUEL|<dt>Entrepreneur<\/dt>/);
+assert.match(mentions, /<dt>Directeur de la publication<\/dt><dd>MiAgency<\/dd>/);
 assert.match(mentions, /mailto:contact@mon-nzonzi.fr/);
-assert.match(mentions, /Adresse à compléter/);
+assert.match(mentions, /<dt>Adresse<\/dt><dd>Saint-Ouen-sur-Seine<\/dd>/);
 assert.match(mentions, /Cloudflare, Inc\./);
 assert.match(await html('/confidentialite'), /CNIL/);
 // En-têtes de sécurité sur toutes les réponses ; CSP sur les pages HTML ; page 404 à la charte ; favicon.ico.
