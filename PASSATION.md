@@ -92,3 +92,10 @@ Prochain objectif fonctionnel ; maintien ou changement d’hébergement ; authen
 ## Mise à jour du 05/12/2026 (audit avant lancement)
 - En-têtes de sécurité sur toutes les réponses (`withSecurityHeaders` dans `worker/index.js`) : HSTS, anti-iframe (X-Frame-Options + `frame-ancestors`), Permissions-Policy, COOP, et une Content-Security-Policy sur les pages HTML (tout vient du site ; formulaires autorisés vers `*.stripe.com` pour le paiement). Ajouter un service externe (script, police, image) demande de modifier `CONTENT_SECURITY_POLICY`.
 - Page 404 à la charte, `/favicon.ico` redirigé, ressources (`/assets/*`) en cache navigateur 1 jour.
+
+## Mise à jour du 14/12/2026 (site en lingala)
+- Bandeau « Français / Lingala » en haut de chaque page ; le choix est gardé un an (cookie `mnz_langue`, posé par `/langue/ln`, effacé par `/langue/fr`). Le français reste la langue par défaut.
+- Les pages restent écrites en français dans le code. En lingala, chaque page HTML (et les messages d'erreur JSON) est traduite à la sortie par `worker/i18n.js`, avec le dictionnaire français → lingala `worker/lingala.js`. Une phrase absente reste en français. Espace admin non traduit.
+- Quand un texte français change dans le code, sa traduction doit être mise à jour dans `worker/lingala.js` (même texte exact, mise en forme comprise). `node scripts/i18n-collecte.mjs` liste les phrases sans traduction dans `i18n-manquants.tsv`.
+- Traduit : accueil, annuaire, fiches, FAQ, À propos, inscription/connexion/espace/profil nzonzi, compte et espace famille, avis, messagerie, page de paiement. Pas encore : blog, pages légales, conditions de paiement détaillées, emails.
+- Traductions à faire relire par un locuteur natif avant mise en ligne.
