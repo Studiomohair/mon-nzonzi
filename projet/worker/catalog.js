@@ -1,5 +1,6 @@
 import { blogArticles } from './blog.js';
 import { familyLoginPath, familySession } from './family.js';
+import { languageSwitch } from './i18n.js';
 
 // Adresse publique (liens canoniques, sitemap, données structurées).
 const SITE_ORIGIN = 'https://mon-nzonzi.fr';
@@ -286,6 +287,13 @@ svg{width:20px;height:20px;flex:none}
 .shell{width:min(1180px,calc(100% - 80px));margin-inline:auto}
 .site-header nav{min-height:80px;display:flex;align-items:center;gap:28px}
 .brand{display:inline-flex;align-items:center;text-decoration:none;color:var(--ink)}
+/* Choix de la langue : petit bandeau au-dessus de l'en-tête. */
+.lang-switch{background:var(--brun);color:var(--blanc);font-size:13px}
+.lang-switch .shell{display:flex;justify-content:flex-end;align-items:center;gap:4px;min-height:34px}
+.lang-switch .lang-icon{display:inline-flex;margin-right:4px;opacity:.8}.lang-switch svg{width:16px;height:16px}
+.lang-switch a{color:var(--blanc);text-decoration:none;padding:4px 12px;border-radius:999px;opacity:.85}
+.lang-switch a:hover{opacity:1;text-decoration:underline;text-underline-offset:3px}
+.lang-switch a[aria-current]{background:var(--blanc);color:var(--brun);font-weight:600;opacity:1;text-decoration:none}
 .nav-links{display:flex;gap:28px;align-items:center;margin-left:auto;font-size:15px}
 .nav-links>a{text-decoration:none;color:var(--muted)}
 .nav-links>a:hover{color:var(--ink)}
@@ -760,6 +768,7 @@ ${seoTags(fullTitle, seo)}
 </head>
 <body>
 <a href="#main" class="skip btn">Aller au contenu</a>
+${languageSwitch}
 <header class="site-header"><nav class="shell" aria-label="Navigation principale">
   <a class="brand" href="/" aria-label="Mon Nzonzi, accueil">${brandLogo()}</a>
   <div class="nav-links">${links}</div>
