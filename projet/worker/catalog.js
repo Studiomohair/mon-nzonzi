@@ -1750,21 +1750,22 @@ export function paymentRulesHtml() {
 
 // Informations légales. Les valeurs vides s'affichent « à compléter ».
 const legalInfo = {
-  publisher: 'Sanda MIGUEL', // Nom et prénom de l'entrepreneur (suivis de « EI » à l'affichage)
+  publisher: '',          // Nom et prénom de l'entrepreneur (suivis de « EI ») ; vide = ligne masquée, à la demande du propriétaire
   tradeName: 'MiAgency',  // Nom commercial
   legalForm: 'Entrepreneur individuel (EI), micro-entreprise',
-  address: '',            // Adresse du siège
+  address: 'Saint-Ouen-sur-Seine', // Ville seulement : ne jamais publier l'adresse du domicile
   siren: '882 137 425',   // Numéro SIREN (9 chiffres)
   siret: '882 137 425 00022', // Numéro SIRET (14 chiffres)
   email: 'contact@mon-nzonzi.fr', // Email de contact public, ex. contact@mon-nzonzi.fr
-  director: 'Sanda MIGUEL, pour MiAgency', // Directeur ou directrice de la publication
-  updated: '2 décembre 2026',
+  director: 'MiAgency', // Directeur ou directrice de la publication
+  updated: '14 décembre 2026',
 };
 function info(key, label) {
   return legalInfo[key] ? escapeHtml(legalInfo[key]) : `<mark class="todo">${label} à compléter</mark>`;
 }
 function publisherName() {
-  const name = legalInfo.publisher ? `${escapeHtml(legalInfo.publisher)} EI` : info('publisher', 'Nom et prénom de l’entrepreneur');
+  if (!legalInfo.publisher) return info('tradeName', 'Nom commercial');
+  const name = `${escapeHtml(legalInfo.publisher)} EI`;
   return legalInfo.tradeName ? `${escapeHtml(legalInfo.tradeName)} (${name})` : name;
 }
 function contactLink() {
@@ -1784,8 +1785,8 @@ const legalPages = {
   <p>Mon Nzonzi est un service édité par ${escapeHtml(legalInfo.tradeName || 'son éditeur')}.</p>
   <dl>
     <dt>Nom commercial</dt><dd>${info('tradeName', 'Nom commercial')}</dd>
-    <dt>Entrepreneur</dt><dd>${legalInfo.publisher ? `${escapeHtml(legalInfo.publisher)} EI` : info('publisher', 'Nom et prénom de l’entrepreneur')}</dd>
-    <dt>Statut</dt><dd>${info('legalForm', 'Statut juridique')}</dd>
+${legalInfo.publisher ? `    <dt>Entrepreneur</dt><dd>${escapeHtml(legalInfo.publisher)} EI</dd>
+` : ''}    <dt>Statut</dt><dd>${info('legalForm', 'Statut juridique')}</dd>
     <dt>Adresse</dt><dd>${info('address', 'Adresse')}</dd>
     <dt>SIREN</dt><dd>${info('siren', 'SIREN')}</dd>
     <dt>SIRET</dt><dd>${info('siret', 'SIRET')}</dd>
