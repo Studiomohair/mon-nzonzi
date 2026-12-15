@@ -283,16 +283,21 @@ export async function siteLiveVisits(env,now=Date.now()){
 }
 // Chiffres du widget iPhone de la propriétaire (/widget/chiffres.json). Adresse publique, car un widget ne peut pas se
 // connecter à Cloudflare Access : elle ne donne donc que des totaux. Jamais de nom, email, ville, date, message ni montant.
-export async function widgetStats(env,now=Date.now()){
+// Demandes comptées à partir du 15/12/2026 à 0 h (Paris) : celles d'avant étaient des tests de la propriétaire. Les demandes
+// envoyées avec une adresse de l'équipe (NZOZI_ADMIN_EMAILS) sont aussi des tests. Rien n'est supprimé de la base.
+const WIDGET_REQUESTS_FROM='2026-12-14T23:00:00.000Z';
+export async function widgetStats(env,now=Date.now(),countFrom=WIDGET_REQUESTS_FROM){
  const site=await siteLiveVisits(env,now);
  const day=parisDay(now);const start=Date.parse(day+'T00:00:00Z');const dayAt=n=>new Date(start-n*864e5).toISOString().slice(0,10);
  const since=d=>new Date(parisMidnight(d)).toISOString();
  const n=async(sql,...args)=>Number((await env.DB.prepare(sql).bind(...args).first())?.n)||0;
- const requests="SELECT COUNT(*) AS n FROM contact_requests WHERE status != 'pending'";
+ const team=[...emailSet(env.NZOZI_ADMIN_EMAILS)];
+ const requests="SELECT COUNT(*) AS n FROM contact_requests WHERE status != 'pending' AND created_at >= ?"+(team.length?' AND lower(trim(family_email)) NOT IN ('+team.map(()=>'?').join(',')+')':'');
+ const asked=(sql,...args)=>n(requests+sql,countFrom,...team,...args);
  const byDay=new Map((site?.days||[]).map(d=>[d.date,d.visitors]));
  return {
   v:1,
-  demandes:{aujourdhui:await n(requests+' AND created_at >= ?',since(day)),semaine:await n(requests+' AND created_at >= ?',since(dayAt(6))),mois:await n(requests+' AND created_at >= ?',since(day.slice(0,7)+'-01')),sansReponse:await n(requests+' AND read_at IS NULL AND created_at < ?',new Date(now-2*864e5).toISOString())},
+  demandes:{aujourdhui:await asked(' AND created_at >= ?',since(day)),semaine:await asked(' AND created_at >= ?',since(dayAt(6))),mois:await asked(' AND created_at >= ?',since(day.slice(0,7)+'-01')),sansReponse:await asked(' AND read_at IS NULL AND created_at < ?',new Date(now-2*864e5).toISOString())},
   nzonzi:{enLigne:await n('SELECT COUNT(*) AS n FROM nzozi_profiles WHERE published_json IS NOT NULL'),aValider:await n("SELECT COUNT(*) AS n FROM nzozi_profiles WHERE status = 'pending'")},
   visiteurs:site?{aujourdhui:site.today.visitors,jours:Array.from({length:7},(_,i)=>byDay.get(dayAt(6-i))||0)}:null,
  };
