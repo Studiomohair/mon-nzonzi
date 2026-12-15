@@ -281,6 +281,31 @@ export async function siteLiveVisits(env,now=Date.now()){
   return {at:new Date(now).toISOString(),date:day,active:Number(active?.n)||0,activePages:pages.map(p=>({path:p.path,visitors:Number(p.n)||0})),today:{date:day,visitors:Number(today.visitors)||0,views:Number(today.views)||0},days:days.map(d=>({date:d.day,visitors:Number(d.visitors)||0,views:Number(d.views)||0})).reverse()};
  }catch{return null;}
 }
+// Chiffres du widget iPhone de la propriétaire (/widget/chiffres.json). Adresse publique, car un widget ne peut pas se
+// connecter à Cloudflare Access : elle ne donne donc que des totaux. Jamais de nom, email, ville, date, message ni montant.
+export async function widgetStats(env,now=Date.now()){
+ const site=await siteLiveVisits(env,now);
+ const day=parisDay(now);const start=Date.parse(day+'T00:00:00Z');const dayAt=n=>new Date(start-n*864e5).toISOString().slice(0,10);
+ const since=d=>new Date(parisMidnight(d)).toISOString();
+ const n=async(sql,...args)=>Number((await env.DB.prepare(sql).bind(...args).first())?.n)||0;
+ const requests="SELECT COUNT(*) AS n FROM contact_requests WHERE status != 'pending'";
+ const byDay=new Map((site?.days||[]).map(d=>[d.date,d.visitors]));
+ return {
+  v:1,
+  demandes:{aujourdhui:await n(requests+' AND created_at >= ?',since(day)),semaine:await n(requests+' AND created_at >= ?',since(dayAt(6))),mois:await n(requests+' AND created_at >= ?',since(day.slice(0,7)+'-01')),sansReponse:await n(requests+' AND read_at IS NULL AND created_at < ?',new Date(now-2*864e5).toISOString())},
+  nzonzi:{enLigne:await n('SELECT COUNT(*) AS n FROM nzozi_profiles WHERE published_json IS NOT NULL'),aValider:await n("SELECT COUNT(*) AS n FROM nzozi_profiles WHERE status = 'pending'")},
+  visiteurs:site?{aujourdhui:site.today.visitors,jours:Array.from({length:7},(_,i)=>byDay.get(dayAt(6-i))||0)}:null,
+ };
+}
+async function widgetRoute(request,env){
+ if(!['GET','HEAD'].includes(request.method))return json({error:'Méthode non autorisée.'},405);
+ if(!env.DB)return json({error:'Base de données indisponible.'},503);
+ try{
+  const response=json(await widgetStats(env));
+  response.headers.set('Cache-Control','public, max-age=60');response.headers.set('X-Robots-Tag','noindex, nofollow');
+  return request.method==='HEAD'?new Response(null,response):response;
+ }catch{return json({error:'Chiffres indisponibles.'},503);}
+}
 export async function recordProfileView(request,env,slug,now=Date.now()){
  if(!env?.DB||request.method!=='GET')return false;
  const agent=request.headers.get('User-Agent')||'';
@@ -367,6 +392,7 @@ async route(request,env,ctx){
  // Avant l'ouverture : page « Bientôt disponible » à la place de l'accueil, des fiches, de la FAQ et d'« À propos ».
  // Photo publique d'un nzonzi (validée par l'admin), affichée dans l'annuaire et sur sa fiche.
  const photoMatch=url.pathname.match(/^\/photo\/nzonzi\/([^/]+)$/);if(photoMatch)return publicPhoto(request,env,photoMatch[1],url.searchParams.get('v'));
+ if(url.pathname==='/widget/chiffres.json')return widgetRoute(request,env);
  if(siteClosed(request,env))return comingSoonResponse(request);
  if(url.pathname==='/stripe/webhook')return stripeWebhook(request,env,ctx);
  if(url.pathname.startsWith('/reservation/'))return bookingRoute(request,env,url.pathname.slice(13),ctx);
