@@ -2074,9 +2074,11 @@ export function adminPage(extra = '') {
 .admin-card dl{display:grid;grid-template-columns:max-content 1fr;gap:6px 18px;margin:14px 0}.admin-card dt{color:var(--muted);font-size:13px}.admin-card dd{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
 .admin-card.late{border-left:5px solid var(--bordeaux)}
 .admin-photo{display:flex;align-items:center;gap:14px;margin-top:12px}
-.admin-photo img{width:96px;height:96px;border-radius:50%;object-fit:cover;background:var(--olive);flex:none}
-.admin-photo span{font-size:14px;color:var(--muted)}
-.admin-photo strong{color:var(--bordeaux)}
+.admin-photo img,.admin-photo .initials{width:96px;height:96px;border-radius:50%;object-fit:cover;background:var(--olive);flex:none}
+.admin-photo .initials{display:grid;place-items:center;color:#fff;font-size:30px;font-weight:600}
+.admin-photo-note{font-size:14px;color:var(--muted)}
+.admin-photo-tools{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.admin-photo-tools .btn{cursor:pointer}
 .admin-actions{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-top:12px}
 .admin-actions select{width:auto;max-width:100%;min-height:50px}
 .admin-actions input[type="text"]{width:auto;flex:1 1 220px;max-width:100%;min-height:50px}
@@ -2224,6 +2226,7 @@ const reviewStates = { pending: 'Avis à valider', approved: 'Publié sur la fic
 let reasons = [];
 let profileReasons = [];
 let removeReasons = [];
+let photosEnabled = false;
 function renderReviews(data) {
   reasons = data.reasons || [];
   document.getElementById('invited-count').textContent = data.mail === false ? 'Emails désactivés (Brevo non configuré).' : (data.invited || 0) + ' invitation' + (data.invited > 1 ? 's' : '') + ' envoyée' + (data.invited > 1 ? 's' : '') + ', en attente de réponse.';
@@ -2281,14 +2284,37 @@ function card(p) {
   const meta = el('div', '', 'admin-meta');
   for (const t of [[p.profile.city, p.profile.region].filter(Boolean).join(', '), p.slug ? plural(sent, 'demande') + ' reçue' + (sent > 1 ? 's' : '') : '', rated.length ? (rated.reduce((s, r) => s + r.rating, 0) / rated.length).toFixed(1).replace('.', ',') + '/5 (' + rated.length + ' avis)' : '']) if (t) meta.append(el('span', t));
   article.append(meta);
-  if (p.photo) {
-    // Photo du nzonzi (publiée sans validation ; en cas de problème, retirer la fiche ou contacter le nzonzi).
+  if (photosEnabled) {
+    // Photo du nzonzi (publiée sans validation). L'admin peut aussi l'ajouter, la changer ou la retirer (inscription assistée).
     const box = el('div', '', 'admin-photo');
-    const img = document.createElement('img'); img.alt = 'Photo de ' + p.profile.firstName; img.loading = 'lazy';
-    img.src = '/api/admin/photo?user=' + encodeURIComponent(p.userId) + '&v=' + encodeURIComponent(p.updatedAt || '');
-    img.onerror = () => box.remove();
-    const note = el('span', p.photoPublished && !p.photoChanged ? 'Photo affichée sur la fiche.' : 'Photo ajoutée : elle sera affichée avec le profil.');
-    box.append(img, note); article.append(box);
+    const initials = el('span', ((p.profile.firstName || '')[0] || '') + ((p.profile.lastName || '')[0] || ''), 'initials');
+    initials.setAttribute('aria-hidden', 'true');
+    let img = null;
+    if (p.photo) {
+      img = document.createElement('img'); img.alt = 'Photo de ' + p.profile.firstName; img.loading = 'lazy';
+      img.src = '/api/admin/photo?user=' + encodeURIComponent(p.userId) + '&t=' + Date.now();
+      img.onerror = () => img.replaceWith(initials);
+    }
+    const side = el('div', '');
+    side.append(el('span', !p.photo ? 'Pas encore de photo.' : p.photoPublished && !p.photoChanged ? 'Photo affichée sur la fiche.' : 'Photo ajoutée : elle sera affichée avec le profil.', 'admin-photo-note'));
+    const tools = el('div', '', 'admin-photo-tools');
+    const input = document.createElement('input'); input.type = 'file'; input.accept = 'image/jpeg,image/png,image/webp'; input.hidden = true;
+    input.id = 'photo-' + p.userId.replace(/[^A-Za-z0-9_-]/g, '');
+    const pick = el('label', p.photo ? 'Changer la photo' : 'Ajouter une photo', 'btn secondary'); pick.htmlFor = input.id; pick.tabIndex = 0;
+    pick.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); input.click(); } };
+    input.onchange = async () => {
+      const file = input.files[0]; if (!file) return;
+      if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size > 5 * 1024 * 1024) { statusEl.textContent = 'Choisissez un JPEG, PNG ou WebP de 5 Mo maximum.'; input.value = ''; return; }
+      await photoAction(p, 'PUT', file, 'Photo de ' + p.profile.firstName + ' ' + p.profile.lastName + ' enregistrée' + (p.published ? ' : elle est visible sur sa fiche.' : ' : elle sera affichée quand vous validerez son profil.'));
+    };
+    tools.append(input, pick);
+    if (p.photo) {
+      const remove = el('button', 'Retirer la photo', 'btn secondary'); remove.type = 'button';
+      remove.onclick = () => { if (window.confirm('Retirer la photo de ' + p.profile.firstName + ' ' + p.profile.lastName + ' ?')) photoAction(p, 'DELETE', null, 'Photo de ' + p.profile.firstName + ' ' + p.profile.lastName + ' retirée.'); };
+      tools.append(remove);
+    }
+    side.append(tools);
+    box.append(img || initials, side); article.append(box);
   }
   const details = document.createElement('details'); details.append(el('summary', 'Voir tout le profil'));
   const dl = document.createElement('dl');
@@ -2335,6 +2361,15 @@ function card(p) {
   if (p.published && p.slug) { const link = el('a', 'Voir la fiche publique', 'btn secondary'); link.href = '/nzonzi/' + p.slug; link.target = '_blank'; actions.append(link); }
   article.append(actions);
   return article;
+}
+async function photoAction(p, method, file, done) {
+  statusEl.textContent = 'Enregistrement de la photo…';
+  try {
+    const r = await fetch('/api/admin/photo?user=' + encodeURIComponent(p.userId), { method, headers: file ? { 'Content-Type': file.type } : {}, body: file || undefined });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(data.error || 'Photo non enregistrée. Réessayez.');
+    await load(done);
+  } catch (error) { statusEl.textContent = error.message; }
 }
 async function act(p, action, button, extra = {}) {
   if (action === 'unpublish' && !confirmRemoval(p)) return;
@@ -2484,6 +2519,7 @@ async function load(message) {
     ]);
     profileReasons = data.rejectReasons || [];
     removeReasons = data.removeReasons || [];
+    photosEnabled = Boolean(data.photos);
     state = { profiles: data.profiles, requests: data.requests || [], families: familiesData.families || [], reviews: reviewsData.reviews || [], payments, visits };
     render(state.profiles);
     renderRequests(state.requests);

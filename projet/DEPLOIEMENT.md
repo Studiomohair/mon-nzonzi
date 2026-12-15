@@ -263,6 +263,7 @@ Ne pas activer l'accès public du bucket : les photos sont servies par le Worker
 - Pas de validation admin des photos (choix de Sanda, 09/12/2026) : si la fiche est en ligne, la photo est copiée tout de suite
   vers `published-photos/<id>/<version>`, servie par `/photo/nzonzi/<slug>?v=<version>` (même origine, CSP inchangée) ;
   pour un nouveau profil, elle est publiée avec sa validation. L'annuaire et la fiche affichent la photo à la place des initiales.
+- L'admin peut aussi ajouter, changer ou retirer la photo d'un nzonzi depuis sa carte dans le tableau de bord (`PUT`/`DELETE /api/admin/photo?user=<id>`, 15/12/2026), mêmes règles que le nzonzi.
 - Le nzonzi qui retire sa photo la retire immédiatement de sa fiche publique ; le retrait de l'annuaire supprime aussi la photo publiée.
 - Migration `0016_profile_photos.sql` (colonnes `photo_at`, `published_photo`), appliquée automatiquement au déploiement.
   Contrôle : `node scripts/check-photo.mjs`. Aperçus : `apercus/photos-nzonzi/`.
