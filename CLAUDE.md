@@ -34,6 +34,7 @@ node scripts/check-payments.mjs
 node scripts/check-family.mjs
 node scripts/check-nzonzi-account.mjs
 node scripts/check-visits.mjs
+node scripts/check-widget.mjs
 node scripts/check-soon.mjs
 node scripts/check-followup.mjs
 node scripts/check-family-followup.mjs
