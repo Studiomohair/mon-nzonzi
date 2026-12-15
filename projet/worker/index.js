@@ -1,4 +1,4 @@
-import { adminEmails, adminPage, layout, catalog, ceremonyDates, comingSoonResponse, siteClosed, partnerDashboard, partnerProfilePage, reviewsAdminApi, sendMail, sendReviewInvitations, spaceGatePage } from './catalog.js';
+import { adminEmails, adminPage, layout, catalog, ceremonyDates, comingSoonResponse, consentSnippet, cookiesLink, siteClosed, partnerDashboard, partnerProfilePage, reviewsAdminApi, sendMail, sendReviewInvitations, spaceGatePage, trackedPath, trackingConfig, trackingCsp } from './catalog.js';
 import { familyRoute, familySha256 } from './family.js';
 import { familyFollowupCron, familyReadMail, nzonziEmailsRoute, nzonziFollowupCron, nzonziReceivedMail, nzonziRejectMail, nzonziRemovedMail, profileReason, profileReasons } from './followup.js';
 import { NZONZI_AUTH_PATHS, nzonziAuthRoute, nzonziLoginPath, nzonziSession } from './nzonzi-account.js';
@@ -350,13 +350,31 @@ async function withWebAnalytics(request,env,response){
  if(end<0)return new Response(page,response);
  return new Response(page.slice(0,end)+beacon+page.slice(end),response);
 }
+// Bandeau cookies et pixels publicitaires (catalog.js, TRACKING_PLATFORMS) : seulement si au moins un identifiant est
+// défini, sur les pages HTML publiques réussies. Aucun pixel n'est chargé avant « Accepter » ; la CSP de la page
+// est élargie aux seules plateformes actives. « Lead » est envoyé quand une famille vient d'envoyer une demande.
+async function withTracking(request,env,response){
+ const config=trackingConfig(env);
+ if(!Object.keys(config).length||request.method!=='GET'||response.status!==200||!(response.headers.get('Content-Type')||'').startsWith('text/html'))return response;
+ const url=new URL(request.url);
+ if(!trackedPath(url.pathname))return response;
+ let page=await response.text();
+ const end=page.lastIndexOf('</body>');
+ if(end<0)return new Response(page,response);
+ const lead=url.pathname.startsWith('/nzonzi/')&&url.searchParams.get('envoye')==='1';
+ page=page.slice(0,end)+consentSnippet(config,{lead})+page.slice(end);
+ page=page.replace('</nav></div></footer>',cookiesLink+'</nav></div></footer>');
+ const tracked=new Response(page,response);
+ tracked.headers.set('Content-Security-Policy',trackingCsp(CONTENT_SECURITY_POLICY,config));
+ return tracked;
+}
 const notFoundHtml=()=>layout('Page introuvable','<main class="article" id="main"><div class="shell"><h1>Page introuvable</h1><p>Cette page n’existe pas ou a été déplacée.</p><div style="display:flex;flex-wrap:wrap;align-items:center;gap:14px 22px;margin:24px 0 64px"><a class="btn" href="/">Voir les nzonzi</a><a class="link" href="/blog">Lire le blog</a></div></div></main>');
 const app = {
 // Tâche planifiée quotidienne (wrangler.toml, [triggers]) : invitations à donner un avis après la cérémonie.
 // Suivi des nzonzi (worker/followup.js) : rappels d'inscription, demandes sans réponse, rappels de cérémonie, résumé du lundi.
 // Réservations payantes : versements, emails de solde et de confirmation (sans effet si Stripe n'est pas configuré).
 async scheduled(event,env,ctx){await background(ctx,sendReviewInvitations(env));if(env.DB)await background(ctx,forgetOldViews(env,parisDay()));await background(ctx,bookingsCron(env,undefined,Date.now(),ctx));await background(ctx,nzonziFollowupCron(env));await background(ctx,familyFollowupCron(env));},
-async fetch(request,env,ctx){const response=await app.route(request,env,ctx);await background(ctx,recordSiteVisit(request,env,response));return withSecurityHeaders(await withWebAnalytics(request,env,response));},
+async fetch(request,env,ctx){const response=await app.route(request,env,ctx);await background(ctx,recordSiteVisit(request,env,response));return withSecurityHeaders(await withTracking(request,env,await withWebAnalytics(request,env,response)));},
 async route(request,env,ctx){
  const url=new URL(request.url);
  if(url.pathname==='/favicon.ico')return new Response(null,{status:301,headers:{Location:'/assets/favicon.png','Cache-Control':'public, max-age=86400'}});const readApi=url.pathname==='/api/demandes';const photo=url.pathname==='/api/photo';const api=url.pathname==='/api/profil';const profileView=url.pathname==='/partenaire/profil'||url.pathname==='/partenaire/profil/';const partner=url.pathname==='/partenaire'||url.pathname==='/partenaire/'||profileView;

@@ -274,3 +274,22 @@ En haut de l'onglet Visites, « En direct sur le site » : personnes ayant ouver
 minutes, visiteurs et pages vues du jour. Compté par le Worker lui-même (migration `0017_site_visits.sql`, appliquée au
 déploiement), sans cookie ni adresse IP en base (empreinte salée du jour, effacée le lendemain), robots, préchargements
 et admin connectée (cookie Cloudflare Access) exclus. Fonctionne sans Cloudflare Web Analytics ni secret.
+
+## Pixels publicitaires et bandeau cookies
+
+Le bandeau cookies n'apparaît que si au moins un identifiant de pixel est défini. Chaque plateforme reste éteinte tant
+que son identifiant n'est pas renseigné. Cloudflare → Workers & Pages → le Worker → Paramètres → Variables et secrets →
+Ajouter (type Texte), puis Déployer :
+
+| Variable | Où le trouver | Format |
+| --- | --- | --- |
+| `META_PIXEL_ID` | Meta Gestionnaire d'événements → Sources de données | 10 à 20 chiffres |
+| `TIKTOK_PIXEL_ID` | TikTok Ads Manager → Outils → Événements → Web | ~20 lettres/chiffres, ex. `C1A2B3...` |
+| `GOOGLE_TAG_ID` | Google Analytics (Flux de données, `G-...`) et/ou Google Ads (Balise Google, `AW-...`) | `G-XXXX`, plusieurs séparés par des virgules |
+| `PINTEREST_TAG_ID` | Pinterest Ads → Conversions → Balise Pinterest | 13 chiffres environ |
+
+Fonctionnement : aucun pixel avant « Accepter » ; choix gardé 6 mois (cookie `mnz_cookies`) ; lien « Gérer mes cookies »
+en pied de page ; après un refus, les cookies des pixels sont effacés. Pixels chargés seulement sur les pages publiques
+(jamais `/partenaire`, `/famille`, `/reservation`, `/echange`, `/avis`, admin). Événement de conversion « Lead »
+(Meta `Lead`, TikTok `SubmitForm`, GA4 `generate_lead`, Pinterest `lead`) quand une famille vient d'envoyer une demande.
+Dans Meta, laisser désactivée la « correspondance avancée automatique ». La CSP est élargie aux seules plateformes actives.
