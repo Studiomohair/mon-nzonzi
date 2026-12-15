@@ -1843,7 +1843,7 @@ ${legalInfo.publisher ? `    <dt>Entrepreneur</dt><dd>${escapeHtml(legalInfo.pub
   <p>Le site n’utilise aucun cookie publicitaire. Seuls des cookies de connexion sont déposés : mnz_nzonzi (30 jours) quand un nzonzi se connecte à son espace, mnz_famille (30 jours) quand une famille se connecte à son compte, CF_Authorization pour l’administration du site. Ils sont nécessaires au fonctionnement du service et ne demandent donc pas de consentement.</p>
   <h2>Mesure d’audience</h2>
   <p>Pour connaître la fréquentation du site, nous utilisons Cloudflare Web Analytics, sans cookie et sans identifiant permettant de vous suivre d’un site à l’autre. Nous voyons uniquement des statistiques globales : nombre de visites, pages consultées, pays, type d’appareil et site d’où vient la visite (par exemple Instagram ou Google). Ces données ne servent pas à de la publicité.</p>
-  <p>Pour montrer à chaque nzonzi combien de personnes consultent sa fiche, le site compte aussi les visites des fiches, sans cookie. Votre adresse IP n’est pas enregistrée : seule une empreinte chiffrée et impossible à relier à vous, effacée le lendemain, évite de compter deux fois la même visite dans la journée. Seul le nombre de visites par jour est conservé.</p>
+  <p>Pour connaître la fréquentation en temps réel et montrer à chaque nzonzi combien de personnes consultent sa fiche, le site compte aussi lui-même les visites des pages et des fiches, sans cookie. Votre adresse IP n’est pas enregistrée : seule une empreinte chiffrée et impossible à relier à vous, effacée le lendemain, évite de compter deux fois la même visite dans la journée. Seul le nombre de visites par jour est conservé.</p>
   <h2>Vos droits</h2>
   <p>Vous pouvez demander l’accès à vos données, leur correction, leur suppression, leur portabilité, ou vous opposer à leur utilisation, en écrivant à ${contactLink()}. Nous répondons sous un mois.</p>
   <p>Si vous estimez que vos droits ne sont pas respectés, vous pouvez saisir la CNIL : <a href="https://www.cnil.fr/fr/plaintes" target="_blank" rel="noopener">cnil.fr/fr/plaintes</a>.</p>`),
@@ -2046,12 +2046,13 @@ export function adminPage(extra = '') {
   </div>
 
   <div class="admin-panel" data-panel="visites" hidden>
-  <section aria-labelledby="visits-title" class="admin-first"><h2 id="visits-title">Visiteurs du site</h2><p class="muted">Chiffres de Cloudflare Web Analytics, sans cookie : une visite correspond à une personne qui arrive sur le site (depuis Instagram, Google, un lien…), les pages vues comptent chaque page ouverte. Le bloc « En direct » s’actualise tout seul chaque minute tant que l’onglet est ouvert (environ une minute de décalage).</p>
-  <label class="field visits-month"><span>Période</span><select id="visits-month"><option value="">30 derniers jours</option></select></label>
+  <section aria-labelledby="visits-title" class="admin-first"><h2 id="visits-title">Visiteurs du site</h2><p class="muted">Chiffres de Cloudflare Web Analytics, sans cookie : une visite correspond à une personne qui arrive sur le site (depuis Instagram, Google, un lien…), les pages vues comptent chaque page ouverte. Le bloc « En direct sur le site » s’actualise toutes les 15 secondes tant que l’onglet est ouvert ; les chiffres Cloudflare, chaque minute (avec quelques minutes de décalage).</p>
+  <div id="visits-now" class="kpi-group visits-live" hidden><h3><span><i class="live-dot" aria-hidden="true"></i>En direct sur le site</span><span id="visits-now-updated"></span></h3><div id="visits-now-kpis" class="kpi-row"></div><p id="visits-now-pages" class="muted"></p><p class="muted visits-note">Compteur du site, à la seconde près, sans cookie : il compte aussi les visiteurs qui bloquent Cloudflare. « Sur le site » = personnes qui ont ouvert une page dans les 5 dernières minutes. Vous n’êtes pas comptée quand vous êtes connectée à l’admin.</p></div>
   <p id="visits-status" class="muted" role="status"></p>
   <div id="visits" hidden>
-    <div class="kpi-group visits-live"><h3><span><i class="live-dot" aria-hidden="true"></i>En direct</span><span id="visits-updated"></span></h3><div id="visits-live" class="kpi-row"></div><p id="visits-live-pages" class="muted"></p></div>
+    <div class="kpi-group visits-live"><h3><span>Cloudflare : 30 dernières minutes et aujourd’hui</span><span id="visits-updated"></span></h3><div id="visits-live" class="kpi-row"></div><p id="visits-live-pages" class="muted"></p></div>
     <div class="kpi-group"><div id="visits-kpis" class="kpi-row"></div></div>
+  <label class="field visits-month"><span>Période</span><select id="visits-month"><option value="">30 derniers jours</option></select></label>
     <section aria-labelledby="visits-days-title"><h3 id="visits-days-title" class="visits-h">Visites par jour</h3><div id="visits-chart" class="visits-chart" role="img"></div><div class="visits-axis"><span id="visits-first"></span><span id="visits-last"></span></div></section>
     <div class="visits-lists">
       <section><h3 class="visits-h">Pages les plus vues</h3><ol id="visits-pages" class="visits-list"></ol></section>
@@ -2111,7 +2112,7 @@ export function adminPage(extra = '') {
 .visits-axis{display:flex;justify-content:space-between;color:var(--muted);font-size:13px;margin-top:6px}
 .visits-lists{display:grid;gap:8px 24px;grid-template-columns:repeat(auto-fit,minmax(min(100%,380px),1fr))}
 #visits>.kpi-group{margin-top:8px}#visits>.kpi-group+.kpi-group{margin-top:16px}
-.visits-live p{margin:10px 0 0;font-size:14px}.live-dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--bordeaux);margin-right:8px;vertical-align:middle;animation:live 2s ease-in-out infinite}@keyframes live{50%{opacity:.3}}@media(prefers-reduced-motion:reduce){.live-dot{animation:none}}
+.visits-live p{margin:10px 0 0;font-size:14px}#visits-now{margin-bottom:16px}.visits-note{font-size:13px!important}.live-dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--bordeaux);margin-right:8px;vertical-align:middle;animation:live 2s ease-in-out infinite}@keyframes live{50%{opacity:.3}}@media(prefers-reduced-motion:reduce){.live-dot{animation:none}}
 .visits-list{list-style:none;margin:0;padding:0;background:var(--card);border:1px solid var(--line);border-radius:18px;overflow:hidden}
 .visits-list li{display:flex;justify-content:space-between;gap:12px;padding:10px 16px;border-top:1px solid var(--line);font-size:15px}.visits-list li:first-child{border-top:0}
 .visits-list li span:first-child{overflow-wrap:anywhere}.visits-list li span:last-child{color:var(--muted);white-space:nowrap}
@@ -2421,7 +2422,7 @@ function renderOverview() {
     groups.push(['Argent' + (payments.live ? '' : ' (test)'), 'paiements', [['Bloqué', eur(held)], ['Versé aux nzonzi', eur(paidOut)], ['Commission', eur(fees)]]]);
   }
   groups.push(['Avis', 'avis', [['Publiés', approvedReviews.length], ['Note moyenne', avg], ['À valider', pendingReviews, pendingReviews > 0]]]);
-  if (visits && visits.configured && !visits.error) groups.push(['Visiteurs', 'visites', [['Visites (7 j)', visits.week.visits], ['Visites (30 j)', visits.month.visits], ['Pages vues (30 j)', visits.month.views]]]);
+  if (visits && (visits.site || (visits.configured && !visits.error))) groups.push(['Visiteurs', 'visites', [...(visits.site ? [['Sur le site maintenant', visits.site.active], ['Aujourd’hui', visits.site.today.visitors]] : []), ...(visits.configured && !visits.error ? [['Visites (7 j)', visits.week.visits], ['Visites (30 j)', visits.month.visits]] : [])]]);
   document.getElementById('kpis').replaceChildren(...groups.map(([title, tab, items]) => {
     const g = el('div', '', 'kpi-group' + (title.startsWith('Argent') ? ' money' : '')); const h = el('h3'); const link = el('a', 'Gérer'); link.href = '#' + tab; h.append(el('span', title), link); g.append(h);
     const row = el('div', '', 'kpi-row');
@@ -2448,10 +2449,20 @@ function renderOverview() {
 // Visiteurs (Cloudflare Web Analytics, via /api/admin/visites).
 const deviceNames = { desktop: 'Ordinateur', mobile: 'Téléphone', tablet: 'Tablette' };
 const monthLabel = m => { const t = new Date(m + '-15T12:00:00Z').toLocaleDateString('fr-FR', { month: 'long', year: 'numeric', timeZone: 'UTC' }); return t.charAt(0).toUpperCase() + t.slice(1); };
+function renderSiteNow(site) {
+  const box = document.getElementById('visits-now');
+  if (!site) { box.hidden = true; return; }
+  box.hidden = false;
+  const n = x => x.toLocaleString('fr-FR');
+  document.getElementById('visits-now-kpis').replaceChildren(...[['Sur le site maintenant', site.active], ['Visiteurs aujourd’hui', site.today.visitors], ['Pages vues aujourd’hui', site.today.views]].map(([label, value]) => { const k = el('div', '', 'kpi'); k.append(el('strong', n(value)), el('span', label)); return k; }));
+  document.getElementById('visits-now-updated').textContent = 'Mis à jour à ' + new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  document.getElementById('visits-now-pages').textContent = site.activePages.length ? 'En ce moment : ' + site.activePages.map(p => (p.path === '/' ? 'accueil' : p.path) + (p.visitors > 1 ? ' (' + p.visitors + ')' : '')).join(', ') + '.' : 'Personne sur le site en ce moment.';
+}
 function renderVisits(v) {
   const status = document.getElementById('visits-status'); const box = document.getElementById('visits');
   box.hidden = true;
   if (!v) { status.textContent = 'Chargement des visites impossible. Rechargez la page.'; return; }
+  renderSiteNow(v.site);
   const select = document.getElementById('visits-month');
   if (v.months && select.options.length < 2) select.append(...v.months.map(m => { const o = el('option', monthLabel(m)); o.value = m; return o; }));
   select.value = v.period || '';
@@ -2495,6 +2506,12 @@ document.getElementById('visits-month').addEventListener('change', async () => {
   state.visits = v || state.visits; renderVisits(v);
 });
 
+// Onglet Visites ouvert : compteur du site toutes les 15 secondes.
+setInterval(async () => {
+  if (document.hidden || document.querySelector('[data-panel="visites"]').hidden) return;
+  const v = await getJson('/api/admin/visites?direct=1', null);
+  if (v && v.site) renderSiteNow(v.site);
+}, 15000);
 // Onglet Visites ouvert : actualisation chaque minute (les chiffres Cloudflare arrivent avec environ une minute de retard).
 setInterval(async () => {
   if (document.hidden || document.querySelector('[data-panel="visites"]').hidden) return;

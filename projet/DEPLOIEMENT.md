@@ -267,3 +267,10 @@ Ne pas activer l'accès public du bucket : les photos sont servies par le Worker
 - Le nzonzi qui retire sa photo la retire immédiatement de sa fiche publique ; le retrait de l'annuaire supprime aussi la photo publiée.
 - Migration `0016_profile_photos.sql` (colonnes `photo_at`, `published_photo`), appliquée automatiquement au déploiement.
   Contrôle : `node scripts/check-photo.mjs`. Aperçus : `apercus/photos-nzonzi/`.
+
+### Compteur du site en temps réel (15/12/2026)
+
+En haut de l'onglet Visites, « En direct sur le site » : personnes ayant ouvert une page publique dans les 5 dernières
+minutes, visiteurs et pages vues du jour. Compté par le Worker lui-même (migration `0017_site_visits.sql`, appliquée au
+déploiement), sans cookie ni adresse IP en base (empreinte salée du jour, effacée le lendemain), robots, préchargements
+et admin connectée (cookie Cloudflare Access) exclus. Fonctionne sans Cloudflare Web Analytics ni secret.
