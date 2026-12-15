@@ -114,6 +114,9 @@ assert.match(sent[0].htmlContent, /href="https:\/\/test\.example\/partenaire#dem
 assert.match(sent[1].htmlContent, /votre demande est bien partie/);
 assert.match(sent[0].htmlContent, /&lt;b&gt;Élodie&lt;\/b&gt;/);
 assert.match(await page(env, '/nzonzi/' + slug + '?envoye=1'), /Merci, votre demande a été envoyée/);
+// Conversion « Lead » des pixels publicitaires (après accord) sur la page de confirmation seulement.
+assert.match(await page({ ...env, META_PIXEL_ID: '123456789012345' }, '/nzonzi/' + slug + '?envoye=1'), /LEAD=true/);
+assert.match(await page({ ...env, META_PIXEL_ID: '123456789012345' }, '/nzonzi/' + slug), /LEAD=false/);
 assert.equal(db.prepare('SELECT status FROM contact_requests WHERE reference = ?').get(form.reference).status, 'sent');
 // Double envoi (rechargement) : pas de second email.
 assert.equal((await post(form)).status, 303);
