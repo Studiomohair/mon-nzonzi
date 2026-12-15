@@ -27,8 +27,14 @@ request.run('r6', 'pending', '2026-12-15T09:00:00.000Z', null);    // pas encore
 db.prepare("INSERT INTO site_visits_daily (day, visitors, views) VALUES ('2026-12-15', 4, 9), ('2026-12-13', 7, 20), ('2026-12-01', 50, 90)").run();
 
 assert.equal(parisDay(now), '2026-12-15');
-const stats = await widgetStats(env, now);
+const stats = await widgetStats(env, now, '2026-01-01');
 assert.deepEqual(stats, { v: 1, demandes: { aujourdhui: 2, semaine: 3, mois: 4, sansReponse: 1 }, nzonzi: { enLigne: 2, aValider: 2 }, visiteurs: { aujourdhui: 4, jours: [0, 0, 0, 0, 7, 0, 4] } });
+
+// Demandes de test exclues : celles d'avant le 15/12/2026 à 0 h (Paris), et celles envoyées avec une adresse de l'équipe.
+assert.deepEqual((await widgetStats(env, now)).demandes, { aujourdhui: 2, semaine: 2, mois: 2, sansReponse: 0 });
+db.prepare("UPDATE contact_requests SET family_email = 'Equipe@example.test' WHERE reference = 'r1'").run();
+assert.deepEqual((await widgetStats({ DB, NZOZI_ADMIN_EMAILS: 'autre@example.test, equipe@example.test' }, now)).demandes, { aujourdhui: 1, semaine: 1, mois: 1, sansReponse: 0 });
+assert.equal(db.prepare('SELECT COUNT(*) AS n FROM contact_requests').get().n, 6);
 
 const response = await get();
 assert.equal(response.status, 200);

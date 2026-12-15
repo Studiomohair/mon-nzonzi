@@ -95,3 +95,4 @@ Prochain objectif fonctionnel ; maintien ou changement d’hébergement ; authen
 
 ## Mise à jour du 15/12/2026 (widget iPhone)
 - `/widget/chiffres.json` : totaux du site pour le widget iPhone de la propriétaire (demandes, nzonzi, visiteurs). Adresse publique en lecture seule, sans aucune donnée personnelle ni montant : ne rien y ajouter d'autre que des totaux. Elle ne doit pas être protégée par Cloudflare Access. Code `widgetStats` dans `projet/worker/index.js`, contrôle `scripts/check-widget.mjs`. Aucune migration.
+- Demandes de test exclues de ces totaux : celles d'avant le 15/12/2026 (`WIDGET_REQUESTS_FROM`) et celles envoyées avec une adresse de `NZOZI_ADMIN_EMAILS`. Elles restent dans la base et dans l'admin.
