@@ -60,13 +60,37 @@ async function publicPhoto(request,env,slug,version){
   return new Response(request.method==='HEAD'?null:object.body,{headers:{'Content-Type':type,'Cache-Control':'public, max-age=86400','X-Content-Type-Options':'nosniff','Content-Disposition':'inline','Cross-Origin-Resource-Policy':'same-origin'}});
  }catch{return missing();}
 }
+// Photo d'un nzonzi : lecture, envoi et retrait. Utilisée par le nzonzi (/api/photo) et par l'admin (/api/admin/photo?user=<id>).
+async function photoRoute(request,env,url,id){
+  if(!['GET','PUT','DELETE'].includes(request.method))return json({error:'Méthode non autorisée.'},405);
+  if(!env.BUCKET)return json({error:'Photos temporairement indisponibles.'},503);
+  const key=draftPhotoKey(id);
+  try{
+   if(request.method==='GET'){const object=await env.BUCKET.get(key);if(!object)return json({error:'Aucune photo.'},404);return new Response(object.body,{headers:{'Content-Type':object.httpMetadata?.contentType||'application/octet-stream','Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}});}
+   if(request.headers.get('Origin')!==url.origin)return json({error:'Origine non autorisée.'},403);
+   if(request.method==='DELETE'){await env.BUCKET.delete(key);const mine=env.DB?await env.DB.prepare('SELECT published_photo FROM nzozi_profiles WHERE user_id = ?').bind(id).first():null;if(env.DB)await env.DB.prepare('UPDATE nzozi_profiles SET photo_at = NULL, published_photo = NULL WHERE user_id = ?').bind(id).run();if(mine?.published_photo)await env.BUCKET.delete(publishedPhotoKey(id,mine.published_photo));return json({saved:true});}
+   const type=request.headers.get('Content-Type');if(!['image/jpeg','image/png','image/webp'].includes(type))return json({error:'Format de photo non autorisé.'},415);
+   if(Number(request.headers.get('Content-Length')||0)>5*1024*1024)return json({error:'Photo trop volumineuse.'},413);
+   const bytes=new Uint8Array(await request.arrayBuffer());if(!bytes.length||bytes.length>5*1024*1024)return json({error:'Photo invalide ou trop volumineuse.'},413);
+   const str=(a,b)=>String.fromCharCode(...bytes.slice(a,b));
+   const valid=type==='image/jpeg'?bytes[0]===255&&bytes[1]===216&&bytes[2]===255:type==='image/png'?bytes[0]===137&&str(1,4)==='PNG'&&bytes[4]===13&&bytes[5]===10&&bytes[6]===26&&bytes[7]===10:str(0,4)==='RIFF'&&str(8,12)==='WEBP';
+   if(!valid)return json({error:'Le fichier ne correspond pas à une image autorisée.'},400);
+   await env.BUCKET.put(key,bytes,{httpMetadata:{contentType:type}});
+   // Nouvelle photo : publiée tout de suite si la fiche est déjà en ligne (pas de validation admin pour les photos, choix du 09/12/2026).
+   // Sinon, elle sera publiée avec le profil lors de sa validation.
+   if(env.DB){const now=new Date().toISOString();await env.DB.prepare('UPDATE nzozi_profiles SET photo_at = ? WHERE user_id = ?').bind(now,id).run();
+    const mine=await env.DB.prepare('SELECT published_json IS NOT NULL AS published, photo_at, published_photo FROM nzozi_profiles WHERE user_id = ?').bind(id).first();
+    if(mine?.published){const version=await publishPhoto(env,id,mine);await env.DB.prepare('UPDATE nzozi_profiles SET published_photo = ? WHERE user_id = ?').bind(version,id).run();if(mine.published_photo&&mine.published_photo!==version)await env.BUCKET.delete(publishedPhotoKey(id,mine.published_photo));}}
+   return json({saved:true});
+  }catch{return json({error:'Impossible de sauvegarder la photo.'},503);}
+}
 async function adminApi(request,env,url,ctx){
  if(!env.DB)return json({error:'Base de données indisponible.'},503);
  try{
   if(request.method==='GET'){
    const {results}=await env.DB.prepare("SELECT user_id, email, status, profile_json, published_json IS NOT NULL AS published, slug, updated_at, reviewed_at, reject_reason, photo_at, published_photo FROM nzozi_profiles ORDER BY CASE status WHEN 'pending' THEN 0 ELSE 1 END, updated_at DESC LIMIT 500").bind().all();
    let requests=[];try{({results:requests}=await env.DB.prepare('SELECT reference, profile_slug, family_name, family_email, family_phone, ceremony_city, ceremony_venue, ceremony_address, ceremony_date, ceremony_type, engagement_date, message, status, created_at, read_at FROM contact_requests ORDER BY created_at DESC LIMIT 500').bind().all());}catch{requests=[];}
-   return json({rejectReasons:profileReasons('reject'),removeReasons:profileReasons('unpublish'),profiles:results.map(r=>({userId:r.user_id,email:r.email,status:r.status,profile:JSON.parse(r.profile_json),published:Boolean(r.published),slug:r.slug,updatedAt:r.updated_at,reviewedAt:r.reviewed_at,rejectReason:r.status==='rejected'?r.reject_reason||'':'',photo:Boolean(env.BUCKET&&r.photo_at),photoPublished:Boolean(r.published_photo),photoChanged:Boolean(env.BUCKET&&r.photo_at&&photoVersion(r.photo_at)!==r.published_photo)})),requests:requests.map(r=>({reference:r.reference,slug:r.profile_slug,ceremonyType:r.ceremony_type,name:r.family_name,email:r.family_email,phone:r.family_phone,city:r.ceremony_city,venue:r.ceremony_venue,address:r.ceremony_address,date:r.ceremony_date,ceremony:ceremonyDates(r),message:r.message,status:r.status,createdAt:r.created_at,readAt:r.read_at}))});
+   return json({photos:Boolean(env.BUCKET),rejectReasons:profileReasons('reject'),removeReasons:profileReasons('unpublish'),profiles:results.map(r=>({userId:r.user_id,email:r.email,status:r.status,profile:JSON.parse(r.profile_json),published:Boolean(r.published),slug:r.slug,updatedAt:r.updated_at,reviewedAt:r.reviewed_at,rejectReason:r.status==='rejected'?r.reject_reason||'':'',photo:Boolean(env.BUCKET&&r.photo_at),photoPublished:Boolean(r.published_photo),photoChanged:Boolean(env.BUCKET&&r.photo_at&&photoVersion(r.photo_at)!==r.published_photo)})),requests:requests.map(r=>({reference:r.reference,slug:r.profile_slug,ceremonyType:r.ceremony_type,name:r.family_name,email:r.family_email,phone:r.family_phone,city:r.ceremony_city,venue:r.ceremony_venue,address:r.ceremony_address,date:r.ceremony_date,ceremony:ceremonyDates(r),message:r.message,status:r.status,createdAt:r.created_at,readAt:r.read_at}))});
   }
   if(request.method!=='POST')return json({error:'Méthode non autorisée.'},405);
   if(request.headers.get('Origin')!==url.origin)return json({error:'Origine non autorisée.'},403);
@@ -318,7 +342,8 @@ async route(request,env,ctx){
   if(familiesAdminPath)return adminFamiliesApi(request,env);
  if(visitsAdminPath)return adminVisitsApi(request,env);
   // Photo envoyée par un nzonzi, pour la vérifier avant de valider son profil.
-  if(adminPhotoPath){if(request.method!=='GET')return json({error:'Méthode non autorisée.'},405);if(!env.BUCKET)return json({error:'Photos indisponibles.'},503);const userId=url.searchParams.get('user')||'';if(!userId||userId.length>200)return json({error:'Requête invalide.'},400);const object=await env.BUCKET.get(draftPhotoKey(userId)).catch(()=>null);if(!object)return json({error:'Aucune photo.'},404);return new Response(object.body,{headers:{'Content-Type':object.httpMetadata?.contentType||'application/octet-stream','Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}});}
+  // Photo d'un nzonzi : l'admin peut la voir, l'ajouter, la changer ou la retirer (inscription assistée).
+  if(adminPhotoPath){const userId=url.searchParams.get('user')||'';if(!userId||userId.length>200)return json({error:'Requête invalide.'},400);if(request.method!=='GET'){if(!env.DB)return json({error:'Base de données indisponible.'},503);if(!await env.DB.prepare('SELECT 1 AS found FROM nzozi_profiles WHERE user_id = ?').bind(userId).first())return json({error:'Profil introuvable.'},404);}return photoRoute(request,env,url,userId);}
   if(adminApiPath)return adminApi(request,env,url,ctx);
   if(!['GET','HEAD'].includes(request.method))return new Response('Méthode non autorisée',{status:405});
   return page(request.method==='HEAD'?null:adminPage(adminPaymentsSection(env)),200,true);
@@ -334,29 +359,7 @@ async route(request,env,ctx){
   if(messagesApi)return partnerMessagesApi(request,env,url,ctx,id,email);
   if(paymentsApi)return partnerPaymentsApi(request,env,url,ctx,id,email);
 
-  if(photo){
-   if(!['GET','PUT','DELETE'].includes(request.method))return json({error:'Méthode non autorisée.'},405);
-   if(!env.BUCKET)return json({error:'Photos temporairement indisponibles.'},503);
-   const key=draftPhotoKey(id);
-   try{
-    if(request.method==='GET'){const object=await env.BUCKET.get(key);if(!object)return json({error:'Aucune photo.'},404);return new Response(object.body,{headers:{'Content-Type':object.httpMetadata?.contentType||'application/octet-stream','Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}});}
-    if(request.headers.get('Origin')!==url.origin)return json({error:'Origine non autorisée.'},403);
-    if(request.method==='DELETE'){await env.BUCKET.delete(key);const mine=env.DB?await env.DB.prepare('SELECT published_photo FROM nzozi_profiles WHERE user_id = ?').bind(id).first():null;if(env.DB)await env.DB.prepare('UPDATE nzozi_profiles SET photo_at = NULL, published_photo = NULL WHERE user_id = ?').bind(id).run();if(mine?.published_photo)await env.BUCKET.delete(publishedPhotoKey(id,mine.published_photo));return json({saved:true});}
-    const type=request.headers.get('Content-Type');if(!['image/jpeg','image/png','image/webp'].includes(type))return json({error:'Format de photo non autorisé.'},415);
-    if(Number(request.headers.get('Content-Length')||0)>5*1024*1024)return json({error:'Photo trop volumineuse.'},413);
-    const bytes=new Uint8Array(await request.arrayBuffer());if(!bytes.length||bytes.length>5*1024*1024)return json({error:'Photo invalide ou trop volumineuse.'},413);
-    const str=(a,b)=>String.fromCharCode(...bytes.slice(a,b));
-    const valid=type==='image/jpeg'?bytes[0]===255&&bytes[1]===216&&bytes[2]===255:type==='image/png'?bytes[0]===137&&str(1,4)==='PNG'&&bytes[4]===13&&bytes[5]===10&&bytes[6]===26&&bytes[7]===10:str(0,4)==='RIFF'&&str(8,12)==='WEBP';
-    if(!valid)return json({error:'Le fichier ne correspond pas à une image autorisée.'},400);
-    await env.BUCKET.put(key,bytes,{httpMetadata:{contentType:type}});
-    // Nouvelle photo : publiée tout de suite si la fiche est déjà en ligne (pas de validation admin pour les photos, choix du 09/12/2026).
-    // Sinon, elle sera publiée avec le profil lors de sa validation.
-    if(env.DB){const now=new Date().toISOString();await env.DB.prepare('UPDATE nzozi_profiles SET photo_at = ? WHERE user_id = ?').bind(now,id).run();
-     const mine=await env.DB.prepare('SELECT published_json IS NOT NULL AS published, photo_at, published_photo FROM nzozi_profiles WHERE user_id = ?').bind(id).first();
-     if(mine?.published){const version=await publishPhoto(env,id,mine);await env.DB.prepare('UPDATE nzozi_profiles SET published_photo = ? WHERE user_id = ?').bind(version,id).run();if(mine.published_photo&&mine.published_photo!==version)await env.BUCKET.delete(publishedPhotoKey(id,mine.published_photo));}}
-    return json({saved:true});
-   }catch{return json({error:'Impossible de sauvegarder la photo.'},503);}
-  }
+  if(photo)return photoRoute(request,env,url,id);
   // Le nzonzi confirme avoir reçu une demande : la famille est prévenue par email (une seule fois).
   if(readApi){
    if(request.method!=='POST')return json({error:'Méthode non autorisée.'},405);
