@@ -180,14 +180,17 @@ export async function adminVisitsApi(request,env,now=Date.now()){
   const [y,m]=period.split('-').map(Number);const next=new Date(Date.UTC(y,m,1)).toISOString().slice(0,10);
   from=parisMidnight(period+'-01');to=Math.min(now,parisMidnight(next));fromDay=period+'-01';toDay=period===today.slice(0,7)?today:new Date(Date.parse(next+'T00:00:00Z')-864e5).toISOString().slice(0,10);
  }
- const base={period,months,range:{from:fromDay,to:toDay},fiches:await adminProfileVisits(env,fromDay,toDay)};
+ const site=await siteLiveVisits(env,now);
+ // ?direct=1 : seulement le compteur du site (actualisé toutes les 15 secondes par l'onglet), sans appel à Cloudflare.
+ if(new URL(request.url).searchParams.get('direct')==='1')return json({site});
+ const base={period,months,range:{from:fromDay,to:toDay},fiches:await adminProfileVisits(env,fromDay,toDay),site};
  const account=String(env.CF_ACCOUNT_ID||'').trim();
  if(!String(env.CF_ANALYTICS_API_TOKEN||'').trim()||!HEX32.test(account))return json({configured:false,...base});
  try{
-  const site=await findSiteTag(env,account);
-  if(!site)return json({configured:true,...base,error:'Site introuvable dans Cloudflare Web Analytics. Ajoute le secret CF_WEB_ANALYTICS_SITE_TAG.'});
+  const siteTag=await findSiteTag(env,account);
+  if(!siteTag)return json({configured:true,...base,error:'Site introuvable dans Cloudflare Web Analytics. Ajoute le secret CF_WEB_ANALYTICS_SITE_TAG.'});
   const until=new Date(now).toISOString();
-  const between=(a,b)=>`{siteTag:${JSON.stringify(site)},datetime_geq:"${new Date(a).toISOString()}",datetime_lt:"${new Date(b).toISOString()}"}`;
+  const between=(a,b)=>`{siteTag:${JSON.stringify(siteTag)},datetime_geq:"${new Date(a).toISOString()}",datetime_lt:"${new Date(b).toISOString()}"}`;
   const last=days=>between(now-days*864e5,now);
   const parisToday=(now-parisMidnight(today))/864e5;
   const group=(name,filter,limit,dimension,order)=>`${name}:rumPageloadEventsAdaptiveGroups(filter:${filter},limit:${limit}${order?`,orderBy:[${order}]`:''}){count sum{visits}${dimension?` dimensions{${dimension}}`:''}}`;
@@ -228,7 +231,55 @@ export const parisDay=(time=Date.now())=>new Intl.DateTimeFormat('en-CA',{timeZo
 const changed=result=>Number(result?.meta?.changes??result?.changes??0);
 async function forgetOldViews(env,day){
  await env.DB.prepare('DELETE FROM profile_view_seen WHERE day < ?').bind(day).run();
+ await env.DB.prepare('DELETE FROM site_presence WHERE day < ?').bind(day).run().catch(()=>{});
  await env.DB.prepare('DELETE FROM profile_view_salts WHERE day < ?').bind(day).run();
+}
+// Sel aléatoire du jour (table profile_view_salts), créé à la première visite du jour ; les données de la veille sont alors effacées.
+async function daySalt(env,day){
+ let row=await env.DB.prepare('SELECT salt FROM profile_view_salts WHERE day = ?').bind(day).first();
+ if(!row){
+  const salt=[...crypto.getRandomValues(new Uint8Array(32))].map(b=>b.toString(16).padStart(2,'0')).join('');
+  if(changed(await env.DB.prepare('INSERT OR IGNORE INTO profile_view_salts (day, salt) VALUES (?, ?)').bind(day,salt).run()))await forgetOldViews(env,day);
+  row=await env.DB.prepare('SELECT salt FROM profile_view_salts WHERE day = ?').bind(day).first();
+ }
+ return row.salt;
+}
+const humanPageView=request=>{
+ if(request.method!=='GET')return false;
+ const agent=request.headers.get('User-Agent')||'';
+ if(!/^Mozilla\//.test(agent)||BOT_AGENT.test(agent))return false;
+ return !/prefetch|prerender/i.test((request.headers.get('Sec-Purpose')||'')+(request.headers.get('Purpose')||'')+(request.headers.get('X-Purpose')||''));
+};
+// Compteur de visiteurs du site en temps réel (migration 0017), pour l'onglet Visites de l'admin. Pages publiques
+// seulement (pas l'admin, l'espace nzonzi, l'API ni les paiements), sans robots ni préchargements, et pas l'admin
+// connectée (cookie Cloudflare Access). Une personne = une empreinte du jour (sel + IP + navigateur), jamais l'IP.
+const SITE_VISIT_SKIP=/^\/(partenaire|api|stripe|assets|cdn-cgi)(\/|$)/;
+export async function recordSiteVisit(request,env,response,now=Date.now()){
+ if(!env?.DB||!humanPageView(request))return false;
+ if(!(response.status===200||(response.status===503&&siteClosed(request,env)))||!(response.headers.get('Content-Type')||'').startsWith('text/html'))return false;
+ const url=new URL(request.url);
+ if(SITE_VISIT_SKIP.test(url.pathname)||/(^|;\s*)CF_Authorization=/.test(request.headers.get('Cookie')||''))return false;
+ try{
+  const day=parisDay(now);
+  const hash=await familySha256([await daySalt(env,day),request.headers.get('CF-Connecting-IP')||'',request.headers.get('User-Agent')||'','site'].join('|'));
+  const path=url.pathname.slice(0,200);
+  const fresh=changed(await env.DB.prepare('INSERT OR IGNORE INTO site_presence (hash, day, last_at, path) VALUES (?, ?, ?, ?)').bind(hash,day,now,path).run());
+  if(!fresh)await env.DB.prepare('UPDATE site_presence SET last_at = ?, path = ? WHERE hash = ?').bind(now,path,hash).run();
+  await env.DB.prepare('INSERT INTO site_visits_daily (day, visitors, views) VALUES (?, ?, 1) ON CONFLICT(day) DO UPDATE SET visitors = visitors + excluded.visitors, views = views + 1').bind(day,fresh?1:0).run();
+  return true;
+ }catch{return false;}
+}
+// Chiffres du compteur du site : personnes actives dans les 5 dernières minutes (et leurs pages), aujourd'hui, jours récents.
+export async function siteLiveVisits(env,now=Date.now()){
+ if(!env?.DB)return null;
+ try{
+  const since=now-5*6e4;const day=parisDay(now);
+  const active=await env.DB.prepare('SELECT COUNT(*) AS n FROM site_presence WHERE last_at >= ?').bind(since).first();
+  const {results:pages}=await env.DB.prepare('SELECT path, COUNT(*) AS n FROM site_presence WHERE last_at >= ? GROUP BY path ORDER BY n DESC, path LIMIT 8').bind(since).all();
+  const {results:days}=await env.DB.prepare('SELECT day, visitors, views FROM site_visits_daily ORDER BY day DESC LIMIT 30').bind().all();
+  const today=days.find(d=>d.day===day)||{visitors:0,views:0};
+  return {at:new Date(now).toISOString(),date:day,active:Number(active?.n)||0,activePages:pages.map(p=>({path:p.path,visitors:Number(p.n)||0})),today:{date:day,visitors:Number(today.visitors)||0,views:Number(today.views)||0},days:days.map(d=>({date:d.day,visitors:Number(d.visitors)||0,views:Number(d.views)||0})).reverse()};
+ }catch{return null;}
 }
 export async function recordProfileView(request,env,slug,now=Date.now()){
  if(!env?.DB||request.method!=='GET')return false;
@@ -240,13 +291,7 @@ export async function recordProfileView(request,env,slug,now=Date.now()){
   if(!owner)return false;
   if(/(^|;\s*)mnz_nzonzi=/.test(request.headers.get('Cookie')||'')){const session=await nzonziSession(request,env);if(session?.id===owner.user_id)return false;}
   const day=parisDay(now);
-  let row=await env.DB.prepare('SELECT salt FROM profile_view_salts WHERE day = ?').bind(day).first();
-  if(!row){
-   const salt=[...crypto.getRandomValues(new Uint8Array(32))].map(b=>b.toString(16).padStart(2,'0')).join('');
-   if(changed(await env.DB.prepare('INSERT OR IGNORE INTO profile_view_salts (day, salt) VALUES (?, ?)').bind(day,salt).run()))await forgetOldViews(env,day);
-   row=await env.DB.prepare('SELECT salt FROM profile_view_salts WHERE day = ?').bind(day).first();
-  }
-  const hash=await familySha256([row.salt,request.headers.get('CF-Connecting-IP')||'',agent,slug].join('|'));
+  const hash=await familySha256([await daySalt(env,day),request.headers.get('CF-Connecting-IP')||'',agent,slug].join('|'));
   if(!changed(await env.DB.prepare('INSERT OR IGNORE INTO profile_view_seen (hash, day) VALUES (?, ?)').bind(hash,day).run()))return false;
   await env.DB.prepare('INSERT INTO profile_views (profile_slug, day, visits) VALUES (?, ?, 1) ON CONFLICT(profile_slug, day) DO UPDATE SET visits = visits + 1').bind(slug,day).run();
   return true;
@@ -311,7 +356,7 @@ const app = {
 // Suivi des nzonzi (worker/followup.js) : rappels d'inscription, demandes sans réponse, rappels de cérémonie, résumé du lundi.
 // Réservations payantes : versements, emails de solde et de confirmation (sans effet si Stripe n'est pas configuré).
 async scheduled(event,env,ctx){await background(ctx,sendReviewInvitations(env));if(env.DB)await background(ctx,forgetOldViews(env,parisDay()));await background(ctx,bookingsCron(env,undefined,Date.now(),ctx));await background(ctx,nzonziFollowupCron(env));await background(ctx,familyFollowupCron(env));},
-async fetch(request,env,ctx){return withSecurityHeaders(await withWebAnalytics(request,env,await app.route(request,env,ctx)));},
+async fetch(request,env,ctx){const response=await app.route(request,env,ctx);await background(ctx,recordSiteVisit(request,env,response));return withSecurityHeaders(await withWebAnalytics(request,env,response));},
 async route(request,env,ctx){
  const url=new URL(request.url);
  if(url.pathname==='/favicon.ico')return new Response(null,{status:301,headers:{Location:'/assets/favicon.png','Cache-Control':'public, max-age=86400'}});const readApi=url.pathname==='/api/demandes';const photo=url.pathname==='/api/photo';const api=url.pathname==='/api/profil';const profileView=url.pathname==='/partenaire/profil'||url.pathname==='/partenaire/profil/';const partner=url.pathname==='/partenaire'||url.pathname==='/partenaire/'||profileView;
