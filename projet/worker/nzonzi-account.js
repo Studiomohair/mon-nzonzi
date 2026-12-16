@@ -148,6 +148,10 @@ function nzSignupPage(state = {}) {
       <button class="btn" type="submit">Créer mon compte ${icon('arrow')}</button>
       <p class="note">Nous vous envoyons un code par email pour confirmer votre adresse.</p>
     </form>
+    <script>
+    // Suivi des inscriptions (admin) : signale une seule fois que la personne a commencé à remplir. Rien de ce qu’elle tape n’est envoyé.
+    (() => { const f = document.querySelector('form[action="/partenaire/inscription"]'); let sent = false; if (f) f.addEventListener('input', () => { if (sent) return; sent = true; fetch('/partenaire/suivi', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"etape":"debut"}', keepalive: true }).catch(() => {}); }); })();
+    </script>
     <p class="note">Vous cherchez un nzonzi pour votre famille ? <a class="link" href="/famille/inscription">Espace famille</a></p>`);
 }
 function nzLoginPage(state = {}) {
