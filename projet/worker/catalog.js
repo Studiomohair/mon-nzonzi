@@ -1844,6 +1844,7 @@ ${legalInfo.publisher ? `    <dt>Entrepreneur</dt><dd>${escapeHtml(legalInfo.pub
   <h2>Mesure d’audience</h2>
   <p>Pour connaître la fréquentation du site, nous utilisons Cloudflare Web Analytics, sans cookie et sans identifiant permettant de vous suivre d’un site à l’autre. Nous voyons uniquement des statistiques globales : nombre de visites, pages consultées, pays, type d’appareil et site d’où vient la visite (par exemple Instagram ou Google). Ces données ne servent pas à de la publicité.</p>
   <p>Pour connaître la fréquentation en temps réel et montrer à chaque nzonzi combien de personnes consultent sa fiche, le site compte aussi lui-même les visites des pages et des fiches, sans cookie. Votre adresse IP n’est pas enregistrée : seule une empreinte chiffrée et impossible à relier à vous, effacée le lendemain, évite de compter deux fois la même visite dans la journée. Seul le nombre de visites par jour est conservé.</p>
+  <p>De la même façon, pour améliorer l’inscription des nzonzi, le site compte combien de personnes ouvrent la page d’inscription, commencent à la remplir ou reçoivent un message d’erreur. Rien de ce que vous tapez n’est envoyé avant que vous cliquiez sur « Créer mon compte ». Une fois votre compte créé, nous savons si vous avez confirmé votre adresse, commencé et envoyé votre profil, pour vous aider à terminer votre inscription.</p>
   <h2>Vos droits</h2>
   <p>Vous pouvez demander l’accès à vos données, leur correction, leur suppression, leur portabilité, ou vous opposer à leur utilisation, en écrivant à ${contactLink()}. Nous répondons sous un mois.</p>
   <p>Si vous estimez que vos droits ne sont pas respectés, vous pouvez saisir la CNIL : <a href="https://www.cnil.fr/fr/plaintes" target="_blank" rel="noopener">cnil.fr/fr/plaintes</a>.</p>`),
@@ -2018,6 +2019,13 @@ export function adminPage(extra = '') {
 
   <div class="admin-panel" data-panel="nzonzi" hidden>
     <p class="lead admin-first">Un profil n’apparaît dans l’annuaire qu’après votre validation. Quand un nzonzi modifie un profil déjà publié, l’ancienne version reste en ligne jusqu’à votre nouvelle validation.</p>
+    <section aria-labelledby="signups-title" class="signups"><div class="signups-head"><h2 id="signups-title">Inscriptions</h2><label class="field"><span>Période</span><select id="signups-period"><option value="7">7 derniers jours</option><option value="30" selected>30 derniers jours</option><option value="tout">Depuis le début</option></select></label></div>
+    <p class="muted">Combien de personnes passent chaque étape pour devenir nzonzi, et où elles s’arrêtent. Compté par le site, sans cookie : une personne est comptée une fois par jour à chaque étape, sans les robots ni vous quand vous êtes connecté à l’admin. Ce que les personnes tapent n’est jamais enregistré avant qu’elles cliquent sur « Créer mon compte ».</p>
+    <p id="signups-status" class="muted" role="status"></p>
+    <ol id="signups-funnel" class="funnel"></ol>
+    <ul id="signups-leaks" class="signups-leaks"></ul>
+    <h3 class="visits-h">Inscriptions pas terminées</h3><p class="muted">Comptes créés sans profil envoyé. Ils reçoivent 2 relances automatiques par email une fois leur adresse confirmée ; vous pouvez aussi les contacter vous-même.</p>
+    <div id="list-abandons" class="admin-list"></div></section>
     <label class="field admin-search"><span>Rechercher un nzonzi</span><input type="search" data-search="nzonzi" placeholder="Nom, ville, email…"></label>
     <section aria-labelledby="pending-title"><h2 id="pending-title">À valider</h2><div id="list-pending" class="admin-list" data-filter="nzonzi"></div></section>
     <section aria-labelledby="approved-title"><h2 id="approved-title">En ligne dans l’annuaire</h2><div id="list-approved" class="admin-list" data-filter="nzonzi"></div></section>
@@ -2085,6 +2093,11 @@ export function adminPage(extra = '') {
 .admin-actions input[type="text"]{width:auto;flex:1 1 220px;max-width:100%;min-height:50px}
 .admin-stars{color:var(--bordeaux);font-size:20px;letter-spacing:2px}.admin-state{font-size:13px;font-weight:650;color:var(--brown)}
 .admin-meta{display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:6px;color:var(--muted);font-size:14px}
+.signups{margin-bottom:28px}.signups-head{display:flex;flex-wrap:wrap;align-items:end;justify-content:space-between;gap:12px}.signups-head h2{margin:0}.signups-head .field{margin:0;min-width:220px}
+.funnel{list-style:none;margin:14px 0 0;padding:16px 18px;display:grid;gap:12px;background:var(--card);border:1px solid var(--line);border-radius:18px}
+.funnel li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;align-items:baseline;font-size:15px}.funnel li strong{font-size:18px;color:var(--ink)}.funnel li .rate{color:var(--muted);font-size:13px;margin-left:6px;font-weight:400}
+.funnel .track{grid-column:1/-1;height:10px;border-radius:999px;background:var(--line);overflow:hidden}.funnel .track span{display:block;height:100%;border-radius:999px;background:var(--bordeaux)}.funnel li.anon .track span{background:var(--olive)}
+.signups-leaks{margin:12px 0 22px;padding-left:20px;display:grid;gap:4px;font-size:15px}
 .admin-search{max-width:420px;margin:0 0 8px}.admin-filters{display:flex;flex-wrap:wrap;gap:12px;align-items:end;margin-bottom:14px}.admin-filters .field{margin:0;min-width:240px}
 .admin-todo{list-style:none;margin:0;padding:0;display:grid;gap:10px}
 .admin-todo a,.admin-todo .done{display:flex;align-items:center;gap:14px;padding:14px 18px;border-radius:16px;background:var(--card);border:1px solid var(--line);color:var(--ink);text-decoration:none;font-weight:500}
@@ -2384,6 +2397,55 @@ async function act(p, action, button, extra = {}) {
 }
 function confirmRemoval(p) { return window.confirm('Retirer ' + p.profile.firstName + ' ' + p.profile.lastName + ' de l’annuaire ?'); }
 
+// Inscriptions nzonzi (/api/admin/inscriptions) : entonnoir et comptes pas terminés.
+const stageNames = { code: 'Code email jamais saisi', 'profil-vide': 'Compte confirmé, profil pas commencé', 'profil-commence': 'Profil commencé, pas envoyé' };
+function renderSignups(data) {
+  const statusBox = document.getElementById('signups-status');
+  const funnel = document.getElementById('signups-funnel');
+  const leaks = document.getElementById('signups-leaks');
+  const list = document.getElementById('list-abandons');
+  if (!data || !data.steps) { statusBox.textContent = (data && data.error) || 'Suivi des inscriptions indisponible pour le moment.'; funnel.replaceChildren(); leaks.replaceChildren(); list.replaceChildren(); return; }
+  const s = data.steps;
+  const tracked = new Date(data.trackedFrom + 'T12:00:00').toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' });
+  statusBox.textContent = (!data.from || data.from < data.trackedFrom) ? 'Les deux premières étapes sont comptées depuis le ' + tracked + ' ; les suivantes depuis le début.' : '';
+  const rows = [
+    ['Ont ouvert la page d’inscription', s.page, true],
+    ['Ont commencé à remplir le formulaire', s.debut, true],
+    ['Ont créé leur compte', s.comptes],
+    ['Ont confirmé leur email (code reçu)', s.confirmes],
+    ['Ont commencé leur profil', s.profilCommence],
+    ['Ont envoyé leur profil', s.profilEnvoye],
+    ['Sont en ligne dans l’annuaire', s.enLigne],
+  ];
+  const top = Math.max(1, ...rows.map(r => r[1]));
+  funnel.replaceChildren(...rows.map(([label, n, anon], i) => {
+    const li = el('li', '', anon ? 'anon' : ''); const name = el('span', label); const value = el('strong', String(n));
+    const prev = i ? rows[i - 1][1] : 0;
+    if (i && prev) value.append(el('span', Math.round(Math.min(n, prev) / prev * 100) + ' %', 'rate'));
+    const track = el('div', '', 'track'); const bar = el('span'); bar.style.width = Math.round(n / top * 100) + '%'; track.append(bar);
+    li.append(name, value, track); return li;
+  }));
+  const by = stage => data.abandons.filter(a => a.stage === stage).length;
+  const left = Math.max(0, s.debut - s.comptes);
+  const items = [
+    [left, 'ont commencé le formulaire puis sont partis sans créer de compte (estimation)'],
+    [s.erreur, 'ont eu un message d’erreur en envoyant le formulaire'],
+    [by('code'), 'ont créé un compte sans saisir le code reçu par email'],
+    [by('profil-vide'), 'ont confirmé leur email sans commencer leur profil'],
+    [by('profil-commence'), 'ont commencé leur profil sans l’envoyer'],
+  ].filter(t => t[0]);
+  leaks.replaceChildren(...(items.length ? items.map(([n, text]) => { const li = el('li'); li.append(el('strong', String(n)), document.createTextNode(' ' + text)); return li; }) : [el('li', 'Aucun abandon sur la période.')]));
+  list.replaceChildren(...(data.abandons.length ? data.abandons.map(a => {
+    const article = el('article', '', 'panel admin-card');
+    article.append(el('span', stageNames[a.stage] || '', 'admin-state'), el('h3', a.name || a.email));
+    const meta = el('div', '', 'admin-meta');
+    const mail = el('a', a.email); mail.href = 'mailto:' + a.email; meta.append(mail);
+    for (const t of ['Compte créé le ' + when(a.createdAt), a.profileStartedAt ? 'Profil commencé le ' + when(a.profileStartedAt) : '', a.stage === 'code' ? '' : (a.reminders ? a.reminders + (a.reminders > 1 ? ' relances automatiques envoyées' : ' relance automatique envoyée') : 'Pas encore relancé')]) if (t) meta.append(el('span', t));
+    article.append(meta); return article;
+  }) : [el('p', 'Personne pour le moment.', 'muted')]));
+}
+document.getElementById('signups-period').onchange = async e => { renderSignups(await getJson('/api/admin/inscriptions?periode=' + e.target.value, null)); };
+
 // Vue d'ensemble : à faire, chiffres clés, dernières activités.
 function renderOverview() {
   const { profiles, requests, families, reviews, payments, visits } = state;
@@ -2421,6 +2483,8 @@ function renderOverview() {
     groups.push(['Réservations' + (payments.live ? '' : ' (test)'), 'paiements', [['En cours', bookings.filter(b => ['accepted', 'reserved', 'paid', 'disputed'].includes(b.status)).length], ['Terminées', bookings.filter(b => b.status === 'released').length], ['Problèmes', disputed, disputed > 0]]]);
     groups.push(['Argent' + (payments.live ? '' : ' (test)'), 'paiements', [['Bloqué', eur(held)], ['Versé aux nzonzi', eur(paidOut)], ['Commission', eur(fees)]]]);
   }
+  const signupSteps = state.signups && state.signups.steps;
+  if (signupSteps && state.signups.period === '30') groups.push(['Inscriptions nzonzi (30 j)', 'nzonzi', [['Page ouverte', signupSteps.page], ['Comptes créés', signupSteps.comptes], ['Profils envoyés', signupSteps.profilEnvoye]]]);
   groups.push(['Avis', 'avis', [['Publiés', approvedReviews.length], ['Note moyenne', avg], ['À valider', pendingReviews, pendingReviews > 0]]]);
   if (visits && (visits.site || (visits.configured && !visits.error))) groups.push(['Visiteurs', 'visites', [...(visits.site ? [['Sur le site maintenant', visits.site.active], ['Aujourd’hui', visits.site.today.visitors]] : []), ...(visits.configured && !visits.error ? [['Visites (7 j)', visits.week.visits], ['Visites (30 j)', visits.month.visits]] : [])]]);
   document.getElementById('kpis').replaceChildren(...groups.map(([title, tab, items]) => {
@@ -2528,17 +2592,19 @@ async function load(message) {
     const r = await fetch('/api/admin/profils', { cache: 'no-store' });
     const data = await r.json();
     if (!r.ok) throw new Error(data.error || 'Chargement impossible.');
-    const [reviewsData, familiesData, payments, visits] = await Promise.all([
+    const [reviewsData, familiesData, payments, visits, signups] = await Promise.all([
       getJson('/api/admin/avis', { reviews: [] }),
       getJson('/api/admin/familles', { families: [] }),
       document.querySelector('[data-panel="paiements"]') ? getJson('/api/admin/paiements', null) : null,
       getJson('/api/admin/visites', null),
+      getJson('/api/admin/inscriptions?periode=' + document.getElementById('signups-period').value, null),
     ]);
     profileReasons = data.rejectReasons || [];
     removeReasons = data.removeReasons || [];
     photosEnabled = Boolean(data.photos);
-    state = { profiles: data.profiles, requests: data.requests || [], families: familiesData.families || [], reviews: reviewsData.reviews || [], payments, visits };
+    state = { profiles: data.profiles, requests: data.requests || [], families: familiesData.families || [], reviews: reviewsData.reviews || [], payments, visits, signups };
     render(state.profiles);
+    renderSignups(signups);
     renderRequests(state.requests);
     renderFamilies(state.families);
     renderReviews(reviewsData);
@@ -2777,8 +2843,8 @@ removePhoto.onclick=()=>{pendingPhoto=null;photoRemoved=true;photoInput.value=''
 function showPublication(st,published,slug){const msgs={pending:published?'Modifications en cours de vérification. Votre fiche actuelle reste en ligne.':'Profil envoyé. Nous le vérifions avant de le publier.',approved:'Votre profil est en ligne.',rejected:published?'Vos dernières modifications n’ont pas été retenues. Votre fiche précédente reste en ligne.':'Votre profil n’est pas publié pour le moment. Contactez-nous pour en savoir plus.'};pubBox.hidden=!msgs[st];pubBox.dataset.state=st||'';pubBox.textContent=msgs[st]||'';if(published&&slug){const a=document.createElement('a');a.className='link';a.href='/nzonzi/'+encodeURIComponent(slug);a.textContent='Voir ma fiche';pubBox.appendChild(a);}}
 let pubState={published:false,slug:null};
 function preview(){const d=Object.fromEntries(new FormData(form));document.getElementById('preview-name').textContent=[d.firstName,d.lastName].filter(Boolean).join(' ')||'Votre nom';document.getElementById('preview-location').textContent=[d.city,d.region].filter(Boolean).join(' · ')||'Votre ville';const tags=[(d.community||'').trim(),...String(d.languages||'').split(/[,;/]+/).map(t=>t.trim())].filter(Boolean);document.getElementById('preview-pills').replaceChildren(...(tags.length?tags:['Vos langues']).map(t=>{const li=document.createElement('li');li.textContent=t;return li;}));document.getElementById('preview-bio').textContent=d.bio?(d.bio.length>180?d.bio.slice(0,180)+'…':d.bio):'Votre présentation apparaîtra ici.';document.getElementById('preview-rate').textContent=validRate(d.rate)?fmt.format(familyPrice(Number(d.rate)).total):'—';}
-let dirty=false;form.addEventListener('input',e=>{preview();if(e.target!==photoInput)dirty=true;if(ready)status.textContent='Modifications non enregistrées.';});
-async function loadProfile(){try{const r=await fetch('/api/profil',{cache:'no-store'});if(!r.ok)throw new Error();const data=await r.json();if(data.profile){for(const [key,value] of Object.entries(data.profile)){if(form.elements.namedItem(key))form.elements.namedItem(key).value=value;}}ready=true;save.disabled=false;preview();update();pubState={published:data.published,slug:data.slug};showPublication(data.status,data.published,data.slug);status.textContent=data.updatedAt?'Enregistré le '+new Date(data.updatedAt).toLocaleString('fr-FR')+'.':'';if(!document.getElementById('photo-block').hidden){const pr=await fetch('/api/photo',{cache:'no-store'});if(pr.ok){if(photoUrl)URL.revokeObjectURL(photoUrl);photoUrl=URL.createObjectURL(await pr.blob());showPhoto(photoUrl);}}}catch{status.textContent='Impossible de charger votre profil.';const retry=document.createElement('button');retry.type='button';retry.className='btn secondary';retry.textContent='Réessayer';retry.onclick=loadProfile;status.appendChild(retry);}}
+let dirty=false;let newProfile=false;let startSent=false;form.addEventListener('input',e=>{preview();if(e.target!==photoInput)dirty=true;if(ready&&newProfile&&!startSent){startSent=true;fetch('/partenaire/suivi',{method:'POST',headers:{'Content-Type':'application/json'},body:'{"etape":"profil"}',keepalive:true}).catch(()=>{});}if(ready)status.textContent='Modifications non enregistrées.';});
+async function loadProfile(){try{const r=await fetch('/api/profil',{cache:'no-store'});if(!r.ok)throw new Error();const data=await r.json();newProfile=!data.profile;if(data.profile){for(const [key,value] of Object.entries(data.profile)){if(form.elements.namedItem(key))form.elements.namedItem(key).value=value;}}ready=true;save.disabled=false;preview();update();pubState={published:data.published,slug:data.slug};showPublication(data.status,data.published,data.slug);status.textContent=data.updatedAt?'Enregistré le '+new Date(data.updatedAt).toLocaleString('fr-FR')+'.':'';if(!document.getElementById('photo-block').hidden){const pr=await fetch('/api/photo',{cache:'no-store'});if(pr.ok){if(photoUrl)URL.revokeObjectURL(photoUrl);photoUrl=URL.createObjectURL(await pr.blob());showPhoto(photoUrl);}}}catch{status.textContent='Impossible de charger votre profil.';const retry=document.createElement('button');retry.type='button';retry.className='btn secondary';retry.textContent='Réessayer';retry.onclick=loadProfile;status.appendChild(retry);}}
 form.onsubmit=async e=>{e.preventDefault();if(!ready)return;const missing=[...form.querySelectorAll('[required]')].find(el=>!el.value.trim());if(missing){status.textContent='Complétez les champs obligatoires (*).';missing.focus();return;}if(!validRate(input.value)){update();input.focus();return;}save.disabled=true;status.textContent='Enregistrement…';try{const removed=photoRemoved;const photoOnly=!dirty&&(pendingPhoto||photoRemoved)&&pubState.published;let data={updatedAt:new Date().toISOString(),status:null};if(!photoOnly){const r=await fetch('/api/profil',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(Object.fromEntries([...new FormData(form)].filter(([k])=>k!=='photo')))});data=await r.json();if(!r.ok)throw new Error(data.error||'Enregistrement impossible.');dirty=false;}if(pendingPhoto||photoRemoved){const photoResp=await fetch('/api/photo',{method:pendingPhoto?'PUT':'DELETE',headers:pendingPhoto?{'Content-Type':pendingPhoto.type}:{},body:pendingPhoto||undefined});if(!photoResp.ok)throw new Error('Profil enregistré, mais la photo n’a pas pu être sauvegardée. Réessayez.');pendingPhoto=null;photoRemoved=false;photoInput.value='';}status.textContent=photoOnly?(removed?'Photo retirée de votre fiche.':'Photo enregistrée, elle est visible sur votre fiche.'):'Enregistré le '+new Date(data.updatedAt).toLocaleString('fr-FR')+'.';if(data.status)showPublication(data.status,pubState.published,pubState.slug);}catch(error){status.textContent=error.message||'Impossible d’enregistrer. Vos informations restent dans le formulaire.';}finally{save.disabled=false;}};
 loadProfile();
 </script>`, { space: true });

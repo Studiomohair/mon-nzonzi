@@ -274,3 +274,13 @@ En haut de l'onglet Visites, « En direct sur le site » : personnes ayant ouver
 minutes, visiteurs et pages vues du jour. Compté par le Worker lui-même (migration `0017_site_visits.sql`, appliquée au
 déploiement), sans cookie ni adresse IP en base (empreinte salée du jour, effacée le lendemain), robots, préchargements
 et admin connectée (cookie Cloudflare Access) exclus. Fonctionne sans Cloudflare Web Analytics ni secret.
+
+### Suivi des inscriptions nzonzi (16/12/2026)
+
+En haut de l'onglet Nzonzi de l'admin, bloc « Inscriptions » (7 jours, 30 jours ou depuis le début) : page d'inscription
+ouverte, formulaire commencé, compte créé, email confirmé, profil commencé, profil envoyé, en ligne ; nombre d'abandons à
+chaque étape et liste des comptes sans profil envoyé (étape atteinte, relances déjà envoyées). Migration
+`0018_signup_funnel.sql`, appliquée au déploiement. Les deux premières étapes et les erreurs d'envoi sont comptées sans cookie
+ni adresse IP (empreinte salée du jour, effacée le lendemain) ; « formulaire commencé » et « profil commencé » sont signalés
+par la page (`POST /partenaire/suivi`) au premier champ rempli, sans rien envoyer de ce qui est tapé. Comptes de l'équipe
+(NZOZI_ADMIN_EMAILS), robots et admin connectée exclus. API : `/api/admin/inscriptions`. Contrôle : `node scripts/check-signups.mjs`.
