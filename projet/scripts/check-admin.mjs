@@ -137,6 +137,11 @@ assert.equal(seen.filter(r=>r.url.endsWith('/graphql')).length,3);const q=JSON.p
 assert.equal(v.range.from,past+'-01');assert.ok(v.range.to.startsWith(past));
 const spans=[...q.matchAll(/period(?:_1)?:rumPageloadEventsAdaptiveGroups\(filter:\{[^}]*datetime_geq:"([^"]+)",datetime_lt:"([^"]+)"/g)].map(x=>(Date.parse(x[2])-Date.parse(x[1]))/864e5);assert.ok(spans.length===2&&spans.every(d=>d<=30));
 assert.equal(v.days[0].date,'2026-12-04');}
+// Dernières 24 h : une seule fenêtre de 24 h, visites par heure.
+{seen.length=0;const v=await (await call('/api/admin/visites?mois=24h','admin')).json();assert.equal(v.period,'24h');
+const q=JSON.parse(seen.find(r=>r.url.endsWith('/graphql')&&/period:rum/.test(r.body)).body).query;assert.match(q,/dimensions\{datetimeHour\}/);assert.doesNotMatch(q,/days_1:/);
+const m=q.match(/period:rumPageloadEventsAdaptiveGroups\(filter:\{[^}]*datetime_geq:"([^"]+)",datetime_lt:"([^"]+)"/);assert.equal(Date.parse(m[2])-Date.parse(m[1]),864e5);
+assert.ok(v.range.to>=v.range.from);}
 // Une des trois requêtes échoue : le reste s'affiche, avec un avertissement ; réponse non JSON : statut et texte affichés.
 {const ok=globalThis.fetch;globalThis.fetch=async(url,init={})=>/live:rum/.test(init.body||'')?new Response('<html>Bad gateway</html>',{status:502}):ok(url,init);
 const v=await (await call('/api/admin/visites','admin')).json();assert.equal(v.error,undefined);assert.match(v.warning,/Bad gateway/);assert.deepEqual(v.month,{visits:55,views:150});

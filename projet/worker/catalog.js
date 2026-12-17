@@ -2191,7 +2191,7 @@ export function adminPage(extra = '') {
   <div class="admin-panel" data-panel="visites" hidden>
   <section aria-labelledby="visits-title" class="admin-first"><h2 id="visits-title">Visiteurs du site</h2><p class="muted">Chiffres de Cloudflare Web Analytics, sans cookie : une visite correspond à une personne qui arrive sur le site (depuis Instagram, Google, un lien…), les pages vues comptent chaque page ouverte. Le bloc « En direct sur le site » s’actualise toutes les 15 secondes tant que l’onglet est ouvert ; les chiffres Cloudflare, chaque minute (avec quelques minutes de décalage).</p>
   <div id="visits-now" class="kpi-group visits-live" hidden><h3><span><i class="live-dot" aria-hidden="true"></i>En direct sur le site</span><span id="visits-now-updated"></span></h3><div id="visits-now-kpis" class="kpi-row"></div><p id="visits-now-pages" class="muted"></p><p class="muted visits-note">Compteur du site, à la seconde près, sans cookie : il compte aussi les visiteurs qui bloquent Cloudflare. « Sur le site » = personnes qui ont ouvert une page dans les 5 dernières minutes. Vos propres visites ne sont pas comptées tant que votre session admin est ouverte.</p></div>
-  <label class="field visits-month"><span>Période</span><select id="visits-month"><option value="">30 derniers jours</option></select></label>
+  <label class="field visits-month"><span>Période</span><select id="visits-month"><option value="">30 derniers jours</option><option value="24h">Dernières 24 h</option></select></label>
   <p id="visits-status" class="muted" role="status"></p>
   <div id="visits" hidden>
     <div class="kpi-group visits-live"><h3><span>Cloudflare : 30 dernières minutes et aujourd’hui</span><span id="visits-updated"></span></h3><div id="visits-live" class="kpi-row"></div><p id="visits-live-pages" class="muted"></p></div>
@@ -2664,14 +2664,16 @@ function renderVisits(v) {
   if (!v) { status.textContent = 'Chargement des visites impossible. Rechargez la page.'; return; }
   renderSiteNow(v.site);
   const select = document.getElementById('visits-month');
-  if (v.months && select.options.length < 2) select.append(...v.months.map(m => { const o = el('option', monthLabel(m)); o.value = m; return o; }));
+  if (v.months && select.options.length < 3) select.append(...v.months.map(m => { const o = el('option', monthLabel(m)); o.value = m; return o; }));
   select.value = v.period || '';
-  const periodName = v.period ? monthLabel(v.period).toLowerCase() : '30 derniers jours';
+  const hours24 = v.period === '24h';
+  const periodName = hours24 ? 'dernières 24 h' : v.period ? monthLabel(v.period).toLowerCase() : '30 derniers jours';
+  const dailyName = hours24 ? 'hier et aujourd’hui' : periodName;
   const n = x => x.toLocaleString('fr-FR');
   const fiches = v.fiches || [];
-  document.getElementById('visits-fiches-title').textContent = 'Visites des fiches nzonzi (' + periodName + ')';
+  document.getElementById('visits-fiches-title').textContent = 'Visites des fiches nzonzi (' + dailyName + ')';
   const siteSources = v.siteSources || [];
-  document.getElementById('visits-site-sources-title').textContent = 'D’où viennent les visiteurs (' + periodName + ')';
+  document.getElementById('visits-site-sources-title').textContent = 'D’où viennent les visiteurs (' + dailyName + ')';
   document.getElementById('visits-site-sources').replaceChildren(...(siteSources.length ? siteSources.map(r => { const li = el('li'); li.append(el('span', r.source), el('span', plural(r.visitors, 'visiteur'))); return li; }) : [el('li', 'Pas encore de visiteur compté sur cette période.', 'muted')]));
   document.getElementById('visits-fiches').replaceChildren(...(fiches.length ? fiches.map(f => { const li = el('li'); const a = el('a', f.name || f.slug); a.href = '/nzonzi/' + encodeURIComponent(f.slug); a.target = '_blank'; const name = el('span'); name.append(a); if (!f.online) name.append(el('span', ' (hors ligne)', 'muted')); li.append(name, el('span', plural(f.visits, 'visite'))); return li; }) : [el('li', 'Aucune visite de fiche sur cette période.', 'muted')]));
   if (!v.configured) { status.textContent = 'Pas encore relié à Cloudflare : il manque les secrets CF_ANALYTICS_API_TOKEN et CF_ACCOUNT_ID (voir DEPLOIEMENT.md). Le compteur tourne déjà, les chiffres apparaîtront ici dès qu’ils seront ajoutés.'; return; }
@@ -2683,6 +2685,7 @@ function renderVisits(v) {
   document.getElementById('visits-live-pages').textContent = v.livePages.length ? 'En ce moment : ' + v.livePages.map(p => (p.label === '/' ? 'accueil' : p.label) + ' (' + p.views + ')').join(', ') + '.' : 'Personne sur le site dans les 30 dernières minutes.';
   const kpis = v.period && v.periodTotal ? [['Visites (7 j)', v.week.visits], ['Visites (30 j)', v.month.visits], ['Visites (' + periodName + ')', v.periodTotal.visits], ['Pages vues (' + periodName + ')', v.periodTotal.views]] : [['Visites (7 j)', v.week.visits], ['Pages vues (7 j)', v.week.views], ['Visites (30 j)', v.month.visits], ['Pages vues (30 j)', v.month.views]];
   document.getElementById('visits-kpis').replaceChildren(...kpis.map(([label, value]) => { const k = el('div', '', 'kpi'); k.append(el('strong', n(value)), el('span', label)); return k; }));
+  if (hours24) renderHours(v); else {
   const byDate = new Map(v.days.map(d => [d.date, d]));
   const days = [];
   const range = v.range || { from: new Date(Date.now() - 29 * 864e5).toISOString().slice(0, 10), to: new Date().toISOString().slice(0, 10) };
@@ -2695,12 +2698,27 @@ function renderVisits(v) {
   chart.replaceChildren(...days.map(d => { const b = el('span', '', d.visits ? '' : 'zero'); b.style.height = Math.max(2, Math.round(d.visits / max * 100)) + '%'; b.title = day(d.date) + ' : ' + plural(d.visits, 'visite'); return b; }));
   document.getElementById('visits-first').textContent = day(days[0].date);
   document.getElementById('visits-last').textContent = days.at(-1).date === new Date().toISOString().slice(0, 10) ? 'Aujourd’hui' : day(days.at(-1).date);
+  }
   const fill = (id, rows, name, empty) => document.getElementById(id).replaceChildren(...(rows.length ? rows.map(r => { const li = el('li'); li.append(el('span', name(r.label)), el('span', plural(r.visits, 'visite') + ' · ' + plural(r.views, 'page'))); return li; }) : [el('li', empty, 'muted')]));
   fill('visits-pages', v.pages, p => p === '/' ? 'Accueil (/)' : p, 'Aucune page vue sur cette période.');
   fill('visits-sources', v.sources, h => h ? h.replace(/^(www|l|lm|m)[.]/, '') : 'Accès direct (lien tapé, favori, appli)', 'Aucune donnée sur cette période.');
   let regions = null; try { regions = new Intl.DisplayNames(['fr'], { type: 'region' }); } catch {}
   fill('visits-countries', v.countries, c => { if (!c) return 'Inconnu'; try { return regions && /^[A-Z]{2}$/.test(c) ? regions.of(c) : c; } catch { return c; } }, 'Aucune donnée sur cette période.');
   fill('visits-devices', v.devices, d => deviceNames[d] || d || 'Inconnu', 'Aucune donnée sur cette période.');
+}
+// Dernières 24 h : une barre par heure (heure de Paris).
+function renderHours(v) {
+  const byHour = new Map(v.days.map(d => [Date.parse(d.date), d.visits]));
+  const now = Date.now(); const hours = [];
+  for (let t = Math.floor((now - 864e5) / 36e5) * 36e5 + 36e5; t <= now; t += 36e5) hours.push({ t, visits: byHour.get(t) || 0 });
+  const max = Math.max(1, ...hours.map(h => h.visits));
+  const label = t => new Date(t).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Paris' });
+  const chart = document.getElementById('visits-chart');
+  document.getElementById('visits-days-title').textContent = 'Visites par heure (dernières 24 h)';
+  chart.setAttribute('aria-label', 'Visites par heure sur 24 heures, au plus ' + max + ' en une heure');
+  chart.replaceChildren(...hours.map(h => { const b = el('span', '', h.visits ? '' : 'zero'); b.style.height = Math.max(2, Math.round(h.visits / max * 100)) + '%'; b.title = label(h.t) + ' : ' + plural(h.visits, 'visite'); return b; }));
+  document.getElementById('visits-first').textContent = label(hours[0].t);
+  document.getElementById('visits-last').textContent = 'Maintenant';
 }
 const visitsPath = () => '/api/admin/visites' + (document.getElementById('visits-month').value ? '?mois=' + encodeURIComponent(document.getElementById('visits-month').value) : '');
 document.getElementById('visits-month').addEventListener('change', async () => {
