@@ -305,3 +305,11 @@ par la page (`POST /partenaire/suivi`) au premier champ rempli, sans rien envoye
   Un compte suisse n'est jamais créé en Accounts v2 (versement transfrontalier impossible vers un compte « destinataire »).
 - CGU et confidentialité : pays couverts, autorités APD (BE), CNPD (LU), PFPDT (CH). Aucun réglage Cloudflare.
   Contrôles : `check-directory`, `check-contact`, `check-payments`. Aperçus : `apercus/international/`.
+
+### Provenance des visiteurs par le site (17/12/2026)
+
+Migration `0020_site_sources.sql` (`site_sources_daily` : totaux par jour et par source). À la première page du jour
+d'un visiteur, le Worker note sa provenance (`?utm_source=…`, sinon le domaine de l'en-tête Referer, regroupé :
+Instagram, Facebook, Google…, sinon « Accès direct »). Affichée dans l'onglet Visites même si Cloudflare ne répond pas.
+Les statistiques Cloudflare sont demandées en trois petites requêtes ; si l'une échoue, le reste s'affiche et
+le message indique le code ou le texte d'erreur renvoyé par Cloudflare.
