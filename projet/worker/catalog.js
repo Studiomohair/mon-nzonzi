@@ -116,13 +116,27 @@ function normalize(value) {
 function profilePrice(profile) {
   return formatEuro.format(Math.round(profile.net * 100 / commissionShare) / 100);
 }
-function filterState(params, regions, profiles) {
+// Ethnies proposées dans l'annuaire et dans le formulaire du nzonzi (RDC et Congo-Brazzaville).
+// L'ethnie reste déclarative et facultative : elle n'est jamais déduite d'un nom ou d'une photo.
+// En base, elle reste stockée dans le champ historique « community ».
+const ethnies = [
+  'Bemba', 'Bembe', 'Budja', 'Hema', 'Hunde', 'Kanyok', 'Kongo', 'Kongo (Lari)', 'Kongo (Manianga)', 'Kongo (Ndibu)',
+  'Kongo (Ntandu)', 'Kongo (Yombe)', 'Kongo (Zombo)', 'Kuba', 'Lega', 'Lendu', 'Lokele', 'Luba', 'Lulua', 'Lunda',
+  'Mangbetu', 'Mbala', 'Mbochi', 'Mongo', 'Nande', 'Ngbaka', 'Ngbandi', 'Ngombe', 'Pende', 'Sakata', 'Shi', 'Songye',
+  'Teke', 'Tetela', 'Tshokwe', 'Vili', 'Yaka', 'Yansi', 'Zande',
+];
+// « Kongo » trouve aussi Kongo (Manianga), Kongo (Ntandu)… et les anciennes saisies libres comme « Bakongo ».
+function matchesEthnie(profile, ethnie) {
+  return !ethnie || normalize(profile.community).includes(normalize(ethnie));
+}
+function filterState(params, regions) {
   const region = params.get('region') || '';
-  const community = params.get('communaute') || '';
+  // « communaute » : ancien nom du paramètre, gardé pour les liens déjà partagés.
+  const ethnie = params.get('ethnie') || params.get('communaute') || '';
   return {
     q: (params.get('q') || '').trim().slice(0, 100),
     region: regions.includes(region) ? region : '',
-    communaute: community && profiles.some(profile => profile.community === community) ? community : '',
+    ethnie: ethnies.includes(ethnie) ? ethnie : '',
   };
 }
 function filterQuery(filters) {
@@ -811,15 +825,14 @@ function card(profile, query) {
   </article>`;
 }
 function directoryPage(filters, regions, profiles, payments = false) {
-  const { q, region, communaute } = filters;
+  const { q, region, ethnie } = filters;
   const words = normalize(q).split(/\s+/).filter(Boolean);
   const filtered = profiles.filter(profile => {
     const searchable = normalize([profile.name, profile.city, profile.region, profile.community, ...profile.languages].join(' '));
-    return (!region || profile.region === region) && (!communaute || profile.community === communaute)
+    return (!region || profile.region === region) && matchesEthnie(profile, ethnie)
       && words.every(word => searchable.includes(word));
   });
   const query = filterQuery(filters);
-  const communities = [...new Set(profiles.map(profile => profile.community).filter(Boolean))].sort();
   const results = !profiles.length
     ? `<div class="recruit" aria-labelledby="recruit-title">
       <div class="recruit-copy"><p class="kicker">L’annuaire ouvre ses portes</p>
@@ -864,7 +877,7 @@ function directoryPage(filters, regions, profiles, payments = false) {
   <form class="filters" role="search" action="/#nzonzi" method="get" aria-label="Rechercher un nzonzi">
     <label class="field">Recherche<span class="searchbox">${icon('search')}<input name="q" type="search" maxlength="100" placeholder="Nom, ville ou langue" value="${escapeHtml(q)}"></span></label>
     <label class="field">Région<select name="region"><option value="">Toutes</option>${options(regions, region)}</select></label>
-    <label class="field">Communauté<select name="communaute"><option value="">Toutes</option>${options(communities, communaute)}</select></label>
+    <label class="field">Ethnie<select name="ethnie"><option value="">Toutes</option>${options(ethnies, ethnie)}</select></label>
     <button type="submit" class="btn">Rechercher</button>
   </form>
   <div class="result-bar" role="status"><span>${filtered.length} profil${filtered.length === 1 ? '' : 's'} ${filtered.length === 1 ? 'trouvé' : 'trouvés'}</span>${query ? '<a class="link" href="/#nzonzi">Effacer les filtres</a>' : ''}</div>
@@ -873,7 +886,7 @@ function directoryPage(filters, regions, profiles, payments = false) {
 <section class="method" id="comment" aria-labelledby="method-title"><div class="shell">
   <div class="section-heading"><p class="kicker">Simple et sans engagement</p><h2 id="method-title">Comment <strong>ça marche ?</strong></h2></div>
   <ol class="steps">
-    <li><h3>Cherchez</h3><p>Filtrez par région, langue ou communauté.</p></li>
+    <li><h3>Cherchez</h3><p>Filtrez par région, langue ou ethnie.</p></li>
     <li><h3>Choisissez</h3><p>Lisez sa présentation, ses prestations et son forfait fiançailles + dot.</p></li>
     <li><h3>Contactez</h3><p>Échangez avec le nzonzi pour préparer votre cérémonie.</p></li>
   </ol>
@@ -1900,7 +1913,7 @@ ${legalInfo.publisher ? `    <dt>Entrepreneur</dt><dd>${escapeHtml(legalInfo.pub
   <ul>
     <li><strong>Familles</strong> : nom, email, téléphone (facultatif), ville, lieu, adresse (pour une salle ou un domicile) et date de la cérémonie, message. Elles servent uniquement à transmettre votre demande au nzonzi choisi.</li>
     <li><strong>Compte famille</strong> : nom, email, téléphone (facultatif) et mot de passe. Le mot de passe est enregistré sous une forme chiffrée irréversible (personne, pas même l’équipe Mon Nzonzi, ne peut le lire). Le compte sert à envoyer vos demandes et à suivre vos demandes, messages et réservations.</li>
-    <li><strong>Nzonzi</strong> : email de connexion, prénom, nom, email et téléphone de contact, ville, région, langues, présentation, prestations, tarif, conditions, communauté (facultative) et photo (facultative). Elles servent à créer, vérifier et publier votre fiche.</li>
+    <li><strong>Nzonzi</strong> : email de connexion, prénom, nom, email et téléphone de contact, ville, région, langues, présentation, prestations, tarif, conditions, ethnie (facultative) et photo (facultative). Elles servent à créer, vérifier et publier votre fiche.</li>
     <li><strong>Avis</strong> : si une famille donne son avis, nous conservons sa note, son commentaire, le nom affiché qu’elle a choisi, son email et la date de la cérémonie. L’email sert uniquement à l’inviter à donner son avis et à la prévenir si l’avis n’est pas publié ; il n’est jamais affiché.</li>
     <li><strong>Formulaire « Contactez-nous »</strong> : nom, email, téléphone (facultatif), motif et message. Ils nous sont envoyés par email pour vous répondre et ne sont pas enregistrés sur le site.</li>
     <li><strong>Données techniques</strong> : adresse IP et journaux techniques, utilisés pour la sécurité du site et contre les envois abusifs. L’adresse IP liée à une demande est conservée sous une forme non lisible (empreinte).</li>
@@ -1913,13 +1926,13 @@ ${legalInfo.publisher ? `    <dt>Entrepreneur</dt><dd>${escapeHtml(legalInfo.pub
     <li>Sécurité du site et lutte contre le spam : intérêt légitime de Mon Nzonzi (article 6.1.f).</li>
     <li>Emails de suivi aux nzonzi : les emails liés au compte, au profil, aux demandes et aux réservations (bienvenue, vérification du profil, rappels de cérémonie…) relèvent de l’exécution des conditions d’utilisation (article 6.1.b) ; le bilan du mois et les relances après une longue absence relèvent de l’intérêt légitime de Mon Nzonzi (article 6.1.f), avec un lien de désinscription en un clic dans chacun de ces emails.</li>
   </ul>
-  <p>La <strong>communauté</strong> est une information facultative et déclarative. Elle n’est jamais déduite d’un nom ou d’une photo. Si un nzonzi la renseigne, elle est affichée sur sa fiche publique avec son accord explicite. Il peut la retirer à tout moment depuis son espace.</p>
+  <p>L’<strong>ethnie</strong> est une information facultative et déclarative. Elle n’est jamais déduite d’un nom ou d’une photo. Si un nzonzi la renseigne, elle est affichée sur sa fiche publique avec son accord explicite. Il peut la retirer à tout moment depuis son espace.</p>
   <h2>Qui voit vos données</h2>
   <ul>
     <li>Le nzonzi que vous contactez reçoit votre demande par email et vous répond directement.</li>
     <li>L’équipe Mon Nzonzi reçoit une copie des demandes et vérifie les fiches avant publication.</li>
     <li>Un avis publié affiche la note, le commentaire, le nom choisi par la famille, la date de publication et le mois de la cérémonie. Le nzonzi concerné est prévenu de sa publication.</li>
-    <li>Sur une fiche publique, seuls le nom, la ville, la région, les langues, la communauté (si renseignée), la présentation, les prestations et le prix sont visibles. L’email et le téléphone d’un nzonzi ne sont jamais affichés.</li>
+    <li>Sur une fiche publique, seuls le nom, la ville, la région, les langues, l’ethnie (si renseignée), la présentation, les prestations et le prix sont visibles. L’email et le téléphone d’un nzonzi ne sont jamais affichés.</li>
     <li>Nos prestataires techniques : Cloudflare (hébergement, base de données, connexion à l’espace nzonzi), dont les serveurs peuvent être situés hors de l’Union européenne, avec les garanties prévues par le RGPD (clauses contractuelles types et Data Privacy Framework) ; Brevo (envoi des emails), société française.</li>
   </ul>
   <p>Vos données ne sont jamais vendues ni utilisées pour de la publicité.</p>
@@ -2014,7 +2027,7 @@ export function comingSoonPage(now = Date.now()) {
 <section class="method" aria-labelledby="soon-how"><div class="shell">
   <div class="section-heading"><p class="kicker">Dès l’ouverture</p><h2 id="soon-how">Ce que vous <strong>pourrez faire</strong></h2></div>
   <ol class="steps">
-    <li><h3>Cherchez</h3><p>Des nzonzi près de chez vous, par région, langue ou communauté.</p></li>
+    <li><h3>Cherchez</h3><p>Des nzonzi près de chez vous, par région, langue ou ethnie.</p></li>
     <li><h3>Choisissez</h3><p>Des profils vérifiés par notre équipe, avec leur forfait fiançailles + dot.</p></li>
     <li><h3>Contactez</h3><p>Échangez avec le nzonzi pour préparer votre cérémonie.</p></li>
   </ol>
@@ -2077,7 +2090,7 @@ export async function catalog(request, env, regions) {
   if (pathname.startsWith('/avis/')) return reviewRoute(request, env, pathname.slice(6));
   if (pathname !== '/' && pathname !== '/index.html' && !pathname.startsWith('/nzonzi/')) return null;
   const profiles = await listedProfiles(env);
-  const filters = filterState(url.searchParams, regions, profiles);
+  const filters = filterState(url.searchParams, regions);
   if (pathname === '/' || pathname === '/index.html') {
     if (!isRead) return new Response(null, { status: 405, headers: catalogHeaders });
     return catalogResponse(request.method === 'HEAD' ? null : directoryPage(filters, regions, profiles, paymentsPublic(env)));
@@ -2238,7 +2251,7 @@ const labels = {
 const fields = [
   ['Email de connexion', p => p.email], ['Email de contact', p => p.profile.contactEmail], ['Téléphone', p => p.profile.phone],
   ['Ville', p => p.profile.city], ['Région', p => p.profile.region], ['Zone de déplacement', p => p.profile.travelArea],
-  ['Langues', p => p.profile.languages], ['Communauté déclarée', p => p.profile.community], ['Coutumes', p => p.profile.traditions],
+  ['Langues', p => p.profile.languages], ['Ethnie déclarée', p => p.profile.community], ['Coutumes', p => p.profile.traditions],
   ['Expérience', p => p.profile.experience ? p.profile.experience + ' an(s)' : ''], ['Présentation', p => p.profile.bio],
   ['Prestations', p => p.profile.services],
   ['Rémunération', p => Number(p.profile.rate) > 0 ? euro.format(Number(p.profile.rate)) + ' (prix famille : ' + euro.format(Math.round(Number(p.profile.rate) * 100 / 0.85) / 100) + ')' : ''],
@@ -2895,7 +2908,7 @@ export function partnerProfilePage({ account = null, regions, photo = false, pay
         <label class="field full"><span>Présentation${req}</span><textarea name="bio" maxlength="2000" required placeholder="Qui êtes-vous ? Comment accompagnez-vous les familles ?"></textarea></label>
         <label class="field full"><span>Prestations${opt}</span><textarea name="services" maxlength="2000" placeholder="Une prestation par ligne. Ex. Préparation avec la famille"></textarea></label>
         ${field('Coutumes que vous connaissez' + opt, 'traditions', 'maxlength="500"', ' full')}
-        <label class="field full"><span>Communauté${opt}</span><input name="community" maxlength="200" aria-describedby="community-help"><span id="community-help" class="note">À indiquer seulement si vous le souhaitez. Elle sera affichée sur votre fiche publique.</span></label>
+        <label class="field full"><span>Ethnie${opt}</span><select name="community" aria-describedby="community-help"><option value="">Je préfère ne pas l’indiquer</option>${options(ethnies, '')}</select><span id="community-help" class="note">À indiquer seulement si vous le souhaitez : elle sera affichée sur votre fiche publique et les familles pourront vous trouver par ethnie. Votre ethnie n’est pas dans la liste ? <a href="/contact">Écrivez-nous</a>, nous l’ajouterons.</span></label>
         ${field('Années d’expérience' + opt, 'experience', 'type="number" min="0" max="80" step="1" inputmode="numeric"')}
         ${field('Où vous déplacez-vous ?' + opt, 'travelArea', 'maxlength="250" placeholder="Ex. Île-de-France"')}
       </fieldset>
@@ -2937,7 +2950,7 @@ function showPublication(st,published,slug){const msgs={pending:published?'Modif
 let pubState={published:false,slug:null};
 function preview(){const d=Object.fromEntries(new FormData(form));document.getElementById('preview-name').textContent=[d.firstName,d.lastName].filter(Boolean).join(' ')||'Votre nom';document.getElementById('preview-location').textContent=[d.city,d.region].filter(Boolean).join(' · ')||'Votre ville';const tags=[(d.community||'').trim(),...String(d.languages||'').split(/[,;/]+/).map(t=>t.trim())].filter(Boolean);document.getElementById('preview-pills').replaceChildren(...(tags.length?tags:['Vos langues']).map(t=>{const li=document.createElement('li');li.textContent=t;return li;}));document.getElementById('preview-bio').textContent=d.bio?(d.bio.length>180?d.bio.slice(0,180)+'…':d.bio):'Votre présentation apparaîtra ici.';document.getElementById('preview-rate').textContent=validRate(d.rate)?fmt.format(familyPrice(Number(d.rate)).total):'—';}
 let dirty=false;let newProfile=false;let startSent=false;form.addEventListener('input',e=>{preview();if(e.target!==photoInput)dirty=true;if(ready&&newProfile&&!startSent){startSent=true;fetch('/partenaire/suivi',{method:'POST',headers:{'Content-Type':'application/json'},body:'{"etape":"profil"}',keepalive:true}).catch(()=>{});}if(ready)status.textContent='Modifications non enregistrées.';});
-async function loadProfile(){try{const r=await fetch('/api/profil',{cache:'no-store'});if(!r.ok)throw new Error();const data=await r.json();newProfile=!data.profile;if(data.profile){for(const [key,value] of Object.entries(data.profile)){if(form.elements.namedItem(key))form.elements.namedItem(key).value=value;}}ready=true;save.disabled=false;preview();update();pubState={published:data.published,slug:data.slug};showPublication(data.status,data.published,data.slug);status.textContent=data.updatedAt?'Enregistré le '+new Date(data.updatedAt).toLocaleString('fr-FR')+'.':'';if(!document.getElementById('photo-block').hidden){const pr=await fetch('/api/photo',{cache:'no-store'});if(pr.ok){if(photoUrl)URL.revokeObjectURL(photoUrl);photoUrl=URL.createObjectURL(await pr.blob());showPhoto(photoUrl);}}}catch{status.textContent='Impossible de charger votre profil.';const retry=document.createElement('button');retry.type='button';retry.className='btn secondary';retry.textContent='Réessayer';retry.onclick=loadProfile;status.appendChild(retry);}}
+async function loadProfile(){try{const r=await fetch('/api/profil',{cache:'no-store'});if(!r.ok)throw new Error();const data=await r.json();newProfile=!data.profile;if(data.profile){for(const [key,value] of Object.entries(data.profile)){const el=form.elements.namedItem(key);if(!el)continue;if(el.tagName==='SELECT'&&value&&![...el.options].some(o=>o.value===value))el.add(new Option(value,value));el.value=value;}}ready=true;save.disabled=false;preview();update();pubState={published:data.published,slug:data.slug};showPublication(data.status,data.published,data.slug);status.textContent=data.updatedAt?'Enregistré le '+new Date(data.updatedAt).toLocaleString('fr-FR')+'.':'';if(!document.getElementById('photo-block').hidden){const pr=await fetch('/api/photo',{cache:'no-store'});if(pr.ok){if(photoUrl)URL.revokeObjectURL(photoUrl);photoUrl=URL.createObjectURL(await pr.blob());showPhoto(photoUrl);}}}catch{status.textContent='Impossible de charger votre profil.';const retry=document.createElement('button');retry.type='button';retry.className='btn secondary';retry.textContent='Réessayer';retry.onclick=loadProfile;status.appendChild(retry);}}
 form.onsubmit=async e=>{e.preventDefault();if(!ready)return;const missing=[...form.querySelectorAll('[required]')].find(el=>!el.value.trim());if(missing){status.textContent='Complétez les champs obligatoires (*).';missing.focus();return;}if(!validRate(input.value)){update();input.focus();return;}save.disabled=true;status.textContent='Enregistrement…';try{const removed=photoRemoved;const photoOnly=!dirty&&(pendingPhoto||photoRemoved)&&pubState.published;let data={updatedAt:new Date().toISOString(),status:null};if(!photoOnly){const r=await fetch('/api/profil',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(Object.fromEntries([...new FormData(form)].filter(([k])=>k!=='photo')))});data=await r.json();if(!r.ok)throw new Error(data.error||'Enregistrement impossible.');dirty=false;}if(pendingPhoto||photoRemoved){const photoResp=await fetch('/api/photo',{method:pendingPhoto?'PUT':'DELETE',headers:pendingPhoto?{'Content-Type':pendingPhoto.type}:{},body:pendingPhoto||undefined});if(!photoResp.ok)throw new Error('Profil enregistré, mais la photo n’a pas pu être sauvegardée. Réessayez.');pendingPhoto=null;photoRemoved=false;photoInput.value='';}status.textContent=photoOnly?(removed?'Photo retirée de votre fiche.':'Photo enregistrée, elle est visible sur votre fiche.'):'Enregistré le '+new Date(data.updatedAt).toLocaleString('fr-FR')+'.';if(data.status)showPublication(data.status,pubState.published,pubState.slug);}catch(error){status.textContent=error.message||'Impossible d’enregistrer. Vos informations restent dans le formulaire.';}finally{save.disabled=false;}};
 loadProfile();
 </script>`, { space: true });
