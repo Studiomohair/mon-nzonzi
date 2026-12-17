@@ -2,7 +2,7 @@
 // aucune adresse IP en base, empreintes effacées le lendemain, affichage dans l'espace nzonzi.
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
-import worker, { parisDay, profileVisits, recordProfileView } from '../worker/index.js';
+import worker, { parisDay, profileVisits, recordProfileView, siteLiveVisits } from '../worker/index.js';
 import { createTestDb } from './d1-test-db.mjs';
 
 const { db, DB } = createTestDb();
@@ -80,4 +80,35 @@ db.prepare("UPDATE nzozi_profiles SET published_json = NULL, status = 'pending' 
 const waiting = await (await worker.fetch(new Request('https://example.test/partenaire', { headers: { Cookie: 'mnz_nzonzi=' + token } }), env, ctx)).text();
 assert.match(waiting, /Dès que votre fiche sera en ligne/);
 assert.ok(!waiting.includes('class="bar'));
-console.log('Visites des fiches : 1 par personne et par jour, robots, préchargements et nzonzi exclus, aucune IP en base, effacement le lendemain, affichage dans l’espace nzonzi : OK.');
+
+// Compteur du site en temps réel : pages publiques, 1 visiteur par personne et par jour, pages vues, présents sur 5 minutes.
+db.exec('DELETE FROM site_presence; DELETE FROM site_visits_daily;');
+const siteNow = () => siteLiveVisits(env);
+await visit('/blog', { 'CF-Connecting-IP': '203.0.113.50' });
+await visit('/faq', { 'CF-Connecting-IP': '203.0.113.50' });
+await visit('/blog', { 'CF-Connecting-IP': '203.0.113.51' });
+let live = await siteNow();
+assert.equal(live.active, 2); assert.deepEqual(live.today, { date: parisDay(), visitors: 2, views: 3 });
+assert.deepEqual(live.activePages, [{ path: '/blog', visitors: 1 }, { path: '/faq', visitors: 1 }]);
+for (const [path, headers] of [['/partenaire', {}], ['/api/annuaire', {}], ['/assets/favicon.png', {}], ['/blog', { 'User-Agent': 'Googlebot/2.1' }], ['/blog', { 'Sec-Purpose': 'prefetch' }], ['/blog', { Cookie: 'CF_Authorization=abc' }], ['/nexiste-pas', {}]]) await visit(path, { 'CF-Connecting-IP': '198.51.100.77', ...headers });
+live = await siteNow();
+assert.deepEqual([live.active, live.today.visitors, live.today.views], [2, 2, 3]);
+assert.equal(db.prepare("SELECT COUNT(*) AS n FROM site_presence WHERE hash LIKE '%203.0.113%' OR path LIKE '%203.0.113%'").get().n, 0);
+// Plus de 5 minutes sans page ouverte : plus « sur le site », toujours compté aujourd'hui.
+db.prepare('UPDATE site_presence SET last_at = last_at - 6 * 60000').run();
+live = await siteNow();
+assert.deepEqual([live.active, live.today.visitors], [0, 2]);
+// Le lendemain : présences effacées, totaux du jour gardés.
+db.prepare("UPDATE site_presence SET day = '2000-01-01'").run();
+db.prepare('DELETE FROM profile_view_salts').run();
+await visit('/', { 'CF-Connecting-IP': '203.0.113.52' });
+assert.equal(db.prepare("SELECT COUNT(*) AS n FROM site_presence WHERE day = '2000-01-01'").get().n, 0);
+// API admin : compteur du site, même sans Cloudflare ; ?direct=1 ne renvoie que le compteur.
+const admin = { 'oai-authenticated-user-id': 'admin', 'oai-authenticated-user-email': 'admin@example.test' };
+const adminEnv = { ...env, NZOZI_ADMIN_EMAILS: 'admin@example.test' };
+const api = await (await worker.fetch(new Request('https://example.test/api/admin/visites', { headers: admin }), adminEnv, ctx)).json();
+assert.equal(api.configured, false); assert.equal(api.site.active, 1);
+const direct = await (await worker.fetch(new Request('https://example.test/api/admin/visites?direct=1', { headers: admin }), adminEnv, ctx)).json();
+assert.deepEqual(Object.keys(direct), ['site']);
+assert.equal((await worker.fetch(new Request('https://example.test/api/admin/visites?direct=1'), adminEnv, ctx)).status, 401);
+console.log('Visites du site (temps réel) et des fiches : 1 par personne et par jour, robots, préchargements et nzonzi exclus, aucune IP en base, effacement le lendemain, affichage dans l’espace nzonzi : OK.');

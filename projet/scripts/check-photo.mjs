@@ -63,7 +63,27 @@ const src3=await photoSrc();assert.ok(src3);
 p=await admin();assert.equal((await call('/api/admin/profils','admin','POST',{userId:p.userId,action:'unpublish',reason:0})).status,200);
 assert.equal((await site.fetch(new Request(origin+src3),env)).status,404);
 assert.equal([...store.keys()].filter(k=>k.startsWith('published-photos/')).length,0);
+// L'admin ajoute, change et retire la photo d'un nzonzi (inscription assistée).
+await call('/api/profil','nz2','PUT',{...profile,firstName:'Paul'});
+const nz2=(await (await call('/api/admin/profils','admin')).json()).profiles.find(x=>x.email==='nz2@example.test');
+assert.equal((await (await call('/api/admin/profils','admin')).json()).photos,true);
+const adminPhoto='/api/admin/photo?user='+encodeURIComponent(nz2.userId);
+assert.equal((await call(adminPhoto,'nz','PUT',jpeg,'image/jpeg')).status,403,'réservé à l’admin');
+assert.equal((await call('/api/admin/photo?user=inconnu','admin','PUT',jpeg,'image/jpeg')).status,404);
+assert.equal((await call(adminPhoto,'admin','PUT','<svg/>','image/svg+xml')).status,415);
+assert.equal((await site.fetch(new Request(origin+adminPhoto,{method:'PUT',headers:{...who('admin'),Origin:'https://evil.example','Content-Type':'image/jpeg'},body:jpeg}),env)).status,403);
+assert.equal((await call(adminPhoto,'admin','PUT',jpeg,'image/jpeg')).status,200);
+let q=(await (await call('/api/admin/profils','admin')).json()).profiles.find(x=>x.userId===nz2.userId);assert.equal(q.photo,true);assert.equal(q.status,'pending');
+assert.equal((await call('/api/photo','nz2')).status,200,'le nzonzi voit la photo ajoutée par l’admin');
+await call('/api/admin/profils','admin','POST',{userId:q.userId,action:'approve',updatedAt:q.updatedAt});
+const paulSrc=async()=>{const html=await (await site.fetch(new Request(origin+'/'),env)).text();return (html.match(/href="(\/photo\/nzonzi\/paul[^"]+)"/)||[])[1]?.replace(/&amp;/g,'&')||null;};
+const ps1=await paulSrc();assert.ok(ps1);
+await new Promise(ok=>setTimeout(ok,5));
+assert.equal((await call(adminPhoto,'admin','PUT',new Uint8Array([255,216,255,226,9]),'image/jpeg')).status,200);
+const ps2=await paulSrc();assert.ok(ps2&&ps2!==ps1,'nouvelle photo publiée tout de suite');
+assert.equal((await call(adminPhoto,'admin','DELETE')).status,200);
+assert.equal(await paulSrc(),null);assert.equal((await site.fetch(new Request(origin+ps2),env)).status,404);
 // Sans bucket R2 : annuaire normal, sans photo.
 delete env.BUCKET;assert.equal((await site.fetch(new Request(origin+'/'),env)).status,200);
-console.log('Photos publiques : publication avec le profil, remplacement sans validation, retrait immédiat et retrait de l’annuaire : OK.');
+console.log('Photos publiques : publication avec le profil, remplacement sans validation, retrait immédiat, retrait de l’annuaire et photo gérée par l’admin : OK.');
 }

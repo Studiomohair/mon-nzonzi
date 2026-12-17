@@ -92,3 +92,7 @@ Prochain objectif fonctionnel ; maintien ou changement d’hébergement ; authen
 ## Mise à jour du 05/12/2026 (audit avant lancement)
 - En-têtes de sécurité sur toutes les réponses (`withSecurityHeaders` dans `worker/index.js`) : HSTS, anti-iframe (X-Frame-Options + `frame-ancestors`), Permissions-Policy, COOP, et une Content-Security-Policy sur les pages HTML (tout vient du site ; formulaires autorisés vers `*.stripe.com` pour le paiement). Ajouter un service externe (script, police, image) demande de modifier `CONTENT_SECURITY_POLICY`.
 - Page 404 à la charte, `/favicon.ico` redirigé, ressources (`/assets/*`) en cache navigateur 1 jour.
+
+## Mise à jour du 15/12/2026 (widget iPhone)
+- `/widget/chiffres.json` : totaux du site pour le widget iPhone de la propriétaire (demandes, nzonzi, visiteurs). Adresse publique en lecture seule, sans aucune donnée personnelle ni montant : ne rien y ajouter d'autre que des totaux. Elle ne doit pas être protégée par Cloudflare Access. Code `widgetStats` dans `projet/worker/index.js`, contrôle `scripts/check-widget.mjs`. Aucune migration.
+- Demandes de test exclues de ces totaux : celles d'avant le 15/12/2026 (`WIDGET_REQUESTS_FROM`) et celles envoyées avec une adresse de `NZOZI_ADMIN_EMAILS`. Elles restent dans la base et dans l'admin.

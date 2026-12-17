@@ -263,9 +263,37 @@ Ne pas activer l'accès public du bucket : les photos sont servies par le Worker
 - Pas de validation admin des photos (choix de Sanda, 09/12/2026) : si la fiche est en ligne, la photo est copiée tout de suite
   vers `published-photos/<id>/<version>`, servie par `/photo/nzonzi/<slug>?v=<version>` (même origine, CSP inchangée) ;
   pour un nouveau profil, elle est publiée avec sa validation. L'annuaire et la fiche affichent la photo à la place des initiales.
+- L'admin peut aussi ajouter, changer ou retirer la photo d'un nzonzi depuis sa carte dans le tableau de bord (`PUT`/`DELETE /api/admin/photo?user=<id>`, 15/12/2026), mêmes règles que le nzonzi.
 - Le nzonzi qui retire sa photo la retire immédiatement de sa fiche publique ; le retrait de l'annuaire supprime aussi la photo publiée.
 - Migration `0016_profile_photos.sql` (colonnes `photo_at`, `published_photo`), appliquée automatiquement au déploiement.
   Contrôle : `node scripts/check-photo.mjs`. Aperçus : `apercus/photos-nzonzi/`.
+
+### Compteur du site en temps réel (15/12/2026)
+
+En haut de l'onglet Visites, « En direct sur le site » : personnes ayant ouvert une page publique dans les 5 dernières
+minutes, visiteurs et pages vues du jour. Compté par le Worker lui-même (migration `0017_site_visits.sql`, appliquée au
+déploiement), sans cookie ni adresse IP en base (empreinte salée du jour, effacée le lendemain), robots, préchargements
+et admin connectée (cookie Cloudflare Access) exclus. Fonctionne sans Cloudflare Web Analytics ni secret.
+
+### Suivi des inscriptions nzonzi (16/12/2026)
+
+En haut de l'onglet Nzonzi de l'admin, bloc « Inscriptions » (7 jours, 30 jours ou depuis le début) : page d'inscription
+ouverte, formulaire commencé, compte créé, email confirmé, profil commencé, profil envoyé, en ligne ; nombre d'abandons à
+chaque étape et liste des comptes sans profil envoyé (étape atteinte, relances déjà envoyées). Migration
+`0018_signup_funnel.sql`, appliquée au déploiement. Les deux premières étapes et les erreurs d'envoi sont comptées sans cookie
+ni adresse IP (empreinte salée du jour, effacée le lendemain) ; « formulaire commencé » et « profil commencé » sont signalés
+par la page (`POST /partenaire/suivi`) au premier champ rempli, sans rien envoyer de ce qui est tapé. Comptes de l'équipe
+(NZOZI_ADMIN_EMAILS), robots et admin connectée exclus. API : `/api/admin/inscriptions`. Contrôle : `node scripts/check-signups.mjs`.
+
+## Contactez-nous et inscription nzonzi (17/12/2026)
+
+- Accueil : bouton principal « S’inscrire en tant que nzonzi » (vers `/partenaire/inscription`), puis « Trouver un nzonzi » (contour).
+- Pied de page de toutes les pages : lien « Contactez-nous » vers `/contact`. Formulaire : motif (demande d’informations ou
+  signaler une difficulté ; `/contact?motif=probleme` le pré-coche), profil (famille, nzonzi, autre), nom, email, téléphone
+  facultatif, message. Le message part par Brevo aux adresses de `NZOZI_ADMIN_EMAILS`, avec « Répondre » vers la personne.
+  Rien n’est enregistré en base sauf une empreinte d’IP et l’heure (limite : 5 messages par heure, lignes effacées après
+  24 h). Migration `0019_contact_form.sql`, appliquée au déploiement. Sans Brevo, la page affiche seulement l’adresse email.
+  Champ piège anti-robots, contrôle d’origine. Contrôle : `node scripts/check-contact-us.mjs`.
 
 ## Belgique, Suisse, Luxembourg (décembre 2026)
 

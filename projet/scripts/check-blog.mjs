@@ -63,6 +63,8 @@ assert.deepEqual(jsonLd(home).map(d => d['@type']), ['WebSite']);
 assert.doesNotMatch(home, /Combien coûte un nzonzi/);
 assert.match(home, /href="\/faq">FAQ<\/a>/);
 const faq = await (await visit('/faq')).text();
+assert.match(faq, /<h2 id="verification">Les profils sont-ils vérifiés/);
+assert.match(faq, /badge « Nzonzi vérifié »/);
 const faqLd = jsonLd(faq);
 assert.deepEqual(faqLd.map(d => d['@type']), ['FAQPage', 'BreadcrumbList']);
 assert.equal(faqLd[0].mainEntity.length, 5);

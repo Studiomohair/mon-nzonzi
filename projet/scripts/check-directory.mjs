@@ -26,6 +26,8 @@ assert.equal((await visit('/presentation')).status, 404);
 
 const home = await html('/');
 assert.match(home, /2 profils trouvés/);
+// Badge « Nzonzi vérifié » : sur chaque carte publiée, sans étape admin en plus.
+assert.equal(home.match(/class="badge verified-badge"/g).length, 2);
 // Annuaire rempli : une carte d'invitation en fin de liste (pas quand des filtres sont actifs).
 assert.match(home, /class="card invite-card" href="\/partenaire\/profil"/);
 assert.doesNotMatch(home, /class="recruit"/);
@@ -35,6 +37,13 @@ assert.doesNotMatch(home, /net-slider|prive@example\.test|0600000000/);
 assert.match(await html('/?q=andre'), /1 profil trouvé/);
 assert.match(await html('/?q=saint+denis&region=%C3%8Ele-de-France&communaute=Kongo'), /Jean Mavungu/);
 assert.match(await html('/?region=Hauts-de-France&communaute=Kongo'), /Aucun profil/);
+// Recherche par ethnie : liste complète dans le menu déroulant, « Kongo » inclut ses sous-groupes.
+assert.match(home, /<label class="field">Ethnie<select name="ethnie"><option value="">Toutes<\/option>.*<option>Kongo \(Manianga\)<\/option>.*<option>Tetela<\/option>/);
+assert.doesNotMatch(home, /Communauté<select/);
+assert.match(await html('/?ethnie=Mongo'), /André Mbuyi/);
+assert.doesNotMatch(await html('/?ethnie=Mongo'), /Jean Mavungu/);
+assert.match(await html('/?ethnie=Luba'), /Aucun profil/);
+assert.match(await html('/?ethnie=Inconnue'), /2 profils trouvés/);
 assert.doesNotMatch(await html('/?q=%3Cimg%20onerror%3Dx%3E'), /<img onerror=x>/);
 assert.equal((await visit('/nzonzi/inconnu')).status, 404);
 assert.equal((await visit('/partenaire', { headers: { 'oai-authenticated-user-id': 'family', 'oai-authenticated-user-email': 'family@example.test' } })).status, 403);
@@ -43,7 +52,9 @@ assert.equal((await visit('/partenaire', { headers: { 'oai-authenticated-user-id
 const fiche = await html('/nzonzi/jean-mavungu?communaute=Kongo');
 assert.match(fiche, /data-motion-profile="jean-mavungu"/);
 assert.match(fiche, /300\s*€/);
-assert.match(fiche, /href="\/\?communaute=Kongo#nzonzi"/);
+assert.match(fiche, /<details class="verified-info"><summary>.*Nzonzi vérifié/);
+assert.match(fiche, /Profil vérifié par l’équipe Mon Nzonzi avant publication\. <a class="link" href="\/faq#verification">/);
+assert.match(fiche, /href="\/\?ethnie=Kongo#nzonzi"/);
 assert.match(fiche, /La prise de contact en ligne ouvre très bientôt/);
 assert.doesNotMatch(fiche, /<form method="post"|prive@example\.test|0600000000|démonstration/);
 assert.equal((await visit('/nzonzi/jean-mavungu', { method: 'POST', headers: { Origin: origin } })).status, 405);
@@ -106,10 +117,10 @@ assert.match(mentions, /<dt>SIRET<\/dt><dd>882 137 425 00022<\/dd>/);
 assert.match(mentions, /<dt>SIREN<\/dt><dd>882 137 425<\/dd>/);
 assert.match(mentions, /service édité par MiAgency/);
 assert.match(mentions, /<dt>Statut<\/dt><dd>Entrepreneur individuel \(EI\), micro-entreprise<\/dd>/);
-assert.match(mentions, /<dd>Sanda MIGUEL EI<\/dd>/);
-assert.match(mentions, /Sanda MIGUEL, pour MiAgency/);
+assert.doesNotMatch(mentions, /MIGUEL|<dt>Entrepreneur<\/dt>/);
+assert.match(mentions, /<dt>Directeur de la publication<\/dt><dd>MiAgency<\/dd>/);
 assert.match(mentions, /mailto:contact@mon-nzonzi.fr/);
-assert.match(mentions, /Adresse à compléter/);
+assert.match(mentions, /<dt>Adresse<\/dt><dd>Saint-Ouen-sur-Seine<\/dd>/);
 assert.match(mentions, /Cloudflare, Inc\./);
 assert.match(await html('/confidentialite'), /CNIL/);
 // En-têtes de sécurité sur toutes les réponses ; CSP sur les pages HTML ; page 404 à la charte ; favicon.ico.

@@ -116,13 +116,27 @@ function normalize(value) {
 function profilePrice(profile) {
   return formatEuro.format(Math.round(profile.net * 100 / commissionShare) / 100);
 }
-function filterState(params, regions, profiles) {
+// Ethnies proposées dans l'annuaire et dans le formulaire du nzonzi (RDC et Congo-Brazzaville).
+// L'ethnie reste déclarative et facultative : elle n'est jamais déduite d'un nom ou d'une photo.
+// En base, elle reste stockée dans le champ historique « community ».
+const ethnies = [
+  'Bemba', 'Bembe', 'Budja', 'Hema', 'Hunde', 'Kanyok', 'Kongo', 'Kongo (Lari)', 'Kongo (Manianga)', 'Kongo (Ndibu)',
+  'Kongo (Ntandu)', 'Kongo (Yombe)', 'Kongo (Zombo)', 'Kuba', 'Lega', 'Lendu', 'Lokele', 'Luba', 'Lulua', 'Lunda',
+  'Mangbetu', 'Mbala', 'Mbochi', 'Mongo', 'Nande', 'Ngbaka', 'Ngbandi', 'Ngombe', 'Pende', 'Sakata', 'Shi', 'Songye',
+  'Teke', 'Tetela', 'Tshokwe', 'Vili', 'Yaka', 'Yansi', 'Zande',
+];
+// « Kongo » trouve aussi Kongo (Manianga), Kongo (Ntandu)… et les anciennes saisies libres comme « Bakongo ».
+function matchesEthnie(profile, ethnie) {
+  return !ethnie || normalize(profile.community).includes(normalize(ethnie));
+}
+function filterState(params, regions) {
   const region = params.get('region') || '';
-  const community = params.get('communaute') || '';
+  // « communaute » : ancien nom du paramètre, gardé pour les liens déjà partagés.
+  const ethnie = params.get('ethnie') || params.get('communaute') || '';
   return {
     q: (params.get('q') || '').trim().slice(0, 100),
     region: regions.includes(region) || COUNTRIES.includes(region) ? region : '',
-    communaute: community && profiles.some(profile => profile.community === community) ? community : '',
+    ethnie: ethnies.includes(ethnie) ? ethnie : '',
   };
 }
 function filterQuery(filters) {
@@ -333,6 +347,8 @@ svg{width:20px;height:20px;flex:none}
 .btn.secondary:hover{background:var(--ink);color:var(--paper)}
 .btn.light{background:var(--blanc);border-color:var(--blanc);color:var(--brun)}
 .btn.light:hover{background:#fff;border-color:#fff}
+.btn.outline-light{background:transparent;border-color:var(--blanc);color:var(--blanc)}
+.btn.outline-light:hover{background:var(--blanc);color:var(--brun)}
 .btn svg{width:18px;height:18px}
 .kicker{display:block;color:var(--olive);font-size:13px;font-weight:600;letter-spacing:.14em;text-transform:uppercase}
 .lead{margin:18px 0 28px;color:var(--muted);font-size:clamp(17px,1.4vw,20px);font-weight:300;max-width:46ch}
@@ -669,6 +685,16 @@ legend span{display:grid;place-items:center;width:34px;height:34px;border-radius
 .review small{display:block;margin-top:8px;color:var(--muted);font-size:13px}
 .verified{display:inline-flex;align-items:center;gap:5px;color:var(--olive);font-size:13px;font-weight:500}
 .verified svg{width:15px;height:15px}
+.verified-badge{gap:5px;color:var(--brun);font-weight:600;box-shadow:0 2px 8px #382D201f}
+.verified-badge svg{width:15px;height:15px;flex:none;color:var(--olive)}
+.verified-info{margin:2px 0 4px}
+.verified-info summary{display:inline-flex;align-items:center;gap:6px;list-style:none;cursor:pointer;font-size:14px;font-weight:600;color:var(--olive);background:var(--card);border:1px solid var(--line);padding:6px 12px;border-radius:999px}
+.verified-info summary::-webkit-details-marker{display:none}
+.verified-info summary svg{width:17px;height:17px;flex:none}
+.verified-info summary:after{content:'?';display:inline-grid;place-items:center;width:18px;height:18px;border-radius:50%;background:var(--olive);color:var(--blanc);font-size:12px;font-weight:600;margin-left:2px}
+.verified-info[open] summary:after{content:'×'}
+.verified-info p{margin:10px 0 0;padding:12px 14px;border-radius:14px;background:var(--card);color:var(--brun);font-size:14px;max-width:420px}
+.faq h2[id]{scroll-margin-top:90px}
 .review-page{padding:32px 0 80px}
 .review-page .shell{max-width:720px}
 .review-page h1{font-size:clamp(34px,4.4vw,52px);margin:10px 0 8px}
@@ -682,6 +708,12 @@ legend span{display:grid;place-items:center;width:34px;height:34px;border-radius
 .star-label{display:block;font-size:14px;font-weight:500;margin-bottom:4px}
 .review-form .check a{color:var(--bordeaux)}
 .review-form .btn{justify-self:start}
+.help-page .choice span{border-color:var(--field-border)}
+.help-page .choice input:checked+span{background:var(--bordeaux);color:#fff;border-color:var(--bordeaux)}
+.help-page .choice input:focus-visible+span{outline-color:var(--olive)}
+.help-page .star-label{margin-bottom:8px}
+.help-page .note a,.help-page .lead a{color:var(--bordeaux)}
+.help-sent{display:grid;gap:14px;justify-items:start}
 @media(max-width:960px){
   .shell{width:calc(100% - 48px)}
   .filters{grid-template-columns:1fr 1fr}
@@ -791,7 +823,7 @@ ${seoTags(fullTitle, seo)}
   <div class="nav-links">${links}</div>
 </nav></header>
 ${main}
-<footer><div class="shell"><a class="brand" href="/" aria-label="Mon Nzonzi, accueil">${brandLogo(true)}</a><span>Une parole qui rassemble.</span><span class="footer-links"><a class="social" href="https://www.instagram.com/monnzonzi/" target="_blank" rel="noopener" aria-label="Mon Nzonzi sur Instagram">${icon('instagram')}<span>@monnzonzi</span></a>${closed ? '' : '<a href="/a-propos">À propos</a><a href="/faq">FAQ</a>'}<a href="/blog">Blog</a><a href="/famille">Espace famille</a><a href="/partenaire">Espace nzonzi</a></span>
+<footer><div class="shell"><a class="brand" href="/" aria-label="Mon Nzonzi, accueil">${brandLogo(true)}</a><span>Une parole qui rassemble.</span><span class="footer-links"><a class="social" href="https://www.instagram.com/monnzonzi/" target="_blank" rel="noopener" aria-label="Mon Nzonzi sur Instagram">${icon('instagram')}<span>@monnzonzi</span></a>${closed ? '' : '<a href="/a-propos">À propos</a><a href="/faq">FAQ</a>'}<a href="/blog">Blog</a><a href="/famille">Espace famille</a><a href="/partenaire">Espace nzonzi</a><a class="footer-contact" href="/contact">Contactez-nous</a></span>
 <nav class="legal-links" aria-label="Informations légales"><a href="/mentions-legales">Mentions légales</a><a href="/confidentialite">Confidentialité</a><a href="/cgu">Conditions d’utilisation</a></nav></div></footer>
 </body></html>`;
 }
@@ -802,9 +834,15 @@ function pills(values) {
 function location(profile) {
   return `<p class="location">${icon('pin')}${escapeHtml(profile.city)} · ${escapeHtml(regionLabel(profile.region))}</p>`;
 }
+// Badge « Nzonzi vérifié » : affiché pour tout profil publié, car l'équipe vérifie chaque nzonzi
+// avant de valider son profil dans l'admin (pas d'étape supplémentaire).
+const VERIFIED_TEXT = 'Profil vérifié par l’équipe Mon Nzonzi avant publication.';
+function verifiedBadge() {
+  return `<span class="badge verified-badge" title="${VERIFIED_TEXT}">${icon('shield')}Nzonzi vérifié</span>`;
+}
 function card(profile, query) {
   return `<article class="card" data-profile="${profile.slug}">
-    <div class="card-image">${profileMotion(profile)}</div>
+    <div class="card-image">${profileMotion(profile)}${verifiedBadge()}</div>
     <div class="card-content"><h3><a href="/nzonzi/${profile.slug}${query}">${escapeHtml(profile.name)}</a></h3>${location(profile)}${profile.rating ? ratingLine(profile.rating) : ''}
     ${pills([profile.community, ...profile.languages].filter(Boolean))}
     <p>${escapeHtml(profile.summary)}</p>
@@ -813,15 +851,14 @@ function card(profile, query) {
   </article>`;
 }
 function directoryPage(filters, regions, profiles, payments = false) {
-  const { q, region, communaute } = filters;
+  const { q, region, ethnie } = filters;
   const words = normalize(q).split(/\s+/).filter(Boolean);
   const filtered = profiles.filter(profile => {
     const searchable = normalize([profile.name, profile.city, profile.region, regionCountry(profile.region), profile.community, ...profile.languages].join(' '));
-    return (!region || profile.region === region || regionCountry(profile.region) === region) && (!communaute || profile.community === communaute)
+    return (!region || profile.region === region || regionCountry(profile.region) === region) && matchesEthnie(profile, ethnie)
       && words.every(word => searchable.includes(word));
   });
   const query = filterQuery(filters);
-  const communities = [...new Set(profiles.map(profile => profile.community).filter(Boolean))].sort();
   const results = !profiles.length
     ? `<div class="recruit" aria-labelledby="recruit-title">
       <div class="recruit-copy"><p class="kicker">L’annuaire ouvre ses portes</p>
@@ -843,7 +880,7 @@ function directoryPage(filters, regions, profiles, payments = false) {
   <div class="hero-copy"><p class="kicker">Fiançailles et dot</p>
   <h1 id="hero-title">Trouvez <strong>le nzonzi</strong> de votre famille.</h1>
   <p class="lead">Un porte-parole qui parle vos langues et connaît vos coutumes, des fiançailles à la dot, près de chez vous.</p>
-  <div class="hero-actions"><a class="btn" href="#nzonzi">Voir les nzonzi ${icon('arrow')}</a><a class="link" href="#comment">Comment ça marche ?</a></div></div>
+  <div class="hero-actions"><a class="btn" href="/partenaire/inscription">S’inscrire en tant que nzonzi ${icon('arrow')}</a><a class="btn outline-light" href="#nzonzi">Trouver un nzonzi</a><a class="link" href="#comment">Comment ça marche ?</a></div></div>
   <figure class="hero-art">${motionScene}
     <figcaption>Une parole qui rassemble.</figcaption>
     <button class="motion-replay" type="button" aria-label="Rejouer l’animation" title="Rejouer l’animation">
@@ -866,7 +903,7 @@ function directoryPage(filters, regions, profiles, payments = false) {
   <form class="filters" role="search" action="/#nzonzi" method="get" aria-label="Rechercher un nzonzi">
     <label class="field">Recherche<span class="searchbox">${icon('search')}<input name="q" type="search" maxlength="100" placeholder="Nom, ville ou langue" value="${escapeHtml(q)}"></span></label>
     <label class="field">Pays ou région<select name="region"><option value="">Tous</option>${regionOptions(region, true)}</select></label>
-    <label class="field">Communauté<select name="communaute"><option value="">Toutes</option>${options(communities, communaute)}</select></label>
+    <label class="field">Ethnie<select name="ethnie"><option value="">Toutes</option>${options(ethnies, ethnie)}</select></label>
     <button type="submit" class="btn">Rechercher</button>
   </form>
   <div class="result-bar" role="status"><span>${filtered.length} profil${filtered.length === 1 ? '' : 's'} ${filtered.length === 1 ? 'trouvé' : 'trouvés'}</span>${query ? '<a class="link" href="/#nzonzi">Effacer les filtres</a>' : ''}</div>
@@ -875,7 +912,7 @@ function directoryPage(filters, regions, profiles, payments = false) {
 <section class="method" id="comment" aria-labelledby="method-title"><div class="shell">
   <div class="section-heading"><p class="kicker">Simple et sans engagement</p><h2 id="method-title">Comment <strong>ça marche ?</strong></h2></div>
   <ol class="steps">
-    <li><h3>Cherchez</h3><p>Filtrez par région, langue ou communauté.</p></li>
+    <li><h3>Cherchez</h3><p>Filtrez par région, langue ou ethnie.</p></li>
     <li><h3>Choisissez</h3><p>Lisez sa présentation, ses prestations et son forfait fiançailles + dot.</p></li>
     <li><h3>Contactez</h3><p>Échangez avec le nzonzi pour préparer votre cérémonie.</p></li>
   </ol>
@@ -933,7 +970,7 @@ function faqPage() {
   return layout('Questions fréquentes', `<main class="legal faq-page" id="main"><div class="shell">
   <p class="kicker">FAQ</p>
   <h1>Questions <strong>fréquentes</strong></h1>
-  <div class="faq">${homeFaq.map(item => `<h2>${escapeHtml(item.q)}</h2><p>${escapeHtml(item.a)}</p>`).join('')}</div>
+  <div class="faq">${homeFaq.map(item => `<h2${item.id ? ` id="${item.id}"` : ''}>${escapeHtml(item.q)}</h2><p>${escapeHtml(item.a)}</p>`).join('')}</div>
   <p class="faq-more">Une autre question ? Écrivez-nous à <a href="mailto:contact@mon-nzonzi.fr">contact@mon-nzonzi.fr</a>.</p>
   <div class="about-actions"><a class="btn" href="/#nzonzi">Trouver un nzonzi ${icon('arrow')}</a></div>
 </div></main>`, { seo: { path: '/faq', description, jsonLd: [
@@ -947,7 +984,7 @@ const homeFaq = [
   { q: 'Combien coûte un nzonzi ?', a: 'Chaque nzonzi fixe librement son forfait pour les fiançailles et la dot. Le prix affiché sur sa fiche inclut la commission de Mon Nzonzi. Pour une seule des deux cérémonies, le nzonzi adapte son prix en répondant à votre demande.' },
   { q: 'Peut-on garder le même nzonzi pour les fiançailles et la dot ?', a: 'Oui, c’est le plus courant. Dans votre demande, vous choisissez les fiançailles, la dot ou les deux : le même nzonzi vous accompagne alors du début à la fin.' },
   { q: 'Comment contacter un nzonzi ?', a: 'Choisissez un profil dans l’annuaire et envoyez votre demande depuis sa fiche. Vous créez un compte famille avec votre e-mail pour suivre sa réponse et échanger avec lui.' },
-  { q: 'Les profils sont-ils vérifiés ?', a: 'Oui. Chaque nzonzi est relu et validé par notre équipe avant d’apparaître dans l’annuaire.' },
+  { id: 'verification', q: 'Les profils sont-ils vérifiés ?', a: 'Oui. Chaque nzonzi est vérifié et validé par l’équipe Mon Nzonzi avant d’apparaître dans l’annuaire. C’est ce que signifie le badge « Nzonzi vérifié » affiché sur son profil.' },
 ];
 // Blog pédagogique : /blog et /blog/<slug> (contenu dans worker/blog.js).
 const blogDate = new Intl.DateTimeFormat('fr-FR', { dateStyle: 'long', timeZone: 'Europe/Paris' });
@@ -1023,7 +1060,7 @@ function blogTeaser() {
 // Plan du site pour les moteurs de recherche (pages publiques seulement).
 function sitemap(profiles) {
   const latest = blogArticles.map(article => article.updated || article.published).sort().at(-1);
-  const entries = [['/', null], ['/a-propos', null], ['/faq', null], ['/blog', latest], ...blogArticles.map(article => ['/blog/' + article.slug, article.updated || article.published]), ...profiles.map(profile => ['/nzonzi/' + profile.slug, null])];
+  const entries = [['/', null], ['/a-propos', null], ['/faq', null], ['/contact', null], ['/blog', latest], ...blogArticles.map(article => ['/blog/' + article.slug, article.updated || article.published]), ...profiles.map(profile => ['/nzonzi/' + profile.slug, null])];
   return `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
 ${entries.map(([path, date]) => `  <url><loc>${SITE_ORIGIN}${escapeHtml(path)}</loc>${date ? `<lastmod>${date}</lastmod>` : ''}</url>`).join('\n')}
@@ -1188,7 +1225,6 @@ function contactSection(profile, url, state, env) {
 function profileDetails(profile) {
   const block = (title, value) => value ? `<h3>${title}</h3><p>${escapeHtml(value)}</p>` : '';
   return `${profile.services.length ? `<h3>Prestations</h3><ul>${profile.services.map(service => `<li>${escapeHtml(service)}</li>`).join('')}</ul>` : ''}
-        ${block('Coutumes', profile.traditions)}
         ${block('Expérience', profile.experience ? profile.experience + (profile.experience === '1' ? ' an' : ' ans') : '')}
         <h3>Se déplace</h3><p>${escapeHtml(profile.travel)}</p>
         ${block('Conditions', profile.conditions)}`;
@@ -1201,6 +1237,7 @@ function profilePage(profile, query, state = {}, env = {}) {
     <section class="panel profile-head" aria-labelledby="profile-name">
       <div>${profileMotion(profile)}</div>
       <div class="profile-intro"><h1 id="profile-name">${escapeHtml(profile.name)}</h1>
+      <details class="verified-info"><summary>${icon('shield')}Nzonzi vérifié<span class="sr-only"> : en savoir plus</span></summary><p>${VERIFIED_TEXT} <a class="link" href="/faq#verification">En savoir plus</a></p></details>
       ${location(profile)}${profile.rating ? ratingLine(profile.rating, '#avis') : ''}${pills([profile.community, ...profile.languages].filter(Boolean))}<p class="lead">${escapeHtml(profile.summary)}</p></div>
     </section>
     <div class="profile-layout">
@@ -1213,6 +1250,89 @@ function profilePage(profile, query, state = {}, env = {}) {
       ${contactSection(profile, url, state, env)}
     </div>
   </div></main>`, { seo: { path: '/nzonzi/' + profile.slug, fullTitle: `${profile.name}, nzonzi${profile.city ? ' à ' + profile.city : ''} · fiançailles et dot`, description: `${profile.name}, nzonzi à ${profile.city} (${regionLabel(profile.region)}). ${profile.summary}`.slice(0, 300) } });
+}
+
+// Formulaire « Contactez-nous » (/contact) : demande d'information ou difficulté signalée.
+// Le message part par email à l'équipe (NZOZI_ADMIN_EMAILS), avec « Répondre » vers la personne.
+// Rien n'est gardé en base, sauf une empreinte d'IP pour limiter les envois (24 h).
+const HELP_TOPICS = { info: 'Demande d’informations', probleme: 'Signaler une difficulté' };
+const HELP_PROFILES = { famille: 'Une famille', nzonzi: 'Un nzonzi', autre: 'Autre' };
+const HELP_LIMIT_PER_HOUR = 5;
+function helpPage(env, state = {}) {
+  const values = state.values || {};
+  const topic = Object.hasOwn(HELP_TOPICS, values.topic) ? values.topic : '';
+  const choices = (name, options, current) => `<div class="choice-row">${Object.entries(options).map(([value, label]) => `<label class="choice"><input type="radio" name="${name}" value="${value}" required${current === value ? ' checked' : ''}><span>${label}</span></label>`).join('')}</div>`;
+  const body = state.sent
+    ? `<div class="panel review-form help-sent" role="status"><h2>Merci, votre message <strong>est bien parti.</strong></h2><p>Nous vous répondons par email, en général sous 48 heures. Pensez à regarder dans vos courriers indésirables.</p><a class="btn" href="/">Retour à l’accueil ${icon('arrow')}</a></div>`
+    : !mailEnabled(env)
+      ? `<div class="panel review-form"><p>Écrivez-nous à ${contactLink()}. Nous vous répondons au plus vite.</p></div>`
+      : `${state.error ? `<div class="feedback error" role="alert">${escapeHtml(state.error)}</div>` : ''}
+  <form class="panel review-form" method="post" action="/contact">
+    <div role="radiogroup" aria-labelledby="motif-titre"><span class="star-label" id="motif-titre">Votre message concerne</span>${choices('motif', HELP_TOPICS, topic)}</div>
+    <div role="radiogroup" aria-labelledby="profil-titre"><span class="star-label" id="profil-titre">Vous êtes</span>${choices('profil', HELP_PROFILES, values.profile)}</div>
+    <label class="field">Votre nom<input name="nom" maxlength="100" required autocomplete="name" value="${escapeHtml(values.name || '')}"></label>
+    <label class="field">Votre email<input name="email" type="email" maxlength="200" required autocomplete="email" value="${escapeHtml(values.email || '')}"></label>
+    <label class="field"><span>Téléphone <span class="optional">(facultatif)</span></span><input name="telephone" type="tel" maxlength="40" autocomplete="tel" value="${escapeHtml(values.phone || '')}"></label>
+    <label class="field">Votre message<textarea name="message" minlength="10" maxlength="3000" required placeholder="Posez votre question ou décrivez la difficulté : sur quelle page, ce que vous avez essayé, le message affiché…">${escapeHtml(values.message || '')}</textarea></label>
+    <div class="hp" aria-hidden="true"><label>Ne pas remplir<input name="site" tabindex="-1" autocomplete="off"></label></div>
+    <button class="btn" type="submit">Envoyer mon message ${icon('arrow')}</button>
+    <p class="note">Votre message est envoyé à l’équipe Mon Nzonzi uniquement, pour vous répondre. <a href="/confidentialite">Confidentialité</a></p>
+  </form>`;
+  return layout('Contactez-nous', `<main class="review-page help-page" id="main"><div class="shell">
+  <p class="kicker">Contact</p>
+  <h1>Contactez<strong>-nous</strong></h1>
+  <p class="lead">Une question sur Mon Nzonzi, ou une difficulté sur le site ? Écrivez-nous, nous vous répondons par email. Les réponses aux questions fréquentes sont aussi dans la <a href="/faq">FAQ</a>.</p>
+  ${body}
+</div></main>`, { seo: { path: '/contact', fullTitle: 'Contactez-nous · Mon Nzonzi', description: 'Une question sur Mon Nzonzi ou une difficulté sur le site ? Écrivez à l’équipe, nous vous répondons par email.' } });
+}
+async function helpRoute(request, env) {
+  const url = new URL(request.url);
+  const isRead = request.method === 'GET' || request.method === 'HEAD';
+  if (isRead) return catalogResponse(request.method === 'HEAD' ? null : helpPage(env, { sent: url.searchParams.get('envoye') === '1', values: { topic: url.searchParams.get('motif') || '' } }));
+  if (request.method !== 'POST' || !mailEnabled(env) || !adminEmails(env).length) return new Response(null, { status: 405, headers: catalogHeaders });
+  const show = (state, status) => catalogResponse(helpPage(env, state), status);
+  if (request.headers.get('Origin') !== url.origin) return show({ error: 'Origine de la demande non autorisée.' }, 403);
+  if (!(request.headers.get('Content-Type') || '').startsWith('application/x-www-form-urlencoded')) return new Response(null, { status: 415, headers: catalogHeaders });
+  const raw = await request.text();
+  if (raw.length > 12000) return new Response(null, { status: 413, headers: catalogHeaders });
+  const fields = new URLSearchParams(raw);
+  const get = (name, max) => (fields.get(name) || '').trim().slice(0, max);
+  const values = { topic: get('motif', 20), profile: get('profil', 20), name: get('nom', 100).replace(/\s+/g, ' '), email: get('email', 200), phone: get('telephone', 40), message: get('message', 3000).replace(/\r\n/g, '\n') };
+  const done = () => new Response(null, { status: 303, headers: { ...catalogHeaders, Location: '/contact?envoye=1' } });
+  // Champ piège invisible : les robots le remplissent, on fait semblant d'avoir envoyé.
+  if (get('site', 200)) return done();
+  const error = message => show({ values, error: message }, 400);
+  if (!Object.hasOwn(HELP_TOPICS, values.topic)) return error('Choisissez le motif : demande d’informations ou difficulté.');
+  if (!Object.hasOwn(HELP_PROFILES, values.profile)) return error('Indiquez si vous êtes une famille, un nzonzi ou autre.');
+  if (!values.name) return error('Indiquez votre nom.');
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(values.email)) return error('Vérifiez votre adresse email.');
+  if (values.message.length < 10) return error('Écrivez votre message (au moins 10 caractères).');
+  const now = new Date();
+  if (env.DB) {
+    try {
+      const ipHash = await sha256((request.headers.get('CF-Connecting-IP') || '') + '|' + now.toISOString().slice(0, 10));
+      await env.DB.prepare('DELETE FROM contact_form_sends WHERE created_at < ?').bind(new Date(now - 24 * 3600 * 1000).toISOString()).run();
+      const recent = await env.DB.prepare('SELECT COUNT(*) AS count FROM contact_form_sends WHERE ip_hash = ? AND created_at > ?').bind(ipHash, new Date(now - 3600 * 1000).toISOString()).first();
+      if (Number(recent?.count || 0) >= HELP_LIMIT_PER_HOUR) return show({ values, error: 'Trop de messages envoyés. Réessayez dans une heure.' }, 429);
+      await env.DB.prepare('INSERT INTO contact_form_sends (ip_hash, created_at) VALUES (?, ?)').bind(ipHash, now.toISOString()).run();
+    } catch {}
+  }
+  const topicLabel = HELP_TOPICS[values.topic];
+  const ok = await sendMail(env, {
+    to: adminEmails(env),
+    subject: `${values.topic === 'probleme' ? 'Difficulté signalée' : 'Demande d’informations'} : ${values.name}`,
+    text: [
+      'Bonjour,', '',
+      `Nouveau message depuis le formulaire « Contactez-nous » (${topicLabel}).`, '',
+      `Nom : ${values.name}`, `Profil : ${HELP_PROFILES[values.profile]}`, `Email : ${values.email}`, ...(values.phone ? [`Téléphone : ${values.phone}`] : []), '',
+      values.message, '',
+      'Pour répondre, utilisez simplement le bouton « Répondre » de votre messagerie.', '',
+      'Mon Nzonzi',
+    ].join('\n'),
+    replyTo: { email: values.email, name: values.name },
+  });
+  if (!ok) return show({ values, error: `Votre message n’a pas pu partir. Réessayez dans quelques minutes, ou écrivez-nous à ${legalInfo.email || 'notre adresse de contact'}.` }, 503);
+  return done();
 }
 
 // Demandes des familles : conservées 12 mois (voir la politique de confidentialité).
@@ -1763,21 +1883,22 @@ export function paymentRulesHtml() {
 
 // Informations légales. Les valeurs vides s'affichent « à compléter ».
 const legalInfo = {
-  publisher: 'Sanda MIGUEL', // Nom et prénom de l'entrepreneur (suivis de « EI » à l'affichage)
+  publisher: '',          // Nom et prénom de l'entrepreneur (suivis de « EI ») ; vide = ligne masquée, à la demande du propriétaire
   tradeName: 'MiAgency',  // Nom commercial
   legalForm: 'Entrepreneur individuel (EI), micro-entreprise',
-  address: '',            // Adresse du siège
+  address: 'Saint-Ouen-sur-Seine', // Ville seulement : ne jamais publier l'adresse du domicile
   siren: '882 137 425',   // Numéro SIREN (9 chiffres)
   siret: '882 137 425 00022', // Numéro SIRET (14 chiffres)
   email: 'contact@mon-nzonzi.fr', // Email de contact public, ex. contact@mon-nzonzi.fr
-  director: 'Sanda MIGUEL, pour MiAgency', // Directeur ou directrice de la publication
-  updated: '2 décembre 2026',
+  director: 'MiAgency', // Directeur ou directrice de la publication
+  updated: '14 décembre 2026',
 };
 function info(key, label) {
   return legalInfo[key] ? escapeHtml(legalInfo[key]) : `<mark class="todo">${label} à compléter</mark>`;
 }
 function publisherName() {
-  const name = legalInfo.publisher ? `${escapeHtml(legalInfo.publisher)} EI` : info('publisher', 'Nom et prénom de l’entrepreneur');
+  if (!legalInfo.publisher) return info('tradeName', 'Nom commercial');
+  const name = `${escapeHtml(legalInfo.publisher)} EI`;
   return legalInfo.tradeName ? `${escapeHtml(legalInfo.tradeName)} (${name})` : name;
 }
 function contactLink() {
@@ -1797,8 +1918,8 @@ const legalPages = {
   <p>Mon Nzonzi est un service édité par ${escapeHtml(legalInfo.tradeName || 'son éditeur')}.</p>
   <dl>
     <dt>Nom commercial</dt><dd>${info('tradeName', 'Nom commercial')}</dd>
-    <dt>Entrepreneur</dt><dd>${legalInfo.publisher ? `${escapeHtml(legalInfo.publisher)} EI` : info('publisher', 'Nom et prénom de l’entrepreneur')}</dd>
-    <dt>Statut</dt><dd>${info('legalForm', 'Statut juridique')}</dd>
+${legalInfo.publisher ? `    <dt>Entrepreneur</dt><dd>${escapeHtml(legalInfo.publisher)} EI</dd>
+` : ''}    <dt>Statut</dt><dd>${info('legalForm', 'Statut juridique')}</dd>
     <dt>Adresse</dt><dd>${info('address', 'Adresse')}</dd>
     <dt>SIREN</dt><dd>${info('siren', 'SIREN')}</dd>
     <dt>SIRET</dt><dd>${info('siret', 'SIRET')}</dd>
@@ -1811,7 +1932,7 @@ const legalPages = {
   <p>Le nom Mon Nzonzi, le logo, les textes et les illustrations du site appartiennent à l’éditeur. Toute reproduction sans autorisation est interdite. Les textes des profils restent la propriété des nzonzi qui les ont rédigés.</p>
   <p>Le site utilise la police Outfit, sous licence SIL Open Font License.</p>
   <h2>Contact</h2>
-  <p>Pour toute question ou pour signaler un contenu : ${contactLink()}.</p>`),
+  <p>Pour toute question ou pour signaler un contenu : <a href="/contact">formulaire de contact</a> ou ${contactLink()}.</p>`),
 
   '/confidentialite': () => legalPage('Politique de confidentialité', `
   <p>Cette page explique quelles données Mon Nzonzi utilise, pourquoi, et comment exercer vos droits. Nous collectons seulement ce qui est utile à la mise en relation.</p>
@@ -1821,8 +1942,9 @@ const legalPages = {
   <ul>
     <li><strong>Familles</strong> : nom, email, téléphone (facultatif), ville, lieu, adresse (pour une salle ou un domicile) et date de la cérémonie, message. Elles servent uniquement à transmettre votre demande au nzonzi choisi.</li>
     <li><strong>Compte famille</strong> : nom, email, téléphone (facultatif) et mot de passe. Le mot de passe est enregistré sous une forme chiffrée irréversible (personne, pas même l’équipe Mon Nzonzi, ne peut le lire). Le compte sert à envoyer vos demandes et à suivre vos demandes, messages et réservations.</li>
-    <li><strong>Nzonzi</strong> : email de connexion, prénom, nom, email et téléphone de contact, ville, région, langues, présentation, prestations, tarif, conditions, communauté (facultative) et photo (facultative). Elles servent à créer, vérifier et publier votre fiche.</li>
+    <li><strong>Nzonzi</strong> : email de connexion, prénom, nom, email et téléphone de contact, ville, région, langues, présentation, prestations, tarif, conditions, ethnie (facultative) et photo (facultative). Elles servent à créer, vérifier et publier votre fiche.</li>
     <li><strong>Avis</strong> : si une famille donne son avis, nous conservons sa note, son commentaire, le nom affiché qu’elle a choisi, son email et la date de la cérémonie. L’email sert uniquement à l’inviter à donner son avis et à la prévenir si l’avis n’est pas publié ; il n’est jamais affiché.</li>
+    <li><strong>Formulaire « Contactez-nous »</strong> : nom, email, téléphone (facultatif), motif et message. Ils nous sont envoyés par email pour vous répondre et ne sont pas enregistrés sur le site.</li>
     <li><strong>Données techniques</strong> : adresse IP et journaux techniques, utilisés pour la sécurité du site et contre les envois abusifs. L’adresse IP liée à une demande est conservée sous une forme non lisible (empreinte).</li>
   </ul>
   <h2>Pourquoi et sur quelle base</h2>
@@ -1833,13 +1955,13 @@ const legalPages = {
     <li>Sécurité du site et lutte contre le spam : intérêt légitime de Mon Nzonzi (article 6.1.f).</li>
     <li>Emails de suivi aux nzonzi : les emails liés au compte, au profil, aux demandes et aux réservations (bienvenue, vérification du profil, rappels de cérémonie…) relèvent de l’exécution des conditions d’utilisation (article 6.1.b) ; le bilan du mois et les relances après une longue absence relèvent de l’intérêt légitime de Mon Nzonzi (article 6.1.f), avec un lien de désinscription en un clic dans chacun de ces emails.</li>
   </ul>
-  <p>La <strong>communauté</strong> est une information facultative et déclarative. Elle n’est jamais déduite d’un nom ou d’une photo. Si un nzonzi la renseigne, elle est affichée sur sa fiche publique avec son accord explicite. Il peut la retirer à tout moment depuis son espace.</p>
+  <p>L’<strong>ethnie</strong> est une information facultative et déclarative. Elle n’est jamais déduite d’un nom ou d’une photo. Si un nzonzi la renseigne, elle est affichée sur sa fiche publique avec son accord explicite. Il peut la retirer à tout moment depuis son espace.</p>
   <h2>Qui voit vos données</h2>
   <ul>
     <li>Le nzonzi que vous contactez reçoit votre demande par email et vous répond directement.</li>
     <li>L’équipe Mon Nzonzi reçoit une copie des demandes et vérifie les fiches avant publication.</li>
     <li>Un avis publié affiche la note, le commentaire, le nom choisi par la famille, la date de publication et le mois de la cérémonie. Le nzonzi concerné est prévenu de sa publication.</li>
-    <li>Sur une fiche publique, seuls le nom, la ville, la région, les langues, la communauté (si renseignée), la présentation, les prestations et le prix sont visibles. L’email et le téléphone d’un nzonzi ne sont jamais affichés.</li>
+    <li>Sur une fiche publique, seuls le nom, la ville, la région, les langues, l’ethnie (si renseignée), la présentation, les prestations et le prix sont visibles. L’email et le téléphone d’un nzonzi ne sont jamais affichés.</li>
     <li>Nos prestataires techniques : Cloudflare (hébergement, base de données, connexion à l’espace nzonzi), dont les serveurs peuvent être situés hors de l’Union européenne, avec les garanties prévues par le RGPD (clauses contractuelles types et Data Privacy Framework) ; Brevo (envoi des emails), société française.</li>
   </ul>
   <p>Vos données ne sont jamais vendues ni utilisées pour de la publicité.</p>
@@ -1855,7 +1977,8 @@ const legalPages = {
   <p>Le site n’utilise aucun cookie publicitaire. Seuls des cookies de connexion sont déposés : mnz_nzonzi (30 jours) quand un nzonzi se connecte à son espace, mnz_famille (30 jours) quand une famille se connecte à son compte, CF_Authorization pour l’administration du site. Ils sont nécessaires au fonctionnement du service et ne demandent donc pas de consentement.</p>
   <h2>Mesure d’audience</h2>
   <p>Pour connaître la fréquentation du site, nous utilisons Cloudflare Web Analytics, sans cookie et sans identifiant permettant de vous suivre d’un site à l’autre. Nous voyons uniquement des statistiques globales : nombre de visites, pages consultées, pays, type d’appareil et site d’où vient la visite (par exemple Instagram ou Google). Ces données ne servent pas à de la publicité.</p>
-  <p>Pour montrer à chaque nzonzi combien de personnes consultent sa fiche, le site compte aussi les visites des fiches, sans cookie. Votre adresse IP n’est pas enregistrée : seule une empreinte chiffrée et impossible à relier à vous, effacée le lendemain, évite de compter deux fois la même visite dans la journée. Seul le nombre de visites par jour est conservé.</p>
+  <p>Pour connaître la fréquentation en temps réel et montrer à chaque nzonzi combien de personnes consultent sa fiche, le site compte aussi lui-même les visites des pages et des fiches, sans cookie. Votre adresse IP n’est pas enregistrée : seule une empreinte chiffrée et impossible à relier à vous, effacée le lendemain, évite de compter deux fois la même visite dans la journée. Seul le nombre de visites par jour est conservé.</p>
+  <p>De la même façon, pour améliorer l’inscription des nzonzi, le site compte combien de personnes ouvrent la page d’inscription, commencent à la remplir ou reçoivent un message d’erreur. Rien de ce que vous tapez n’est envoyé avant que vous cliquiez sur « Créer mon compte ». Une fois votre compte créé, nous savons si vous avez confirmé votre adresse, commencé et envoyé votre profil, pour vous aider à terminer votre inscription.</p>
   <h2>Vos droits</h2>
   <p>Vous pouvez demander l’accès à vos données, leur correction, leur suppression, leur portabilité, ou vous opposer à leur utilisation, en écrivant à ${contactLink()}. Nous répondons sous un mois.</p>
   <p>Si vous estimez que vos droits ne sont pas respectés, vous pouvez saisir la CNIL : <a href="https://www.cnil.fr/fr/plaintes" target="_blank" rel="noopener">cnil.fr/fr/plaintes</a>. Si vous vivez en Belgique, vous pouvez aussi saisir l’Autorité de protection des données (<a href="https://www.autoriteprotectiondonnees.be" target="_blank" rel="noopener">autoriteprotectiondonnees.be</a>) ; au Luxembourg, la CNPD (<a href="https://cnpd.public.lu" target="_blank" rel="noopener">cnpd.public.lu</a>) ; en Suisse, le Préposé fédéral à la protection des données et à la transparence (<a href="https://www.edoeb.admin.ch" target="_blank" rel="noopener">edoeb.admin.ch</a>), la loi suisse sur la protection des données s’appliquant alors aussi.</p>`),
@@ -1933,7 +2056,7 @@ export function comingSoonPage(now = Date.now()) {
 <section class="method" aria-labelledby="soon-how"><div class="shell">
   <div class="section-heading"><p class="kicker">Dès l’ouverture</p><h2 id="soon-how">Ce que vous <strong>pourrez faire</strong></h2></div>
   <ol class="steps">
-    <li><h3>Cherchez</h3><p>Des nzonzi près de chez vous, par région, langue ou communauté.</p></li>
+    <li><h3>Cherchez</h3><p>Des nzonzi près de chez vous, par région, langue ou ethnie.</p></li>
     <li><h3>Choisissez</h3><p>Des profils vérifiés par notre équipe, avec leur forfait fiançailles + dot.</p></li>
     <li><h3>Contactez</h3><p>Échangez avec le nzonzi pour préparer votre cérémonie.</p></li>
   </ol>
@@ -1992,10 +2115,11 @@ export async function catalog(request, env, regions) {
     if (!isRead) return new Response(null, { status: 405, headers: catalogHeaders });
     return catalogResponse(request.method === 'HEAD' ? null : legal(env));
   }
+  if (pathname === '/contact') return helpRoute(request, env);
   if (pathname.startsWith('/avis/')) return reviewRoute(request, env, pathname.slice(6));
   if (pathname !== '/' && pathname !== '/index.html' && !pathname.startsWith('/nzonzi/')) return null;
   const profiles = await listedProfiles(env);
-  const filters = filterState(url.searchParams, regions, profiles);
+  const filters = filterState(url.searchParams, regions);
   if (pathname === '/' || pathname === '/index.html') {
     if (!isRead) return new Response(null, { status: 405, headers: catalogHeaders });
     return catalogResponse(request.method === 'HEAD' ? null : directoryPage(filters, regions, profiles, paymentsPublic(env)));
@@ -2030,6 +2154,13 @@ export function adminPage(extra = '') {
 
   <div class="admin-panel" data-panel="nzonzi" hidden>
     <p class="lead admin-first">Un profil n’apparaît dans l’annuaire qu’après votre validation. Quand un nzonzi modifie un profil déjà publié, l’ancienne version reste en ligne jusqu’à votre nouvelle validation.</p>
+    <section aria-labelledby="signups-title" class="signups"><div class="signups-head"><h2 id="signups-title">Inscriptions</h2><label class="field"><span>Période</span><select id="signups-period"><option value="7">7 derniers jours</option><option value="30" selected>30 derniers jours</option><option value="tout">Depuis le début</option></select></label></div>
+    <p class="muted">Combien de personnes passent chaque étape pour devenir nzonzi, et où elles s’arrêtent. Compté par le site, sans cookie : une personne est comptée une fois par jour à chaque étape, sans les robots ni vous quand vous êtes connecté à l’admin. Ce que les personnes tapent n’est jamais enregistré avant qu’elles cliquent sur « Créer mon compte ».</p>
+    <p id="signups-status" class="muted" role="status"></p>
+    <ol id="signups-funnel" class="funnel"></ol>
+    <ul id="signups-leaks" class="signups-leaks"></ul>
+    <h3 class="visits-h">Inscriptions pas terminées</h3><p class="muted">Comptes créés sans profil envoyé. Ils reçoivent 2 relances automatiques par email une fois leur adresse confirmée ; vous pouvez aussi les contacter vous-même.</p>
+    <div id="list-abandons" class="admin-list"></div></section>
     <label class="field admin-search"><span>Rechercher un nzonzi</span><input type="search" data-search="nzonzi" placeholder="Nom, ville, email…"></label>
     <section aria-labelledby="pending-title"><h2 id="pending-title">À valider</h2><div id="list-pending" class="admin-list" data-filter="nzonzi"></div></section>
     <section aria-labelledby="approved-title"><h2 id="approved-title">En ligne dans l’annuaire</h2><div id="list-approved" class="admin-list" data-filter="nzonzi"></div></section>
@@ -2058,12 +2189,13 @@ export function adminPage(extra = '') {
   </div>
 
   <div class="admin-panel" data-panel="visites" hidden>
-  <section aria-labelledby="visits-title" class="admin-first"><h2 id="visits-title">Visiteurs du site</h2><p class="muted">Chiffres de Cloudflare Web Analytics, sans cookie : une visite correspond à une personne qui arrive sur le site (depuis Instagram, Google, un lien…), les pages vues comptent chaque page ouverte. Le bloc « En direct » s’actualise tout seul chaque minute tant que l’onglet est ouvert (environ une minute de décalage).</p>
-  <label class="field visits-month"><span>Période</span><select id="visits-month"><option value="">30 derniers jours</option></select></label>
+  <section aria-labelledby="visits-title" class="admin-first"><h2 id="visits-title">Visiteurs du site</h2><p class="muted">Chiffres de Cloudflare Web Analytics, sans cookie : une visite correspond à une personne qui arrive sur le site (depuis Instagram, Google, un lien…), les pages vues comptent chaque page ouverte. Le bloc « En direct sur le site » s’actualise toutes les 15 secondes tant que l’onglet est ouvert ; les chiffres Cloudflare, chaque minute (avec quelques minutes de décalage).</p>
+  <div id="visits-now" class="kpi-group visits-live" hidden><h3><span><i class="live-dot" aria-hidden="true"></i>En direct sur le site</span><span id="visits-now-updated"></span></h3><div id="visits-now-kpis" class="kpi-row"></div><p id="visits-now-pages" class="muted"></p><p class="muted visits-note">Compteur du site, à la seconde près, sans cookie : il compte aussi les visiteurs qui bloquent Cloudflare. « Sur le site » = personnes qui ont ouvert une page dans les 5 dernières minutes. Vous n’êtes pas comptée quand vous êtes connectée à l’admin.</p></div>
   <p id="visits-status" class="muted" role="status"></p>
   <div id="visits" hidden>
-    <div class="kpi-group visits-live"><h3><span><i class="live-dot" aria-hidden="true"></i>En direct</span><span id="visits-updated"></span></h3><div id="visits-live" class="kpi-row"></div><p id="visits-live-pages" class="muted"></p></div>
+    <div class="kpi-group visits-live"><h3><span>Cloudflare : 30 dernières minutes et aujourd’hui</span><span id="visits-updated"></span></h3><div id="visits-live" class="kpi-row"></div><p id="visits-live-pages" class="muted"></p></div>
     <div class="kpi-group"><div id="visits-kpis" class="kpi-row"></div></div>
+  <label class="field visits-month"><span>Période</span><select id="visits-month"><option value="">30 derniers jours</option></select></label>
     <section aria-labelledby="visits-days-title"><h3 id="visits-days-title" class="visits-h">Visites par jour</h3><div id="visits-chart" class="visits-chart" role="img"></div><div class="visits-axis"><span id="visits-first"></span><span id="visits-last"></span></div></section>
     <div class="visits-lists">
       <section><h3 class="visits-h">Pages les plus vues</h3><ol id="visits-pages" class="visits-list"></ol></section>
@@ -2086,14 +2218,21 @@ export function adminPage(extra = '') {
 .admin-card dl{display:grid;grid-template-columns:max-content 1fr;gap:6px 18px;margin:14px 0}.admin-card dt{color:var(--muted);font-size:13px}.admin-card dd{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
 .admin-card.late{border-left:5px solid var(--bordeaux)}
 .admin-photo{display:flex;align-items:center;gap:14px;margin-top:12px}
-.admin-photo img{width:96px;height:96px;border-radius:50%;object-fit:cover;background:var(--olive);flex:none}
-.admin-photo span{font-size:14px;color:var(--muted)}
-.admin-photo strong{color:var(--bordeaux)}
+.admin-photo img,.admin-photo .initials{width:96px;height:96px;border-radius:50%;object-fit:cover;background:var(--olive);flex:none}
+.admin-photo .initials{display:grid;place-items:center;color:#fff;font-size:30px;font-weight:600}
+.admin-photo-note{font-size:14px;color:var(--muted)}
+.admin-photo-tools{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.admin-photo-tools .btn{cursor:pointer}
 .admin-actions{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-top:12px}
 .admin-actions select{width:auto;max-width:100%;min-height:50px}
 .admin-actions input[type="text"]{width:auto;flex:1 1 220px;max-width:100%;min-height:50px}
 .admin-stars{color:var(--bordeaux);font-size:20px;letter-spacing:2px}.admin-state{font-size:13px;font-weight:650;color:var(--brown)}
 .admin-meta{display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:6px;color:var(--muted);font-size:14px}
+.signups{margin-bottom:28px}.signups-head{display:flex;flex-wrap:wrap;align-items:end;justify-content:space-between;gap:12px}.signups-head h2{margin:0}.signups-head .field{margin:0;min-width:220px}
+.funnel{list-style:none;margin:14px 0 0;padding:16px 18px;display:grid;gap:12px;background:var(--card);border:1px solid var(--line);border-radius:18px}
+.funnel li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;align-items:baseline;font-size:15px}.funnel li strong{font-size:18px;color:var(--ink)}.funnel li .rate{color:var(--muted);font-size:13px;margin-left:6px;font-weight:400}
+.funnel .track{grid-column:1/-1;height:10px;border-radius:999px;background:var(--line);overflow:hidden}.funnel .track span{display:block;height:100%;border-radius:999px;background:var(--bordeaux)}.funnel li.anon .track span{background:var(--olive)}
+.signups-leaks{margin:12px 0 22px;padding-left:20px;display:grid;gap:4px;font-size:15px}
 .admin-search{max-width:420px;margin:0 0 8px}.admin-filters{display:flex;flex-wrap:wrap;gap:12px;align-items:end;margin-bottom:14px}.admin-filters .field{margin:0;min-width:240px}
 .admin-todo{list-style:none;margin:0;padding:0;display:grid;gap:10px}
 .admin-todo a,.admin-todo .done{display:flex;align-items:center;gap:14px;padding:14px 18px;border-radius:16px;background:var(--card);border:1px solid var(--line);color:var(--ink);text-decoration:none;font-weight:500}
@@ -2121,7 +2260,7 @@ export function adminPage(extra = '') {
 .visits-axis{display:flex;justify-content:space-between;color:var(--muted);font-size:13px;margin-top:6px}
 .visits-lists{display:grid;gap:8px 24px;grid-template-columns:repeat(auto-fit,minmax(min(100%,380px),1fr))}
 #visits>.kpi-group{margin-top:8px}#visits>.kpi-group+.kpi-group{margin-top:16px}
-.visits-live p{margin:10px 0 0;font-size:14px}.live-dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--bordeaux);margin-right:8px;vertical-align:middle;animation:live 2s ease-in-out infinite}@keyframes live{50%{opacity:.3}}@media(prefers-reduced-motion:reduce){.live-dot{animation:none}}
+.visits-live p{margin:10px 0 0;font-size:14px}#visits-now{margin-bottom:16px}.visits-note{font-size:13px!important}.live-dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--bordeaux);margin-right:8px;vertical-align:middle;animation:live 2s ease-in-out infinite}@keyframes live{50%{opacity:.3}}@media(prefers-reduced-motion:reduce){.live-dot{animation:none}}
 .visits-list{list-style:none;margin:0;padding:0;background:var(--card);border:1px solid var(--line);border-radius:18px;overflow:hidden}
 .visits-list li{display:flex;justify-content:space-between;gap:12px;padding:10px 16px;border-top:1px solid var(--line);font-size:15px}.visits-list li:first-child{border-top:0}
 .visits-list li span:first-child{overflow-wrap:anywhere}.visits-list li span:last-child{color:var(--muted);white-space:nowrap}
@@ -2141,7 +2280,7 @@ const labels = {
 const fields = [
   ['Email de connexion', p => p.email], ['Email de contact', p => p.profile.contactEmail], ['Téléphone', p => p.profile.phone],
   ['Ville', p => p.profile.city], ['Région', p => p.profile.region], ['Zone de déplacement', p => p.profile.travelArea],
-  ['Langues', p => p.profile.languages], ['Communauté déclarée', p => p.profile.community], ['Coutumes', p => p.profile.traditions],
+  ['Langues', p => p.profile.languages], ['Ethnie déclarée', p => p.profile.community],
   ['Expérience', p => p.profile.experience ? p.profile.experience + ' an(s)' : ''], ['Présentation', p => p.profile.bio],
   ['Prestations', p => p.profile.services],
   ['Rémunération', p => Number(p.profile.rate) > 0 ? euro.format(Number(p.profile.rate)) + ' (prix famille : ' + euro.format(Math.round(Number(p.profile.rate) * 100 / 0.85) / 100) + ')' : ''],
@@ -2236,6 +2375,7 @@ const reviewStates = { pending: 'Avis à valider', approved: 'Publié sur la fic
 let reasons = [];
 let profileReasons = [];
 let removeReasons = [];
+let photosEnabled = false;
 function renderReviews(data) {
   reasons = data.reasons || [];
   document.getElementById('invited-count').textContent = data.mail === false ? 'Emails désactivés (Brevo non configuré).' : (data.invited || 0) + ' invitation' + (data.invited > 1 ? 's' : '') + ' envoyée' + (data.invited > 1 ? 's' : '') + ', en attente de réponse.';
@@ -2293,14 +2433,37 @@ function card(p) {
   const meta = el('div', '', 'admin-meta');
   for (const t of [[p.profile.city, p.profile.region].filter(Boolean).join(', '), p.slug ? plural(sent, 'demande') + ' reçue' + (sent > 1 ? 's' : '') : '', rated.length ? (rated.reduce((s, r) => s + r.rating, 0) / rated.length).toFixed(1).replace('.', ',') + '/5 (' + rated.length + ' avis)' : '']) if (t) meta.append(el('span', t));
   article.append(meta);
-  if (p.photo) {
-    // Photo du nzonzi (publiée sans validation ; en cas de problème, retirer la fiche ou contacter le nzonzi).
+  if (photosEnabled) {
+    // Photo du nzonzi (publiée sans validation). L'admin peut aussi l'ajouter, la changer ou la retirer (inscription assistée).
     const box = el('div', '', 'admin-photo');
-    const img = document.createElement('img'); img.alt = 'Photo de ' + p.profile.firstName; img.loading = 'lazy';
-    img.src = '/api/admin/photo?user=' + encodeURIComponent(p.userId) + '&v=' + encodeURIComponent(p.updatedAt || '');
-    img.onerror = () => box.remove();
-    const note = el('span', p.photoPublished && !p.photoChanged ? 'Photo affichée sur la fiche.' : 'Photo ajoutée : elle sera affichée avec le profil.');
-    box.append(img, note); article.append(box);
+    const initials = el('span', ((p.profile.firstName || '')[0] || '') + ((p.profile.lastName || '')[0] || ''), 'initials');
+    initials.setAttribute('aria-hidden', 'true');
+    let img = null;
+    if (p.photo) {
+      img = document.createElement('img'); img.alt = 'Photo de ' + p.profile.firstName; img.loading = 'lazy';
+      img.src = '/api/admin/photo?user=' + encodeURIComponent(p.userId) + '&t=' + Date.now();
+      img.onerror = () => img.replaceWith(initials);
+    }
+    const side = el('div', '');
+    side.append(el('span', !p.photo ? 'Pas encore de photo.' : p.photoPublished && !p.photoChanged ? 'Photo affichée sur la fiche.' : 'Photo ajoutée : elle sera affichée avec le profil.', 'admin-photo-note'));
+    const tools = el('div', '', 'admin-photo-tools');
+    const input = document.createElement('input'); input.type = 'file'; input.accept = 'image/jpeg,image/png,image/webp'; input.hidden = true;
+    input.id = 'photo-' + p.userId.replace(/[^A-Za-z0-9_-]/g, '');
+    const pick = el('label', p.photo ? 'Changer la photo' : 'Ajouter une photo', 'btn secondary'); pick.htmlFor = input.id; pick.tabIndex = 0;
+    pick.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); input.click(); } };
+    input.onchange = async () => {
+      const file = input.files[0]; if (!file) return;
+      if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size > 5 * 1024 * 1024) { statusEl.textContent = 'Choisissez un JPEG, PNG ou WebP de 5 Mo maximum.'; input.value = ''; return; }
+      await photoAction(p, 'PUT', file, 'Photo de ' + p.profile.firstName + ' ' + p.profile.lastName + ' enregistrée' + (p.published ? ' : elle est visible sur sa fiche.' : ' : elle sera affichée quand vous validerez son profil.'));
+    };
+    tools.append(input, pick);
+    if (p.photo) {
+      const remove = el('button', 'Retirer la photo', 'btn secondary'); remove.type = 'button';
+      remove.onclick = () => { if (window.confirm('Retirer la photo de ' + p.profile.firstName + ' ' + p.profile.lastName + ' ?')) photoAction(p, 'DELETE', null, 'Photo de ' + p.profile.firstName + ' ' + p.profile.lastName + ' retirée.'); };
+      tools.append(remove);
+    }
+    side.append(tools);
+    box.append(img || initials, side); article.append(box);
   }
   const details = document.createElement('details'); details.append(el('summary', 'Voir tout le profil'));
   const dl = document.createElement('dl');
@@ -2348,6 +2511,15 @@ function card(p) {
   article.append(actions);
   return article;
 }
+async function photoAction(p, method, file, done) {
+  statusEl.textContent = 'Enregistrement de la photo…';
+  try {
+    const r = await fetch('/api/admin/photo?user=' + encodeURIComponent(p.userId), { method, headers: file ? { 'Content-Type': file.type } : {}, body: file || undefined });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(data.error || 'Photo non enregistrée. Réessayez.');
+    await load(done);
+  } catch (error) { statusEl.textContent = error.message; }
+}
 async function act(p, action, button, extra = {}) {
   if (action === 'unpublish' && !confirmRemoval(p)) return;
   button.disabled = true; statusEl.textContent = 'Enregistrement…';
@@ -2359,6 +2531,55 @@ async function act(p, action, button, extra = {}) {
   } catch (error) { statusEl.textContent = error.message; button.disabled = false; }
 }
 function confirmRemoval(p) { return window.confirm('Retirer ' + p.profile.firstName + ' ' + p.profile.lastName + ' de l’annuaire ?'); }
+
+// Inscriptions nzonzi (/api/admin/inscriptions) : entonnoir et comptes pas terminés.
+const stageNames = { code: 'Code email jamais saisi', 'profil-vide': 'Compte confirmé, profil pas commencé', 'profil-commence': 'Profil commencé, pas envoyé' };
+function renderSignups(data) {
+  const statusBox = document.getElementById('signups-status');
+  const funnel = document.getElementById('signups-funnel');
+  const leaks = document.getElementById('signups-leaks');
+  const list = document.getElementById('list-abandons');
+  if (!data || !data.steps) { statusBox.textContent = (data && data.error) || 'Suivi des inscriptions indisponible pour le moment.'; funnel.replaceChildren(); leaks.replaceChildren(); list.replaceChildren(); return; }
+  const s = data.steps;
+  const tracked = new Date(data.trackedFrom + 'T12:00:00').toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' });
+  statusBox.textContent = (!data.from || data.from < data.trackedFrom) ? 'Les deux premières étapes sont comptées depuis le ' + tracked + ' ; les suivantes depuis le début.' : '';
+  const rows = [
+    ['Ont ouvert la page d’inscription', s.page, true],
+    ['Ont commencé à remplir le formulaire', s.debut, true],
+    ['Ont créé leur compte', s.comptes],
+    ['Ont confirmé leur email (code reçu)', s.confirmes],
+    ['Ont commencé leur profil', s.profilCommence],
+    ['Ont envoyé leur profil', s.profilEnvoye],
+    ['Sont en ligne dans l’annuaire', s.enLigne],
+  ];
+  const top = Math.max(1, ...rows.map(r => r[1]));
+  funnel.replaceChildren(...rows.map(([label, n, anon], i) => {
+    const li = el('li', '', anon ? 'anon' : ''); const name = el('span', label); const value = el('strong', String(n));
+    const prev = i ? rows[i - 1][1] : 0;
+    if (i && prev) value.append(el('span', Math.round(Math.min(n, prev) / prev * 100) + ' %', 'rate'));
+    const track = el('div', '', 'track'); const bar = el('span'); bar.style.width = Math.round(n / top * 100) + '%'; track.append(bar);
+    li.append(name, value, track); return li;
+  }));
+  const by = stage => data.abandons.filter(a => a.stage === stage).length;
+  const left = Math.max(0, s.debut - s.comptes);
+  const items = [
+    [left, 'ont commencé le formulaire puis sont partis sans créer de compte (estimation)'],
+    [s.erreur, 'ont eu un message d’erreur en envoyant le formulaire'],
+    [by('code'), 'ont créé un compte sans saisir le code reçu par email'],
+    [by('profil-vide'), 'ont confirmé leur email sans commencer leur profil'],
+    [by('profil-commence'), 'ont commencé leur profil sans l’envoyer'],
+  ].filter(t => t[0]);
+  leaks.replaceChildren(...(items.length ? items.map(([n, text]) => { const li = el('li'); li.append(el('strong', String(n)), document.createTextNode(' ' + text)); return li; }) : [el('li', 'Aucun abandon sur la période.')]));
+  list.replaceChildren(...(data.abandons.length ? data.abandons.map(a => {
+    const article = el('article', '', 'panel admin-card');
+    article.append(el('span', stageNames[a.stage] || '', 'admin-state'), el('h3', a.name || a.email));
+    const meta = el('div', '', 'admin-meta');
+    const mail = el('a', a.email); mail.href = 'mailto:' + a.email; meta.append(mail);
+    for (const t of ['Compte créé le ' + when(a.createdAt), a.profileStartedAt ? 'Profil commencé le ' + when(a.profileStartedAt) : '', a.stage === 'code' ? '' : (a.reminders ? a.reminders + (a.reminders > 1 ? ' relances automatiques envoyées' : ' relance automatique envoyée') : 'Pas encore relancé')]) if (t) meta.append(el('span', t));
+    article.append(meta); return article;
+  }) : [el('p', 'Personne pour le moment.', 'muted')]));
+}
+document.getElementById('signups-period').onchange = async e => { renderSignups(await getJson('/api/admin/inscriptions?periode=' + e.target.value, null)); };
 
 // Vue d'ensemble : à faire, chiffres clés, dernières activités.
 function renderOverview() {
@@ -2397,8 +2618,10 @@ function renderOverview() {
     groups.push(['Réservations' + (payments.live ? '' : ' (test)'), 'paiements', [['En cours', bookings.filter(b => ['accepted', 'reserved', 'paid', 'disputed'].includes(b.status)).length], ['Terminées', bookings.filter(b => b.status === 'released').length], ['Problèmes', disputed, disputed > 0]]]);
     groups.push(['Argent' + (payments.live ? '' : ' (test)'), 'paiements', [['Bloqué', eur(held)], ['Versé aux nzonzi', eur(paidOut)], ['Commission', eur(fees)]]]);
   }
+  const signupSteps = state.signups && state.signups.steps;
+  if (signupSteps && state.signups.period === '30') groups.push(['Inscriptions nzonzi (30 j)', 'nzonzi', [['Page ouverte', signupSteps.page], ['Comptes créés', signupSteps.comptes], ['Profils envoyés', signupSteps.profilEnvoye]]]);
   groups.push(['Avis', 'avis', [['Publiés', approvedReviews.length], ['Note moyenne', avg], ['À valider', pendingReviews, pendingReviews > 0]]]);
-  if (visits && visits.configured && !visits.error) groups.push(['Visiteurs', 'visites', [['Visites (7 j)', visits.week.visits], ['Visites (30 j)', visits.month.visits], ['Pages vues (30 j)', visits.month.views]]]);
+  if (visits && (visits.site || (visits.configured && !visits.error))) groups.push(['Visiteurs', 'visites', [...(visits.site ? [['Sur le site maintenant', visits.site.active], ['Aujourd’hui', visits.site.today.visitors]] : []), ...(visits.configured && !visits.error ? [['Visites (7 j)', visits.week.visits], ['Visites (30 j)', visits.month.visits]] : [])]]);
   document.getElementById('kpis').replaceChildren(...groups.map(([title, tab, items]) => {
     const g = el('div', '', 'kpi-group' + (title.startsWith('Argent') ? ' money' : '')); const h = el('h3'); const link = el('a', 'Gérer'); link.href = '#' + tab; h.append(el('span', title), link); g.append(h);
     const row = el('div', '', 'kpi-row');
@@ -2425,10 +2648,20 @@ function renderOverview() {
 // Visiteurs (Cloudflare Web Analytics, via /api/admin/visites).
 const deviceNames = { desktop: 'Ordinateur', mobile: 'Téléphone', tablet: 'Tablette' };
 const monthLabel = m => { const t = new Date(m + '-15T12:00:00Z').toLocaleDateString('fr-FR', { month: 'long', year: 'numeric', timeZone: 'UTC' }); return t.charAt(0).toUpperCase() + t.slice(1); };
+function renderSiteNow(site) {
+  const box = document.getElementById('visits-now');
+  if (!site) { box.hidden = true; return; }
+  box.hidden = false;
+  const n = x => x.toLocaleString('fr-FR');
+  document.getElementById('visits-now-kpis').replaceChildren(...[['Sur le site maintenant', site.active], ['Visiteurs aujourd’hui', site.today.visitors], ['Pages vues aujourd’hui', site.today.views]].map(([label, value]) => { const k = el('div', '', 'kpi'); k.append(el('strong', n(value)), el('span', label)); return k; }));
+  document.getElementById('visits-now-updated').textContent = 'Mis à jour à ' + new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  document.getElementById('visits-now-pages').textContent = site.activePages.length ? 'En ce moment : ' + site.activePages.map(p => (p.path === '/' ? 'accueil' : p.path) + (p.visitors > 1 ? ' (' + p.visitors + ')' : '')).join(', ') + '.' : 'Personne sur le site en ce moment.';
+}
 function renderVisits(v) {
   const status = document.getElementById('visits-status'); const box = document.getElementById('visits');
   box.hidden = true;
   if (!v) { status.textContent = 'Chargement des visites impossible. Rechargez la page.'; return; }
+  renderSiteNow(v.site);
   const select = document.getElementById('visits-month');
   if (v.months && select.options.length < 2) select.append(...v.months.map(m => { const o = el('option', monthLabel(m)); o.value = m; return o; }));
   select.value = v.period || '';
@@ -2472,6 +2705,12 @@ document.getElementById('visits-month').addEventListener('change', async () => {
   state.visits = v || state.visits; renderVisits(v);
 });
 
+// Onglet Visites ouvert : compteur du site toutes les 15 secondes.
+setInterval(async () => {
+  if (document.hidden || document.querySelector('[data-panel="visites"]').hidden) return;
+  const v = await getJson('/api/admin/visites?direct=1', null);
+  if (v && v.site) renderSiteNow(v.site);
+}, 15000);
 // Onglet Visites ouvert : actualisation chaque minute (les chiffres Cloudflare arrivent avec environ une minute de retard).
 setInterval(async () => {
   if (document.hidden || document.querySelector('[data-panel="visites"]').hidden) return;
@@ -2488,16 +2727,19 @@ async function load(message) {
     const r = await fetch('/api/admin/profils', { cache: 'no-store' });
     const data = await r.json();
     if (!r.ok) throw new Error(data.error || 'Chargement impossible.');
-    const [reviewsData, familiesData, payments, visits] = await Promise.all([
+    const [reviewsData, familiesData, payments, visits, signups] = await Promise.all([
       getJson('/api/admin/avis', { reviews: [] }),
       getJson('/api/admin/familles', { families: [] }),
       document.querySelector('[data-panel="paiements"]') ? getJson('/api/admin/paiements', null) : null,
       getJson('/api/admin/visites', null),
+      getJson('/api/admin/inscriptions?periode=' + document.getElementById('signups-period').value, null),
     ]);
     profileReasons = data.rejectReasons || [];
     removeReasons = data.removeReasons || [];
-    state = { profiles: data.profiles, requests: data.requests || [], families: familiesData.families || [], reviews: reviewsData.reviews || [], payments, visits };
+    photosEnabled = Boolean(data.photos);
+    state = { profiles: data.profiles, requests: data.requests || [], families: familiesData.families || [], reviews: reviewsData.reviews || [], payments, visits, signups };
     render(state.profiles);
+    renderSignups(signups);
     renderRequests(state.requests);
     renderFamilies(state.families);
     renderReviews(reviewsData);
@@ -2694,8 +2936,7 @@ export function partnerProfilePage({ account = null, regions, photo = false, pay
       <fieldset><legend><span>2</span>Votre accompagnement</legend>
         <label class="field full"><span>Présentation${req}</span><textarea name="bio" maxlength="2000" required placeholder="Qui êtes-vous ? Comment accompagnez-vous les familles ?"></textarea></label>
         <label class="field full"><span>Prestations${opt}</span><textarea name="services" maxlength="2000" placeholder="Une prestation par ligne. Ex. Préparation avec la famille"></textarea></label>
-        ${field('Coutumes que vous connaissez' + opt, 'traditions', 'maxlength="500"', ' full')}
-        <label class="field full"><span>Communauté${opt}</span><input name="community" maxlength="200" aria-describedby="community-help"><span id="community-help" class="note">À indiquer seulement si vous le souhaitez. Elle sera affichée sur votre fiche publique.</span></label>
+        <label class="field full"><span>Ethnie${opt}</span><select name="community" aria-describedby="community-help"><option value="">Je préfère ne pas l’indiquer</option>${options(ethnies, '')}</select><span id="community-help" class="note">À indiquer seulement si vous le souhaitez : elle sera affichée sur votre fiche publique et les familles pourront vous trouver par ethnie. Votre ethnie n’est pas dans la liste ? <a href="/contact">Écrivez-nous</a>, nous l’ajouterons.</span></label>
         ${field('Années d’expérience' + opt, 'experience', 'type="number" min="0" max="80" step="1" inputmode="numeric"')}
         ${field('Où vous déplacez-vous ?' + opt, 'travelArea', 'maxlength="250" placeholder="Ex. Île-de-France, Bruxelles, Genève"')}
       </fieldset>
@@ -2736,8 +2977,8 @@ removePhoto.onclick=()=>{pendingPhoto=null;photoRemoved=true;photoInput.value=''
 function showPublication(st,published,slug){const msgs={pending:published?'Modifications en cours de vérification. Votre fiche actuelle reste en ligne.':'Profil envoyé. Nous le vérifions avant de le publier.',approved:'Votre profil est en ligne.',rejected:published?'Vos dernières modifications n’ont pas été retenues. Votre fiche précédente reste en ligne.':'Votre profil n’est pas publié pour le moment. Contactez-nous pour en savoir plus.'};pubBox.hidden=!msgs[st];pubBox.dataset.state=st||'';pubBox.textContent=msgs[st]||'';if(published&&slug){const a=document.createElement('a');a.className='link';a.href='/nzonzi/'+encodeURIComponent(slug);a.textContent='Voir ma fiche';pubBox.appendChild(a);}}
 let pubState={published:false,slug:null};
 function preview(){const d=Object.fromEntries(new FormData(form));document.getElementById('preview-name').textContent=[d.firstName,d.lastName].filter(Boolean).join(' ')||'Votre nom';document.getElementById('preview-location').textContent=[d.city,d.region].filter(Boolean).join(' · ')||'Votre ville';const tags=[(d.community||'').trim(),...String(d.languages||'').split(/[,;/]+/).map(t=>t.trim())].filter(Boolean);document.getElementById('preview-pills').replaceChildren(...(tags.length?tags:['Vos langues']).map(t=>{const li=document.createElement('li');li.textContent=t;return li;}));document.getElementById('preview-bio').textContent=d.bio?(d.bio.length>180?d.bio.slice(0,180)+'…':d.bio):'Votre présentation apparaîtra ici.';document.getElementById('preview-rate').textContent=validRate(d.rate)?fmt.format(familyPrice(Number(d.rate)).total):'—';}
-let dirty=false;form.addEventListener('input',e=>{preview();if(e.target!==photoInput)dirty=true;if(ready)status.textContent='Modifications non enregistrées.';});
-async function loadProfile(){try{const r=await fetch('/api/profil',{cache:'no-store'});if(!r.ok)throw new Error();const data=await r.json();if(data.profile){for(const [key,value] of Object.entries(data.profile)){if(form.elements.namedItem(key))form.elements.namedItem(key).value=value;}}ready=true;save.disabled=false;preview();update();pubState={published:data.published,slug:data.slug};showPublication(data.status,data.published,data.slug);status.textContent=data.updatedAt?'Enregistré le '+new Date(data.updatedAt).toLocaleString('fr-FR')+'.':'';if(!document.getElementById('photo-block').hidden){const pr=await fetch('/api/photo',{cache:'no-store'});if(pr.ok){if(photoUrl)URL.revokeObjectURL(photoUrl);photoUrl=URL.createObjectURL(await pr.blob());showPhoto(photoUrl);}}}catch{status.textContent='Impossible de charger votre profil.';const retry=document.createElement('button');retry.type='button';retry.className='btn secondary';retry.textContent='Réessayer';retry.onclick=loadProfile;status.appendChild(retry);}}
+let dirty=false;let newProfile=false;let startSent=false;form.addEventListener('input',e=>{preview();if(e.target!==photoInput)dirty=true;if(ready&&newProfile&&!startSent){startSent=true;fetch('/partenaire/suivi',{method:'POST',headers:{'Content-Type':'application/json'},body:'{"etape":"profil"}',keepalive:true}).catch(()=>{});}if(ready)status.textContent='Modifications non enregistrées.';});
+async function loadProfile(){try{const r=await fetch('/api/profil',{cache:'no-store'});if(!r.ok)throw new Error();const data=await r.json();newProfile=!data.profile;if(data.profile){for(const [key,value] of Object.entries(data.profile)){const el=form.elements.namedItem(key);if(!el)continue;if(el.tagName==='SELECT'&&value&&![...el.options].some(o=>o.value===value))el.add(new Option(value,value));el.value=value;}}ready=true;save.disabled=false;preview();update();pubState={published:data.published,slug:data.slug};showPublication(data.status,data.published,data.slug);status.textContent=data.updatedAt?'Enregistré le '+new Date(data.updatedAt).toLocaleString('fr-FR')+'.':'';if(!document.getElementById('photo-block').hidden){const pr=await fetch('/api/photo',{cache:'no-store'});if(pr.ok){if(photoUrl)URL.revokeObjectURL(photoUrl);photoUrl=URL.createObjectURL(await pr.blob());showPhoto(photoUrl);}}}catch{status.textContent='Impossible de charger votre profil.';const retry=document.createElement('button');retry.type='button';retry.className='btn secondary';retry.textContent='Réessayer';retry.onclick=loadProfile;status.appendChild(retry);}}
 form.onsubmit=async e=>{e.preventDefault();if(!ready)return;const missing=[...form.querySelectorAll('[required]')].find(el=>!el.value.trim());if(missing){status.textContent='Complétez les champs obligatoires (*).';missing.focus();return;}if(!validRate(input.value)){update();input.focus();return;}save.disabled=true;status.textContent='Enregistrement…';try{const removed=photoRemoved;const photoOnly=!dirty&&(pendingPhoto||photoRemoved)&&pubState.published;let data={updatedAt:new Date().toISOString(),status:null};if(!photoOnly){const r=await fetch('/api/profil',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(Object.fromEntries([...new FormData(form)].filter(([k])=>k!=='photo')))});data=await r.json();if(!r.ok)throw new Error(data.error||'Enregistrement impossible.');dirty=false;}if(pendingPhoto||photoRemoved){const photoResp=await fetch('/api/photo',{method:pendingPhoto?'PUT':'DELETE',headers:pendingPhoto?{'Content-Type':pendingPhoto.type}:{},body:pendingPhoto||undefined});if(!photoResp.ok)throw new Error('Profil enregistré, mais la photo n’a pas pu être sauvegardée. Réessayez.');pendingPhoto=null;photoRemoved=false;photoInput.value='';}status.textContent=photoOnly?(removed?'Photo retirée de votre fiche.':'Photo enregistrée, elle est visible sur votre fiche.'):'Enregistré le '+new Date(data.updatedAt).toLocaleString('fr-FR')+'.';if(data.status)showPublication(data.status,pubState.published,pubState.slug);}catch(error){status.textContent=error.message||'Impossible d’enregistrer. Vos informations restent dans le formulaire.';}finally{save.disabled=false;}};
 loadProfile();
 </script>`, { space: true });
