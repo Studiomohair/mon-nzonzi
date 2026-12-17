@@ -284,3 +284,13 @@ chaque étape et liste des comptes sans profil envoyé (étape atteinte, relance
 ni adresse IP (empreinte salée du jour, effacée le lendemain) ; « formulaire commencé » et « profil commencé » sont signalés
 par la page (`POST /partenaire/suivi`) au premier champ rempli, sans rien envoyer de ce qui est tapé. Comptes de l'équipe
 (NZOZI_ADMIN_EMAILS), robots et admin connectée exclus. API : `/api/admin/inscriptions`. Contrôle : `node scripts/check-signups.mjs`.
+
+## Contactez-nous et inscription nzonzi (17/12/2026)
+
+- Accueil : bouton principal « S’inscrire en tant que nzonzi » (vers `/partenaire/inscription`), puis « Trouver un nzonzi » (contour).
+- Pied de page de toutes les pages : lien « Contactez-nous » vers `/contact`. Formulaire : motif (demande d’informations ou
+  signaler une difficulté ; `/contact?motif=probleme` le pré-coche), profil (famille, nzonzi, autre), nom, email, téléphone
+  facultatif, message. Le message part par Brevo aux adresses de `NZOZI_ADMIN_EMAILS`, avec « Répondre » vers la personne.
+  Rien n’est enregistré en base sauf une empreinte d’IP et l’heure (limite : 5 messages par heure, lignes effacées après
+  24 h). Migration `0019_contact_form.sql`, appliquée au déploiement. Sans Brevo, la page affiche seulement l’adresse email.
+  Champ piège anti-robots, contrôle d’origine. Contrôle : `node scripts/check-contact-us.mjs`.

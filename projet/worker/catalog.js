@@ -307,6 +307,8 @@ svg{width:20px;height:20px;flex:none}
 .btn.secondary:hover{background:var(--ink);color:var(--paper)}
 .btn.light{background:var(--blanc);border-color:var(--blanc);color:var(--brun)}
 .btn.light:hover{background:#fff;border-color:#fff}
+.btn.outline-light{background:transparent;border-color:var(--blanc);color:var(--blanc)}
+.btn.outline-light:hover{background:var(--blanc);color:var(--brun)}
 .btn svg{width:18px;height:18px}
 .kicker{display:block;color:var(--olive);font-size:13px;font-weight:600;letter-spacing:.14em;text-transform:uppercase}
 .lead{margin:18px 0 28px;color:var(--muted);font-size:clamp(17px,1.4vw,20px);font-weight:300;max-width:46ch}
@@ -666,6 +668,12 @@ legend span{display:grid;place-items:center;width:34px;height:34px;border-radius
 .star-label{display:block;font-size:14px;font-weight:500;margin-bottom:4px}
 .review-form .check a{color:var(--bordeaux)}
 .review-form .btn{justify-self:start}
+.help-page .choice span{border-color:var(--field-border)}
+.help-page .choice input:checked+span{background:var(--bordeaux);color:#fff;border-color:var(--bordeaux)}
+.help-page .choice input:focus-visible+span{outline-color:var(--olive)}
+.help-page .star-label{margin-bottom:8px}
+.help-page .note a,.help-page .lead a{color:var(--bordeaux)}
+.help-sent{display:grid;gap:14px;justify-items:start}
 @media(max-width:960px){
   .shell{width:calc(100% - 48px)}
   .filters{grid-template-columns:1fr 1fr}
@@ -775,7 +783,7 @@ ${seoTags(fullTitle, seo)}
   <div class="nav-links">${links}</div>
 </nav></header>
 ${main}
-<footer><div class="shell"><a class="brand" href="/" aria-label="Mon Nzonzi, accueil">${brandLogo(true)}</a><span>Une parole qui rassemble.</span><span class="footer-links"><a class="social" href="https://www.instagram.com/monnzonzi/" target="_blank" rel="noopener" aria-label="Mon Nzonzi sur Instagram">${icon('instagram')}<span>@monnzonzi</span></a>${closed ? '' : '<a href="/a-propos">À propos</a><a href="/faq">FAQ</a>'}<a href="/blog">Blog</a><a href="/famille">Espace famille</a><a href="/partenaire">Espace nzonzi</a></span>
+<footer><div class="shell"><a class="brand" href="/" aria-label="Mon Nzonzi, accueil">${brandLogo(true)}</a><span>Une parole qui rassemble.</span><span class="footer-links"><a class="social" href="https://www.instagram.com/monnzonzi/" target="_blank" rel="noopener" aria-label="Mon Nzonzi sur Instagram">${icon('instagram')}<span>@monnzonzi</span></a>${closed ? '' : '<a href="/a-propos">À propos</a><a href="/faq">FAQ</a>'}<a href="/blog">Blog</a><a href="/famille">Espace famille</a><a href="/partenaire">Espace nzonzi</a><a class="footer-contact" href="/contact">Contactez-nous</a></span>
 <nav class="legal-links" aria-label="Informations légales"><a href="/mentions-legales">Mentions légales</a><a href="/confidentialite">Confidentialité</a><a href="/cgu">Conditions d’utilisation</a></nav></div></footer>
 </body></html>`;
 }
@@ -833,7 +841,7 @@ function directoryPage(filters, regions, profiles, payments = false) {
   <div class="hero-copy"><p class="kicker">Fiançailles et dot</p>
   <h1 id="hero-title">Trouvez <strong>le nzonzi</strong> de votre famille.</h1>
   <p class="lead">Un porte-parole qui parle vos langues et connaît vos coutumes, des fiançailles à la dot, près de chez vous.</p>
-  <div class="hero-actions"><a class="btn" href="#nzonzi">Voir les nzonzi ${icon('arrow')}</a><a class="link" href="#comment">Comment ça marche ?</a></div></div>
+  <div class="hero-actions"><a class="btn" href="/partenaire/inscription">S’inscrire en tant que nzonzi ${icon('arrow')}</a><a class="btn outline-light" href="#nzonzi">Trouver un nzonzi</a><a class="link" href="#comment">Comment ça marche ?</a></div></div>
   <figure class="hero-art">${motionScene}
     <figcaption>Une parole qui rassemble.</figcaption>
     <button class="motion-replay" type="button" aria-label="Rejouer l’animation" title="Rejouer l’animation">
@@ -1013,7 +1021,7 @@ function blogTeaser() {
 // Plan du site pour les moteurs de recherche (pages publiques seulement).
 function sitemap(profiles) {
   const latest = blogArticles.map(article => article.updated || article.published).sort().at(-1);
-  const entries = [['/', null], ['/a-propos', null], ['/faq', null], ['/blog', latest], ...blogArticles.map(article => ['/blog/' + article.slug, article.updated || article.published]), ...profiles.map(profile => ['/nzonzi/' + profile.slug, null])];
+  const entries = [['/', null], ['/a-propos', null], ['/faq', null], ['/contact', null], ['/blog', latest], ...blogArticles.map(article => ['/blog/' + article.slug, article.updated || article.published]), ...profiles.map(profile => ['/nzonzi/' + profile.slug, null])];
   return `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
 ${entries.map(([path, date]) => `  <url><loc>${SITE_ORIGIN}${escapeHtml(path)}</loc>${date ? `<lastmod>${date}</lastmod>` : ''}</url>`).join('\n')}
@@ -1203,6 +1211,89 @@ function profilePage(profile, query, state = {}, env = {}) {
       ${contactSection(profile, url, state, env)}
     </div>
   </div></main>`, { seo: { path: '/nzonzi/' + profile.slug, fullTitle: `${profile.name}, nzonzi${profile.city ? ' à ' + profile.city : ''} · fiançailles et dot`, description: `${profile.name}, nzonzi à ${profile.city} (${profile.region}). ${profile.summary}`.slice(0, 300) } });
+}
+
+// Formulaire « Contactez-nous » (/contact) : demande d'information ou difficulté signalée.
+// Le message part par email à l'équipe (NZOZI_ADMIN_EMAILS), avec « Répondre » vers la personne.
+// Rien n'est gardé en base, sauf une empreinte d'IP pour limiter les envois (24 h).
+const HELP_TOPICS = { info: 'Demande d’informations', probleme: 'Signaler une difficulté' };
+const HELP_PROFILES = { famille: 'Une famille', nzonzi: 'Un nzonzi', autre: 'Autre' };
+const HELP_LIMIT_PER_HOUR = 5;
+function helpPage(env, state = {}) {
+  const values = state.values || {};
+  const topic = Object.hasOwn(HELP_TOPICS, values.topic) ? values.topic : '';
+  const choices = (name, options, current) => `<div class="choice-row">${Object.entries(options).map(([value, label]) => `<label class="choice"><input type="radio" name="${name}" value="${value}" required${current === value ? ' checked' : ''}><span>${label}</span></label>`).join('')}</div>`;
+  const body = state.sent
+    ? `<div class="panel review-form help-sent" role="status"><h2>Merci, votre message <strong>est bien parti.</strong></h2><p>Nous vous répondons par email, en général sous 48 heures. Pensez à regarder dans vos courriers indésirables.</p><a class="btn" href="/">Retour à l’accueil ${icon('arrow')}</a></div>`
+    : !mailEnabled(env)
+      ? `<div class="panel review-form"><p>Écrivez-nous à ${contactLink()}. Nous vous répondons au plus vite.</p></div>`
+      : `${state.error ? `<div class="feedback error" role="alert">${escapeHtml(state.error)}</div>` : ''}
+  <form class="panel review-form" method="post" action="/contact">
+    <div role="radiogroup" aria-labelledby="motif-titre"><span class="star-label" id="motif-titre">Votre message concerne</span>${choices('motif', HELP_TOPICS, topic)}</div>
+    <div role="radiogroup" aria-labelledby="profil-titre"><span class="star-label" id="profil-titre">Vous êtes</span>${choices('profil', HELP_PROFILES, values.profile)}</div>
+    <label class="field">Votre nom<input name="nom" maxlength="100" required autocomplete="name" value="${escapeHtml(values.name || '')}"></label>
+    <label class="field">Votre email<input name="email" type="email" maxlength="200" required autocomplete="email" value="${escapeHtml(values.email || '')}"></label>
+    <label class="field"><span>Téléphone <span class="optional">(facultatif)</span></span><input name="telephone" type="tel" maxlength="40" autocomplete="tel" value="${escapeHtml(values.phone || '')}"></label>
+    <label class="field">Votre message<textarea name="message" minlength="10" maxlength="3000" required placeholder="Posez votre question ou décrivez la difficulté : sur quelle page, ce que vous avez essayé, le message affiché…">${escapeHtml(values.message || '')}</textarea></label>
+    <div class="hp" aria-hidden="true"><label>Ne pas remplir<input name="site" tabindex="-1" autocomplete="off"></label></div>
+    <button class="btn" type="submit">Envoyer mon message ${icon('arrow')}</button>
+    <p class="note">Votre message est envoyé à l’équipe Mon Nzonzi uniquement, pour vous répondre. <a href="/confidentialite">Confidentialité</a></p>
+  </form>`;
+  return layout('Contactez-nous', `<main class="review-page help-page" id="main"><div class="shell">
+  <p class="kicker">Contact</p>
+  <h1>Contactez<strong>-nous</strong></h1>
+  <p class="lead">Une question sur Mon Nzonzi, ou une difficulté sur le site ? Écrivez-nous, nous vous répondons par email. Les réponses aux questions fréquentes sont aussi dans la <a href="/faq">FAQ</a>.</p>
+  ${body}
+</div></main>`, { seo: { path: '/contact', fullTitle: 'Contactez-nous · Mon Nzonzi', description: 'Une question sur Mon Nzonzi ou une difficulté sur le site ? Écrivez à l’équipe, nous vous répondons par email.' } });
+}
+async function helpRoute(request, env) {
+  const url = new URL(request.url);
+  const isRead = request.method === 'GET' || request.method === 'HEAD';
+  if (isRead) return catalogResponse(request.method === 'HEAD' ? null : helpPage(env, { sent: url.searchParams.get('envoye') === '1', values: { topic: url.searchParams.get('motif') || '' } }));
+  if (request.method !== 'POST' || !mailEnabled(env) || !adminEmails(env).length) return new Response(null, { status: 405, headers: catalogHeaders });
+  const show = (state, status) => catalogResponse(helpPage(env, state), status);
+  if (request.headers.get('Origin') !== url.origin) return show({ error: 'Origine de la demande non autorisée.' }, 403);
+  if (!(request.headers.get('Content-Type') || '').startsWith('application/x-www-form-urlencoded')) return new Response(null, { status: 415, headers: catalogHeaders });
+  const raw = await request.text();
+  if (raw.length > 12000) return new Response(null, { status: 413, headers: catalogHeaders });
+  const fields = new URLSearchParams(raw);
+  const get = (name, max) => (fields.get(name) || '').trim().slice(0, max);
+  const values = { topic: get('motif', 20), profile: get('profil', 20), name: get('nom', 100).replace(/\s+/g, ' '), email: get('email', 200), phone: get('telephone', 40), message: get('message', 3000).replace(/\r\n/g, '\n') };
+  const done = () => new Response(null, { status: 303, headers: { ...catalogHeaders, Location: '/contact?envoye=1' } });
+  // Champ piège invisible : les robots le remplissent, on fait semblant d'avoir envoyé.
+  if (get('site', 200)) return done();
+  const error = message => show({ values, error: message }, 400);
+  if (!Object.hasOwn(HELP_TOPICS, values.topic)) return error('Choisissez le motif : demande d’informations ou difficulté.');
+  if (!Object.hasOwn(HELP_PROFILES, values.profile)) return error('Indiquez si vous êtes une famille, un nzonzi ou autre.');
+  if (!values.name) return error('Indiquez votre nom.');
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(values.email)) return error('Vérifiez votre adresse email.');
+  if (values.message.length < 10) return error('Écrivez votre message (au moins 10 caractères).');
+  const now = new Date();
+  if (env.DB) {
+    try {
+      const ipHash = await sha256((request.headers.get('CF-Connecting-IP') || '') + '|' + now.toISOString().slice(0, 10));
+      await env.DB.prepare('DELETE FROM contact_form_sends WHERE created_at < ?').bind(new Date(now - 24 * 3600 * 1000).toISOString()).run();
+      const recent = await env.DB.prepare('SELECT COUNT(*) AS count FROM contact_form_sends WHERE ip_hash = ? AND created_at > ?').bind(ipHash, new Date(now - 3600 * 1000).toISOString()).first();
+      if (Number(recent?.count || 0) >= HELP_LIMIT_PER_HOUR) return show({ values, error: 'Trop de messages envoyés. Réessayez dans une heure.' }, 429);
+      await env.DB.prepare('INSERT INTO contact_form_sends (ip_hash, created_at) VALUES (?, ?)').bind(ipHash, now.toISOString()).run();
+    } catch {}
+  }
+  const topicLabel = HELP_TOPICS[values.topic];
+  const ok = await sendMail(env, {
+    to: adminEmails(env),
+    subject: `${values.topic === 'probleme' ? 'Difficulté signalée' : 'Demande d’informations'} : ${values.name}`,
+    text: [
+      'Bonjour,', '',
+      `Nouveau message depuis le formulaire « Contactez-nous » (${topicLabel}).`, '',
+      `Nom : ${values.name}`, `Profil : ${HELP_PROFILES[values.profile]}`, `Email : ${values.email}`, ...(values.phone ? [`Téléphone : ${values.phone}`] : []), '',
+      values.message, '',
+      'Pour répondre, utilisez simplement le bouton « Répondre » de votre messagerie.', '',
+      'Mon Nzonzi',
+    ].join('\n'),
+    replyTo: { email: values.email, name: values.name },
+  });
+  if (!ok) return show({ values, error: `Votre message n’a pas pu partir. Réessayez dans quelques minutes, ou écrivez-nous à ${legalInfo.email || 'notre adresse de contact'}.` }, 503);
+  return done();
 }
 
 // Demandes des familles : conservées 12 mois (voir la politique de confidentialité).
@@ -1799,7 +1890,7 @@ ${legalInfo.publisher ? `    <dt>Entrepreneur</dt><dd>${escapeHtml(legalInfo.pub
   <p>Le nom Mon Nzonzi, le logo, les textes et les illustrations du site appartiennent à l’éditeur. Toute reproduction sans autorisation est interdite. Les textes des profils restent la propriété des nzonzi qui les ont rédigés.</p>
   <p>Le site utilise la police Outfit, sous licence SIL Open Font License.</p>
   <h2>Contact</h2>
-  <p>Pour toute question ou pour signaler un contenu : ${contactLink()}.</p>`),
+  <p>Pour toute question ou pour signaler un contenu : <a href="/contact">formulaire de contact</a> ou ${contactLink()}.</p>`),
 
   '/confidentialite': () => legalPage('Politique de confidentialité', `
   <p>Cette page explique quelles données Mon Nzonzi utilise, pourquoi, et comment exercer vos droits. Nous collectons seulement ce qui est utile à la mise en relation.</p>
@@ -1811,6 +1902,7 @@ ${legalInfo.publisher ? `    <dt>Entrepreneur</dt><dd>${escapeHtml(legalInfo.pub
     <li><strong>Compte famille</strong> : nom, email, téléphone (facultatif) et mot de passe. Le mot de passe est enregistré sous une forme chiffrée irréversible (personne, pas même l’équipe Mon Nzonzi, ne peut le lire). Le compte sert à envoyer vos demandes et à suivre vos demandes, messages et réservations.</li>
     <li><strong>Nzonzi</strong> : email de connexion, prénom, nom, email et téléphone de contact, ville, région, langues, présentation, prestations, tarif, conditions, communauté (facultative) et photo (facultative). Elles servent à créer, vérifier et publier votre fiche.</li>
     <li><strong>Avis</strong> : si une famille donne son avis, nous conservons sa note, son commentaire, le nom affiché qu’elle a choisi, son email et la date de la cérémonie. L’email sert uniquement à l’inviter à donner son avis et à la prévenir si l’avis n’est pas publié ; il n’est jamais affiché.</li>
+    <li><strong>Formulaire « Contactez-nous »</strong> : nom, email, téléphone (facultatif), motif et message. Ils nous sont envoyés par email pour vous répondre et ne sont pas enregistrés sur le site.</li>
     <li><strong>Données techniques</strong> : adresse IP et journaux techniques, utilisés pour la sécurité du site et contre les envois abusifs. L’adresse IP liée à une demande est conservée sous une forme non lisible (empreinte).</li>
   </ul>
   <h2>Pourquoi et sur quelle base</h2>
@@ -1981,6 +2073,7 @@ export async function catalog(request, env, regions) {
     if (!isRead) return new Response(null, { status: 405, headers: catalogHeaders });
     return catalogResponse(request.method === 'HEAD' ? null : legal(env));
   }
+  if (pathname === '/contact') return helpRoute(request, env);
   if (pathname.startsWith('/avis/')) return reviewRoute(request, env, pathname.slice(6));
   if (pathname !== '/' && pathname !== '/index.html' && !pathname.startsWith('/nzonzi/')) return null;
   const profiles = await listedProfiles(env);
