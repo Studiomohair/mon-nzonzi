@@ -2189,7 +2189,7 @@ export function adminPage(extra = '') {
   </div>
 
   <div class="admin-panel" data-panel="visites" hidden>
-  <section aria-labelledby="visits-title" class="admin-first"><h2 id="visits-title">Visiteurs du site</h2><p class="muted">Chiffres de Cloudflare Web Analytics, sans cookie : une visite correspond à une personne qui arrive sur le site (depuis Instagram, Google, un lien…), les pages vues comptent chaque page ouverte. Le bloc « En direct sur le site » s’actualise toutes les 15 secondes tant que l’onglet est ouvert ; les chiffres Cloudflare, chaque minute (avec quelques minutes de décalage).</p>
+  <section aria-labelledby="visits-title" class="admin-first"><div class="visits-head"><h2 id="visits-title">Visiteurs du site</h2><button type="button" id="visits-refresh" class="visits-refresh" aria-label="Actualiser les visites" title="Actualiser"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg><span>Actualiser</span></button></div><p class="muted">Chiffres de Cloudflare Web Analytics, sans cookie : une visite correspond à une personne qui arrive sur le site (depuis Instagram, Google, un lien…), les pages vues comptent chaque page ouverte. Le bloc « En direct sur le site » s’actualise toutes les 15 secondes tant que l’onglet est ouvert ; les chiffres Cloudflare, chaque minute (avec quelques minutes de décalage).</p>
   <div id="visits-now" class="kpi-group visits-live" hidden><h3><span><i class="live-dot" aria-hidden="true"></i>En direct sur le site</span><span id="visits-now-updated"></span></h3><div id="visits-now-kpis" class="kpi-row"></div><p id="visits-now-pages" class="muted"></p><p class="muted visits-note">Compteur du site, à la seconde près, sans cookie : il compte aussi les visiteurs qui bloquent Cloudflare. « Sur le site » = personnes qui ont ouvert une page dans les 5 dernières minutes. Vos propres visites ne sont pas comptées tant que votre session admin est ouverte.</p></div>
   <label class="field visits-month"><span>Période</span><select id="visits-month"><option value="">30 derniers jours</option><option value="24h">Dernières 24 h</option></select></label>
   <p id="visits-status" class="muted" role="status"></p>
@@ -2252,6 +2252,7 @@ export function adminPage(extra = '') {
 .activity{list-style:none;margin:0;padding:0;display:grid;gap:0;background:var(--card);border:1px solid var(--line);border-radius:18px;overflow:hidden}
 .activity li{display:grid;grid-template-columns:150px 1fr;gap:14px;padding:12px 18px;border-top:1px solid var(--line)}.activity li:first-child{border-top:0}
 .activity time{color:var(--muted);font-size:14px}.activity a{color:var(--ink)}
+.visits-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:14px}.visits-head h2{margin:0}.visits-refresh{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 16px;border-radius:999px;border:1px solid var(--line);background:var(--card);color:var(--bordeaux);font:inherit;font-weight:600;cursor:pointer}.visits-refresh:hover{border-color:var(--bordeaux)}.visits-refresh[aria-busy="true"] svg{animation:spin .8s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}@media(prefers-reduced-motion:reduce){.visits-refresh svg{animation:none!important}}
 .visits-month{max-width:280px;margin:18px 0 12px}.visits-month select{width:100%}
 .visits-retention{font-size:13px;margin-top:18px}
 .visits-h{font-size:16px;font-weight:600;margin:0 0 10px;color:var(--brun)}
@@ -2721,6 +2722,15 @@ function renderHours(v) {
   document.getElementById('visits-last').textContent = 'Maintenant';
 }
 const visitsPath = () => '/api/admin/visites' + (document.getElementById('visits-month').value ? '?mois=' + encodeURIComponent(document.getElementById('visits-month').value) : '');
+// Bouton « Actualiser » : recharge tout l'onglet Visites (compteur du site et Cloudflare) pour la période choisie.
+document.getElementById('visits-refresh').addEventListener('click', async e => {
+  const button = e.currentTarget;
+  if (button.getAttribute('aria-busy') === 'true') return;
+  button.setAttribute('aria-busy', 'true');
+  const v = await getJson(visitsPath(), null);
+  if (v) { state.visits = v; renderVisits(v); } else document.getElementById('visits-status').textContent = 'Actualisation impossible. Vérifiez votre connexion.';
+  button.removeAttribute('aria-busy');
+});
 document.getElementById('visits-month').addEventListener('change', async () => {
   document.getElementById('visits-status').textContent = 'Chargement…';
   const v = await getJson(visitsPath(), null);
