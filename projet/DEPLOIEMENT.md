@@ -287,7 +287,7 @@ par la page (`POST /partenaire/suivi`) au premier champ rempli, sans rien envoye
 
 ## Contactez-nous et inscription nzonzi (17/12/2026)
 
-- Accueil : bouton « S’inscrire en tant que nzonzi » (vers `/partenaire/inscription`) à côté de « Voir les nzonzi ».
+- Accueil : bouton principal « S’inscrire en tant que nzonzi » (vers `/partenaire/inscription`), puis « Trouver un nzonzi » (contour).
 - Pied de page de toutes les pages : lien « Contactez-nous » vers `/contact`. Formulaire : motif (demande d’informations ou
   signaler une difficulté ; `/contact?motif=probleme` le pré-coche), profil (famille, nzonzi, autre), nom, email, téléphone
   facultatif, message. Le message part par Brevo aux adresses de `NZOZI_ADMIN_EMAILS`, avec « Répondre » vers la personne.

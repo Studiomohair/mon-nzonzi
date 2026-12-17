@@ -20,7 +20,8 @@ const post = (data, e = env, headers = {}) => worker.fetch(new Request(origin + 
 
 // Accueil : bouton d'inscription nzonzi dans le bandeau ; lien « Contactez-nous » dans le pied de page de toutes les pages.
 const home = await get('/');
-assert.match(home, /class="hero-actions">.*href="\/partenaire\/inscription">S’inscrire en tant que nzonzi</s);
+assert.match(home, /class="hero-actions"><a class="btn" href="\/partenaire\/inscription">S’inscrire en tant que nzonzi <svg/);
+assert.match(home, /<a class="btn outline-light" href="#nzonzi">Trouver un nzonzi<\/a>/);
 for (const path of ['/', '/faq', '/blog', '/cgu', '/contact']) assert.match(await get(path), /<a class="footer-contact" href="\/contact">Contactez-nous<\/a>/, path);
 assert.match(await get('/sitemap.xml'), /\/contact</);
 

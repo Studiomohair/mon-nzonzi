@@ -841,7 +841,7 @@ function directoryPage(filters, regions, profiles, payments = false) {
   <div class="hero-copy"><p class="kicker">Fiançailles et dot</p>
   <h1 id="hero-title">Trouvez <strong>le nzonzi</strong> de votre famille.</h1>
   <p class="lead">Un porte-parole qui parle vos langues et connaît vos coutumes, des fiançailles à la dot, près de chez vous.</p>
-  <div class="hero-actions"><a class="btn" href="#nzonzi">Voir les nzonzi ${icon('arrow')}</a><a class="btn outline-light" href="/partenaire/inscription">S’inscrire en tant que nzonzi</a><a class="link" href="#comment">Comment ça marche ?</a></div></div>
+  <div class="hero-actions"><a class="btn" href="/partenaire/inscription">S’inscrire en tant que nzonzi ${icon('arrow')}</a><a class="btn outline-light" href="#nzonzi">Trouver un nzonzi</a><a class="link" href="#comment">Comment ça marche ?</a></div></div>
   <figure class="hero-art">${motionScene}
     <figcaption>Une parole qui rassemble.</figcaption>
     <button class="motion-replay" type="button" aria-label="Rejouer l’animation" title="Rejouer l’animation">
