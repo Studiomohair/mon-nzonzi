@@ -39,6 +39,7 @@ node scripts/check-soon.mjs
 node scripts/check-followup.mjs
 node scripts/check-family-followup.mjs
 node scripts/check-signups.mjs
+node scripts/check-contact-us.mjs
 ```
 Les tests utilisent node:sqlite. Ne pas éditer seulement dist/ : il est régénéré au build. Aucun script npm start/dev n’existe dans la source. Le script de build supprime puis recrée dist/.
 
