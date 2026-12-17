@@ -182,10 +182,13 @@ export async function adminVisitsApi(request,env,now=Date.now()){
  if(request.method!=='GET')return json({error:'Méthode non autorisée.'},405);
  const months=adminVisitMonths(now);
  const asked=new URL(request.url).searchParams.get('mois')||'';
- const period=months.includes(asked)?asked:'';
+ // ?mois=24h : les dernières 24 heures (graphique heure par heure).
+ const hours24=asked==='24h';
+ const period=hours24?'24h':months.includes(asked)?asked:'';
  const today=parisDay(now);
  let from=parisMidnight(new Date(Date.parse(today+'T00:00:00Z')-29*864e5).toISOString().slice(0,10)),to=now,fromDay=new Date(Date.parse(today+'T00:00:00Z')-29*864e5).toISOString().slice(0,10),toDay=today;
- if(period){
+ if(hours24){from=now-864e5;fromDay=parisDay(from);}
+ else if(period){
   const [y,m]=period.split('-').map(Number);const next=new Date(Date.UTC(y,m,1)).toISOString().slice(0,10);
   from=parisMidnight(period+'-01');to=Math.min(now,parisMidnight(next));fromDay=period+'-01';toDay=period===today.slice(0,7)?today:new Date(Date.parse(next+'T00:00:00Z')-864e5).toISOString().slice(0,10);
  }
@@ -206,7 +209,7 @@ export async function adminVisitsApi(request,env,now=Date.now()){
   // Fenêtres de 30 jours au plus pour la période choisie.
   const windows=[];for(let a=from;a<to;a+=30*864e5)windows.push([a,Math.min(to,a+30*864e5)]);
   const periodGroups=windows.flatMap(([a,b],i)=>{const k=i?'_'+i:'';const f=between(a,b);return [
-   group('period'+k,f,1),group('days'+k,f,40,'date','date_ASC'),group('pages'+k,f,10,'requestPath','count_DESC'),group('sources'+k,f,12,'refererHost','count_DESC'),
+   group('period'+k,f,1),(hours24?group('days'+k,f,30,'datetimeHour','datetimeHour_ASC'):group('days'+k,f,40,'date','date_ASC')),group('pages'+k,f,10,'requestPath','count_DESC'),group('sources'+k,f,12,'refererHost','count_DESC'),
    group('countries'+k,f,8,'countryName','count_DESC'),group('devices'+k,f,5,'deviceType','count_DESC')];});
   // Trois petites requêtes plutôt qu'une grosse : si l'une échoue, les autres s'affichent quand même.
   const ask=async groups=>{
@@ -236,7 +239,7 @@ export async function adminVisitsApi(request,env,now=Date.now()){
   const merged=(name,key,limit)=>{const all=new Map();windows.forEach((_,i)=>{for(const r of list(a[name+(i?'_'+i:'')],key)){const o=all.get(r.label)||{label:r.label,visits:0,views:0};o.visits+=r.visits;o.views+=r.views;all.set(r.label,o);}});return [...all.values()].sort((x,y)=>y.views-x.views).slice(0,limit);};
   const periodTotal=windows.reduce((t,_,i)=>{const n=num(a['period'+(i?'_'+i:'')]?.[0]);return {visits:t.visits+n.visits,views:t.views+n.views};},{visits:0,views:0});
   return json({configured:true,...base,...(partial?{warning:partial}:{}),at:until,live:num(a.live?.[0]),today:num(a.today?.[0]),livePages:list(a.livePages,'requestPath'),week:num(a.week?.[0]),month:num(a.month?.[0]),periodTotal,
-   days:merged('days','date',62).sort((x,y)=>x.label<y.label?-1:1).map(d=>({date:d.label,visits:d.visits,views:d.views})),
+   days:merged('days',hours24?'datetimeHour':'date',62).sort((x,y)=>x.label<y.label?-1:1).map(d=>({date:d.label,visits:d.visits,views:d.views})),
    pages:merged('pages','requestPath',10),sources:merged('sources','refererHost',12).filter(r=>!/(^|\.)mon-nzonzi\.fr$/.test(r.label)),
    countries:merged('countries','countryName',8),devices:merged('devices','deviceType',5)});
  }catch(e){return json({configured:true,...base,error:'Statistiques Cloudflare indisponibles pour le moment ('+String(e?.message||'erreur inconnue').slice(0,120)+').'});}
