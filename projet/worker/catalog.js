@@ -51,6 +51,7 @@ function publicProfile(slug, data, photo = null) {
     bio,
     services: splitList(data.services, /\n+|;/),
     travel: data.travelArea || 'Déplacements à convenir',
+    travelArea: String(data.travelArea || '').trim(),
     experience: data.experience || '', traditions: data.traditions || '',
     duration: data.duration || '', conditions: data.conditions || '',
   };
@@ -92,6 +93,7 @@ const glyphs = {
   eye: '<path d="M2.5 12s3.5-6.5 9.5-6.5 9.5 6.5 9.5 6.5-3.5 6.5-9.5 6.5S2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="2.8"/>',
   arrow: '<path d="M4 12h15m-6-6 6 6-6 6"/>',
   back: '<path d="M20 12H5m6-6-6 6 6 6"/>',
+  car: '<path d="M5 16.5V12l1.8-4.6A2 2 0 0 1 8.7 6h6.6a2 2 0 0 1 1.9 1.4L19 12v4.5"/><path d="M4 12h16v4.5H4z"/><circle cx="7.5" cy="18" r="1.5"/><circle cx="16.5" cy="18" r="1.5"/>',
   pin: '<path d="M19 10c0 5-7 10-7 10s-7-5-7-10a7 7 0 0 1 14 0Z"/><circle cx="12" cy="10" r="2.2"/>',
   chat: '<path d="M21 11.5a8 8 0 0 1-8.5 7.5H5l1.6-3A7.1 7.1 0 0 1 4 11.5a8 8 0 0 1 8.5-7.5 8 8 0 0 1 8.5 7.5Z"/><path d="M9 11.5h7"/>',
   search: '<circle cx="10.5" cy="10.5" r="5.8"/><path d="m15 15 4.3 4.3"/>',
@@ -396,6 +398,7 @@ input::placeholder,textarea::placeholder{color:#8A8472}
 .card{position:relative}
 .location{display:flex;align-items:flex-start;gap:6px;margin:6px 0 12px;font-size:14px;color:var(--muted)}
 .location svg{width:17px;height:17px;margin-top:2px}
+.location+.travel{margin-top:-8px}
 .pills{display:flex;flex-wrap:wrap;gap:6px;margin:0;padding:0;list-style:none}
 .pills li{border-radius:999px;padding:3px 10px;font-size:13px;background:var(--blanc)}
 .card-content>p:not(.location){color:var(--muted);font-size:15px;font-weight:300;margin:14px 0 18px}
@@ -840,10 +843,14 @@ const VERIFIED_TEXT = 'Profil vérifié par l’équipe Mon Nzonzi avant publica
 function verifiedBadge() {
   return `<span class="badge verified-badge" title="${VERIFIED_TEXT}">${icon('shield')}Nzonzi vérifié</span>`;
 }
+// Zone de déplacement sous la ville, seulement si le nzonzi l'a renseignée.
+function travelLine(profile) {
+  return profile.travelArea ? `<p class="location travel">${icon('car')}Se déplace : ${escapeHtml(profile.travelArea)}</p>` : '';
+}
 function card(profile, query) {
   return `<article class="card" data-profile="${profile.slug}">
     <div class="card-image">${profileMotion(profile)}${verifiedBadge()}</div>
-    <div class="card-content"><h3><a href="/nzonzi/${profile.slug}${query}">${escapeHtml(profile.name)}</a></h3>${location(profile)}${profile.rating ? ratingLine(profile.rating) : ''}
+    <div class="card-content"><h3><a href="/nzonzi/${profile.slug}${query}">${escapeHtml(profile.name)}</a></h3>${location(profile)}${travelLine(profile)}${profile.rating ? ratingLine(profile.rating) : ''}
     ${pills([profile.community, ...profile.languages].filter(Boolean))}
     <p>${escapeHtml(profile.summary)}</p>
     <div class="card-bottom"><div><strong class="price">${profilePrice(profile)}</strong><small>Forfait fiançailles + dot</small></div>

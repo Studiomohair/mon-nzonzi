@@ -7,7 +7,7 @@ const { db, DB } = createTestDb();
 const publish = (id, slug, data) => db.prepare("INSERT INTO nzozi_profiles (user_id, profile_json, updated_at, email, status, published_json, slug, reviewed_at) VALUES (?, ?, ?, ?, 'approved', ?, ?, ?)")
   .run(id, JSON.stringify(data), '2026-11-20T10:00:00.000Z', id + '@example.test', JSON.stringify(data), slug, '2026-11-20T10:00:00.000Z');
 const base = { contactEmail: 'prive@example.test', phone: '0600000000', bio: 'J’accompagne les familles avec patience.', services: 'Préparation\nPrise de parole' };
-publish('u1', 'jean-mavungu', { ...base, firstName: 'Jean', lastName: 'Mavungu', city: 'Saint-Denis', region: 'Île-de-France', languages: 'français, lingala, kikongo', community: 'Kongo', rate: '255' });
+publish('u1', 'jean-mavungu', { ...base, firstName: 'Jean', lastName: 'Mavungu', city: 'Saint-Denis', region: 'Île-de-France', languages: 'français, lingala, kikongo', community: 'Kongo', travelArea: 'Île-de-France et Belgique', rate: '255' });
 publish('u2', 'andre-mbuyi', { ...base, firstName: 'André', lastName: 'Mbuyi', city: 'Lille', region: 'Hauts-de-France', languages: 'français, lingala', community: 'Mongo', rate: '170' });
 const env = { DB, NZOZI_ALLOWED_EMAILS: 'partner@example.test' };
 const origin = 'https://prototype.example.test';
@@ -35,6 +35,9 @@ assert.doesNotMatch(await html("/?q=zzz"), /class="card invite-card"/);
 assert.doesNotMatch(home, /démo|démonstration|fictif|Prototype privé/i);
 assert.doesNotMatch(home, /net-slider|prive@example\.test|0600000000/);
 assert.match(await html('/?q=andre'), /1 profil trouvé/);
+// Zone de déplacement sur la carte, seulement si renseignée.
+assert.match(home, /class="location travel">.*Se déplace : Île-de-France et Belgique<\/p>/);
+assert.equal((home.match(/class="location travel"/g) || []).length, 1);
 assert.match(await html('/?q=saint+denis&region=%C3%8Ele-de-France&communaute=Kongo'), /Jean Mavungu/);
 assert.match(await html('/?region=Hauts-de-France&communaute=Kongo'), /Aucun profil/);
 // Recherche par ethnie : liste complète dans le menu déroulant, « Kongo » inclut ses sous-groupes.
