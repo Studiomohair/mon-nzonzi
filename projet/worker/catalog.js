@@ -1198,7 +1198,6 @@ function contactSection(profile, url, state, env) {
 function profileDetails(profile) {
   const block = (title, value) => value ? `<h3>${title}</h3><p>${escapeHtml(value)}</p>` : '';
   return `${profile.services.length ? `<h3>Prestations</h3><ul>${profile.services.map(service => `<li>${escapeHtml(service)}</li>`).join('')}</ul>` : ''}
-        ${block('Coutumes', profile.traditions)}
         ${block('Expérience', profile.experience ? profile.experience + (profile.experience === '1' ? ' an' : ' ans') : '')}
         <h3>Se déplace</h3><p>${escapeHtml(profile.travel)}</p>
         ${block('Conditions', profile.conditions)}`;
@@ -2251,7 +2250,7 @@ const labels = {
 const fields = [
   ['Email de connexion', p => p.email], ['Email de contact', p => p.profile.contactEmail], ['Téléphone', p => p.profile.phone],
   ['Ville', p => p.profile.city], ['Région', p => p.profile.region], ['Zone de déplacement', p => p.profile.travelArea],
-  ['Langues', p => p.profile.languages], ['Ethnie déclarée', p => p.profile.community], ['Coutumes', p => p.profile.traditions],
+  ['Langues', p => p.profile.languages], ['Ethnie déclarée', p => p.profile.community],
   ['Expérience', p => p.profile.experience ? p.profile.experience + ' an(s)' : ''], ['Présentation', p => p.profile.bio],
   ['Prestations', p => p.profile.services],
   ['Rémunération', p => Number(p.profile.rate) > 0 ? euro.format(Number(p.profile.rate)) + ' (prix famille : ' + euro.format(Math.round(Number(p.profile.rate) * 100 / 0.85) / 100) + ')' : ''],
@@ -2907,7 +2906,6 @@ export function partnerProfilePage({ account = null, regions, photo = false, pay
       <fieldset><legend><span>2</span>Votre accompagnement</legend>
         <label class="field full"><span>Présentation${req}</span><textarea name="bio" maxlength="2000" required placeholder="Qui êtes-vous ? Comment accompagnez-vous les familles ?"></textarea></label>
         <label class="field full"><span>Prestations${opt}</span><textarea name="services" maxlength="2000" placeholder="Une prestation par ligne. Ex. Préparation avec la famille"></textarea></label>
-        ${field('Coutumes que vous connaissez' + opt, 'traditions', 'maxlength="500"', ' full')}
         <label class="field full"><span>Ethnie${opt}</span><select name="community" aria-describedby="community-help"><option value="">Je préfère ne pas l’indiquer</option>${options(ethnies, '')}</select><span id="community-help" class="note">À indiquer seulement si vous le souhaitez : elle sera affichée sur votre fiche publique et les familles pourront vous trouver par ethnie. Votre ethnie n’est pas dans la liste ? <a href="/contact">Écrivez-nous</a>, nous l’ajouterons.</span></label>
         ${field('Années d’expérience' + opt, 'experience', 'type="number" min="0" max="80" step="1" inputmode="numeric"')}
         ${field('Où vous déplacez-vous ?' + opt, 'travelArea', 'maxlength="250" placeholder="Ex. Île-de-France"')}
