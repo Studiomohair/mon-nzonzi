@@ -294,3 +294,14 @@ par la page (`POST /partenaire/suivi`) au premier champ rempli, sans rien envoye
   Rien n’est enregistré en base sauf une empreinte d’IP et l’heure (limite : 5 messages par heure, lignes effacées après
   24 h). Migration `0019_contact_form.sql`, appliquée au déploiement. Sans Brevo, la page affiche seulement l’adresse email.
   Champ piège anti-robots, contrôle d’origine. Contrôle : `node scripts/check-contact-us.mjs`.
+
+## Belgique, Suisse, Luxembourg (décembre 2026)
+
+- Régions groupées par pays : `REGION_GROUPS` dans `worker/catalog.js` (le pays se déduit de la région ; aucun champ ni migration en plus).
+  L'annuaire filtre par pays (« Toute la Belgique ») ou par région ; la carte affiche « Bruxelles-Capitale, Belgique ».
+- Demande famille : champ « Pays de la cérémonie » (pays du nzonzi par défaut). Hors de France, le pays est ajouté à la ville
+  enregistrée (« Bruxelles (Belgique) »), donc emails, espaces et admin l'affichent sans changement de base.
+- Paiements : le compte Stripe du nzonzi est créé dans le pays de sa région (FR, BE, LU, CH ; devise CHF pour la Suisse).
+  Un compte suisse n'est jamais créé en Accounts v2 (versement transfrontalier impossible vers un compte « destinataire »).
+- CGU et confidentialité : pays couverts, autorités APD (BE), CNPD (LU), PFPDT (CH). Aucun réglage Cloudflare.
+  Contrôles : `check-directory`, `check-contact`, `check-payments`. Aperçus : `apercus/international/`.

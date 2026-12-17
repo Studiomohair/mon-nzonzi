@@ -1,4 +1,4 @@
-import { adminEmails, adminPage, layout, catalog, ceremonyDates, comingSoonResponse, siteClosed, partnerDashboard, partnerProfilePage, reviewsAdminApi, sendMail, sendReviewInvitations, spaceGatePage } from './catalog.js';
+import { adminEmails, adminPage, layout, catalog, ceremonyDates, comingSoonResponse, siteClosed, partnerDashboard, partnerProfilePage, regions, reviewsAdminApi, sendMail, sendReviewInvitations, spaceGatePage } from './catalog.js';
 import { familyRoute, familySha256 } from './family.js';
 import { familyFollowupCron, familyReadMail, nzonziEmailsRoute, nzonziFollowupCron, nzonziReceivedMail, nzonziRejectMail, nzonziRemovedMail, profileReason, profileReasons } from './followup.js';
 import { NZONZI_AUTH_PATHS, nzonziAuthRoute, nzonziLoginPath, nzonziSession } from './nzonzi-account.js';
@@ -6,7 +6,7 @@ import { adminPaymentsApi, adminPaymentsSection, bookingRoute, bookingsCron, con
 
 function page(html,status=200,privatePage=false){return new Response(html,{status,headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':privatePage?'private, no-store':'no-cache','X-Content-Type-Options':'nosniff','Referrer-Policy':'same-origin','X-Robots-Tag':privatePage?'noindex, nofollow':'all'}});}
 
-const regions=["Auvergne-Rhône-Alpes", "Bourgogne-Franche-Comté", "Bretagne", "Centre-Val de Loire", "Corse", "Grand Est", "Hauts-de-France", "Île-de-France", "Normandie", "Nouvelle-Aquitaine", "Occitanie", "Pays de la Loire", "Provence-Alpes-Côte d’Azur", "Guadeloupe", "Martinique", "Guyane", "La Réunion", "Mayotte", "Autre territoire / hors de France"];
+// Régions et pays : REGION_GROUPS dans worker/catalog.js.
 const fields={firstName:80,lastName:80,contactEmail:200,phone:40,city:100,travelArea:250,region:120,languages:250,experience:4,traditions:500,community:200,bio:2000,services:2000,rate:20,duration:120,conditions:1500};
 function validateProfile(data){
  if(!data||typeof data!=='object'||Array.isArray(data))throw Error('Profil invalide.');

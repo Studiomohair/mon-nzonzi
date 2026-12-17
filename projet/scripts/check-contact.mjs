@@ -214,3 +214,14 @@ assert.match(other, /dès que votre fiche sera en ligne/);
 // Profil non publié : pas de contact possible.
 assert.equal((await post(form, origin, '/nzonzi/inconnu')).status, 404);
 console.log('Contact famille → nzonzi, consentement, anti-spam, limite, purge, alertes admin et email de publication : OK.');
+
+// Pays de la cérémonie : France par défaut (profil en France) ; hors de France, ajouté à la ville.
+assert.match(fiche, /<select name="pays" required><option selected>France<\/option><option>Belgique<\/option><option>Suisse<\/option><option>Luxembourg<\/option><\/select>/);
+ip = '203.0.113.250';
+const be = { ...form, reference: crypto.randomUUID(), pays: 'Belgique', ville: 'Bruxelles' };
+assert.equal((await post(be)).status, 303);
+assert.equal(db.prepare('SELECT ceremony_city FROM contact_requests WHERE reference = ?').get(be.reference).ceremony_city, 'Bruxelles (Belgique)');
+const odd = { ...form, reference: crypto.randomUUID(), pays: 'Atlantide', ville: 'Lyon' };
+assert.equal((await post(odd)).status, 303);
+assert.equal(db.prepare('SELECT ceremony_city FROM contact_requests WHERE reference = ?').get(odd.reference).ceremony_city, 'Lyon');
+console.log('Pays de la cérémonie : OK.');
