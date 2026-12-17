@@ -133,7 +133,8 @@ const HEX32=/^[0-9a-f]{32}$/i;
 let siteTagCache='';
 async function cloudflareApi(env,path,init={}){
  const res=await fetch(CF_API+path,{...init,headers:{Authorization:'Bearer '+String(env.CF_ANALYTICS_API_TOKEN).trim(),'Content-Type':'application/json'}});
- const data=await res.json().catch(()=>({}));
+ const text=await res.text().catch(()=>'');
+ let data={};try{data=JSON.parse(text);}catch{data={message:text.replace(/<[^>]*>/g,' ').replace(/\s+/g,' ').trim().slice(0,120)};}
  return {ok:res.ok,status:res.status,data};
 }
 async function findSiteTag(env,account){
@@ -167,6 +168,14 @@ async function adminProfileVisits(env,fromDay,toDay){
   return results.map(r=>{let name='';try{const p=JSON.parse(r.published_json||'null');name=p?[p.firstName,p.lastName].filter(Boolean).join(' '):'';}catch{}return {slug:r.slug,name,visits:Number(r.visits)||0,online:Boolean(r.published_json)};});
  }catch{return [];}
 }
+// Provenance des visiteurs (compteur du site, table site_sources_daily) sur la période, de la plus fréquente à la moins fréquente.
+async function adminSiteSources(env,fromDay,toDay){
+ if(!env.DB)return [];
+ try{
+  const {results}=await env.DB.prepare('SELECT source, SUM(visitors) AS visitors FROM site_sources_daily WHERE day >= ? AND day <= ? GROUP BY source ORDER BY visitors DESC, source LIMIT 15').bind(fromDay,toDay).all();
+  return results.map(r=>({source:r.source,visitors:Number(r.visitors)||0}));
+ }catch{return [];}
+}
 // ?mois=AAAA-MM (un des 12 derniers mois) : jours, pages, sources, pays et appareils de ce mois ; sinon les 30 derniers jours.
 // Cloudflare limite une requête à 30 jours : un mois de 31 jours est demandé en deux morceaux, additionnés ensuite.
 export async function adminVisitsApi(request,env,now=Date.now()){
@@ -183,7 +192,7 @@ export async function adminVisitsApi(request,env,now=Date.now()){
  const site=await siteLiveVisits(env,now);
  // ?direct=1 : seulement le compteur du site (actualisé toutes les 15 secondes par l'onglet), sans appel à Cloudflare.
  if(new URL(request.url).searchParams.get('direct')==='1')return json({site});
- const base={period,months,range:{from:fromDay,to:toDay},fiches:await adminProfileVisits(env,fromDay,toDay),site};
+ const base={period,months,range:{from:fromDay,to:toDay},fiches:await adminProfileVisits(env,fromDay,toDay),site,siteSources:await adminSiteSources(env,fromDay,toDay)};
  const account=String(env.CF_ACCOUNT_ID||'').trim();
  if(!String(env.CF_ANALYTICS_API_TOKEN||'').trim()||!HEX32.test(account))return json({configured:false,...base});
  try{
@@ -199,27 +208,38 @@ export async function adminVisitsApi(request,env,now=Date.now()){
   const periodGroups=windows.flatMap(([a,b],i)=>{const k=i?'_'+i:'';const f=between(a,b);return [
    group('period'+k,f,1),group('days'+k,f,40,'date','date_ASC'),group('pages'+k,f,10,'requestPath','count_DESC'),group('sources'+k,f,12,'refererHost','count_DESC'),
    group('countries'+k,f,8,'countryName','count_DESC'),group('devices'+k,f,5,'deviceType','count_DESC')];});
-  const query=`{viewer{accounts(filter:{accountTag:${JSON.stringify(account)}}){${[
-   group('live',last(30/1440),1),group('today',last(parisToday),1),group('livePages',last(30/1440),5,'requestPath','count_DESC'),group('week',last(7),1),group('month',last(30),1),...periodGroups,
-  ].join(' ')}}}}`;
-  const {ok,status,data}=await cloudflareApi(env,'/graphql',{method:'POST',body:JSON.stringify({query})});
-  const errors=data?.errors||[];
-  if(!ok||errors.length){
-   const message=String(errors[0]?.message||'');
+  // Trois petites requêtes plutôt qu'une grosse : si l'une échoue, les autres s'affichent quand même.
+  const ask=async groups=>{
+   try{
+    const {ok,status,data}=await cloudflareApi(env,'/graphql',{method:'POST',body:JSON.stringify({query:`{viewer{accounts(filter:{accountTag:${JSON.stringify(account)}}){${groups.join(' ')}}}}`})});
+    const errors=Array.isArray(data?.errors)?data.errors:[];
+    if(ok&&!errors.length&&data?.data)return {a:data.data.viewer?.accounts?.[0]||{}};
+    return {status,message:String(errors[0]?.message||data?.message||'').trim()};
+   }catch(e){return {status:0,message:String(e?.message||e||'')};}
+  };
+  const parts=await Promise.all([
+   ask([group('live',last(30/1440),1),group('today',last(parisToday),1),group('livePages',last(30/1440),5,'requestPath','count_DESC')]),
+   ask([group('week',last(7),1),group('month',last(29.9),1)]),
+   ask(periodGroups),
+  ]);
+  const failed=parts.filter(p=>!p.a);
+  if(failed.length===parts.length||(failed.length&&period&&!parts[2].a)){
+   const {status,message}=failed[0];
    const old=period&&/time range|too far|retention|out of range|limit|older/i.test(message);
-   return json({configured:true,...base,error:status===401||status===403||/auth|permission|not authorized/i.test(message)?'Cloudflare refuse le jeton API : vérifie qu’il a l’autorisation « Account Analytics : Read » sur ton compte.':old?'Cloudflare ne garde pas les statistiques détaillées aussi loin. Choisis un mois plus récent (les visites des fiches nzonzi, comptées par le site, restent disponibles ci-dessous).':'Statistiques Cloudflare indisponibles pour le moment.'+(message?' ('+message.slice(0,160)+')':'')});
+   return json({configured:true,...base,error:status===401||status===403||/auth|permission|not authorized/i.test(message)?'Cloudflare refuse le jeton API : vérifie qu’il a l’autorisation « Account Analytics : Read » sur ton compte.':old?'Cloudflare ne garde pas les statistiques détaillées aussi loin. Choisis un mois plus récent (les visites des fiches nzonzi, comptées par le site, restent disponibles ci-dessous).':'Statistiques Cloudflare indisponibles pour le moment ('+(message?message.slice(0,160):'réponse '+(status||'absente'))+').'});
   }
-  const a=data?.data?.viewer?.accounts?.[0]||{};
+  const partial=failed.length?'Une partie des statistiques Cloudflare n’a pas pu être chargée ('+(failed[0].message?failed[0].message.slice(0,120):'réponse '+(failed[0].status||'absente'))+').':'';
+  const a=Object.assign({},...parts.map(p=>p.a||{}));
   const num=g=>({visits:Number(g?.sum?.visits)||0,views:Number(g?.count)||0});
   const list=(rows,key)=>(rows||[]).map(r=>({label:String(r.dimensions?.[key]??''),...num(r)}));
   // Morceaux additionnés (même libellé = même ligne), puis triés.
   const merged=(name,key,limit)=>{const all=new Map();windows.forEach((_,i)=>{for(const r of list(a[name+(i?'_'+i:'')],key)){const o=all.get(r.label)||{label:r.label,visits:0,views:0};o.visits+=r.visits;o.views+=r.views;all.set(r.label,o);}});return [...all.values()].sort((x,y)=>y.views-x.views).slice(0,limit);};
   const periodTotal=windows.reduce((t,_,i)=>{const n=num(a['period'+(i?'_'+i:'')]?.[0]);return {visits:t.visits+n.visits,views:t.views+n.views};},{visits:0,views:0});
-  return json({configured:true,...base,at:until,live:num(a.live?.[0]),today:num(a.today?.[0]),livePages:list(a.livePages,'requestPath'),week:num(a.week?.[0]),month:num(a.month?.[0]),periodTotal,
+  return json({configured:true,...base,...(partial?{warning:partial}:{}),at:until,live:num(a.live?.[0]),today:num(a.today?.[0]),livePages:list(a.livePages,'requestPath'),week:num(a.week?.[0]),month:num(a.month?.[0]),periodTotal,
    days:merged('days','date',62).sort((x,y)=>x.label<y.label?-1:1).map(d=>({date:d.label,visits:d.visits,views:d.views})),
    pages:merged('pages','requestPath',10),sources:merged('sources','refererHost',12).filter(r=>!/(^|\.)mon-nzonzi\.fr$/.test(r.label)),
    countries:merged('countries','countryName',8),devices:merged('devices','deviceType',5)});
- }catch{return json({configured:true,...base,error:'Statistiques Cloudflare indisponibles pour le moment.'});}
+ }catch(e){return json({configured:true,...base,error:'Statistiques Cloudflare indisponibles pour le moment ('+String(e?.message||'erreur inconnue').slice(0,120)+').'});}
 }
 // Visites des fiches nzonzi (migration 0012), montrées à chaque nzonzi dans son espace. Compteur interne, sans cookie
 // ni traceur : une visite = une personne (adresse IP + navigateur) qui ouvre la fiche, comptée une fois par jour (heure
@@ -255,6 +275,19 @@ const humanPageView=request=>{
 // seulement (pas l'admin, l'espace nzonzi, l'API ni les paiements), sans robots ni préchargements, et pas l'admin
 // connectée (cookie Cloudflare Access). Une personne = une empreinte du jour (sel + IP + navigateur), jamais l'IP.
 const SITE_VISIT_SKIP=/^\/(partenaire|api|stripe|assets|cdn-cgi)(\/|$)/;
+// Provenance d'un visiteur : ?utm_source=… (liens partagés), sinon le site d'où il vient (en-tête Referer), regroupé
+// par réseau ; « Accès direct » sans provenance (lien tapé, favori, beaucoup d'applis comme WhatsApp).
+const SOURCE_NAMES=[[/(^|\.)instagram\.com$|^ig$|^instagram$/,'Instagram'],[/(^|\.)facebook\.com$|(^|\.)fb\.me$|^fb$|^facebook$/,'Facebook'],[/(^|\.)tiktok\.com$|^tiktok$/,'TikTok'],[/(^|\.)snapchat\.com$|^snapchat$/,'Snapchat'],[/(^|\.)whatsapp\.(com|net)$|^wa\.me$|^whatsapp$/,'WhatsApp'],[/^t\.co$|(^|\.)(x|twitter)\.com$|^twitter$|^x$/,'X (Twitter)'],[/(^|\.)linkedin\.com$|^lnkd\.in$|^linkedin$/,'LinkedIn'],[/(^|\.)youtube\.com$|^youtu\.be$|^youtube$/,'YouTube'],[/(^|\.)google\.[a-z.]+$|^google$/,'Google'],[/(^|\.)bing\.com$|^bing$/,'Bing'],[/(^|\.)(duckduckgo\.com|qwant\.com|ecosia\.org)$/,'Autre moteur de recherche'],[/(^|\.)yahoo\.[a-z.]+$/,'Yahoo']];
+export function visitSource(request){
+ const url=new URL(request.url);
+ const tagged=(url.searchParams.get('utm_source')||'').trim().toLowerCase().slice(0,60);
+ let host='';
+ try{host=new URL(request.headers.get('Referer')||'').hostname.toLowerCase();}catch{}
+ const raw=tagged||host;
+ if(!raw||/(^|\.)mon-nzonzi\.fr$/.test(raw)||raw===url.hostname)return 'Accès direct';
+ for(const [test,name] of SOURCE_NAMES)if(test.test(raw))return name;
+ return raw.replace(/^(www|m|l|lm)\./,'').replace(/[^a-z0-9.\-]/g,'').slice(0,60)||'Accès direct';
+}
 export async function recordSiteVisit(request,env,response,now=Date.now()){
  if(!env?.DB||!humanPageView(request))return false;
  if(!(response.status===200||(response.status===503&&siteClosed(request,env)))||!(response.headers.get('Content-Type')||'').startsWith('text/html'))return false;
@@ -266,6 +299,7 @@ export async function recordSiteVisit(request,env,response,now=Date.now()){
   const path=url.pathname.slice(0,200);
   const fresh=changed(await env.DB.prepare('INSERT OR IGNORE INTO site_presence (hash, day, last_at, path) VALUES (?, ?, ?, ?)').bind(hash,day,now,path).run());
   if(!fresh)await env.DB.prepare('UPDATE site_presence SET last_at = ?, path = ? WHERE hash = ?').bind(now,path,hash).run();
+  else await env.DB.prepare('INSERT INTO site_sources_daily (day, source, visitors) VALUES (?, ?, 1) ON CONFLICT(day, source) DO UPDATE SET visitors = visitors + 1').bind(day,visitSource(request)).run().catch(()=>{});
   await env.DB.prepare('INSERT INTO site_visits_daily (day, visitors, views) VALUES (?, ?, 1) ON CONFLICT(day) DO UPDATE SET visitors = visitors + excluded.visitors, views = views + 1').bind(day,fresh?1:0).run();
   return true;
  }catch{return false;}

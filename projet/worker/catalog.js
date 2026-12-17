@@ -2190,20 +2190,21 @@ export function adminPage(extra = '') {
 
   <div class="admin-panel" data-panel="visites" hidden>
   <section aria-labelledby="visits-title" class="admin-first"><h2 id="visits-title">Visiteurs du site</h2><p class="muted">Chiffres de Cloudflare Web Analytics, sans cookie : une visite correspond à une personne qui arrive sur le site (depuis Instagram, Google, un lien…), les pages vues comptent chaque page ouverte. Le bloc « En direct sur le site » s’actualise toutes les 15 secondes tant que l’onglet est ouvert ; les chiffres Cloudflare, chaque minute (avec quelques minutes de décalage).</p>
-  <div id="visits-now" class="kpi-group visits-live" hidden><h3><span><i class="live-dot" aria-hidden="true"></i>En direct sur le site</span><span id="visits-now-updated"></span></h3><div id="visits-now-kpis" class="kpi-row"></div><p id="visits-now-pages" class="muted"></p><p class="muted visits-note">Compteur du site, à la seconde près, sans cookie : il compte aussi les visiteurs qui bloquent Cloudflare. « Sur le site » = personnes qui ont ouvert une page dans les 5 dernières minutes. Vous n’êtes pas comptée quand vous êtes connectée à l’admin.</p></div>
+  <div id="visits-now" class="kpi-group visits-live" hidden><h3><span><i class="live-dot" aria-hidden="true"></i>En direct sur le site</span><span id="visits-now-updated"></span></h3><div id="visits-now-kpis" class="kpi-row"></div><p id="visits-now-pages" class="muted"></p><p class="muted visits-note">Compteur du site, à la seconde près, sans cookie : il compte aussi les visiteurs qui bloquent Cloudflare. « Sur le site » = personnes qui ont ouvert une page dans les 5 dernières minutes. Vos propres visites ne sont pas comptées tant que votre session admin est ouverte.</p></div>
+  <label class="field visits-month"><span>Période</span><select id="visits-month"><option value="">30 derniers jours</option></select></label>
   <p id="visits-status" class="muted" role="status"></p>
   <div id="visits" hidden>
     <div class="kpi-group visits-live"><h3><span>Cloudflare : 30 dernières minutes et aujourd’hui</span><span id="visits-updated"></span></h3><div id="visits-live" class="kpi-row"></div><p id="visits-live-pages" class="muted"></p></div>
     <div class="kpi-group"><div id="visits-kpis" class="kpi-row"></div></div>
-  <label class="field visits-month"><span>Période</span><select id="visits-month"><option value="">30 derniers jours</option></select></label>
     <section aria-labelledby="visits-days-title"><h3 id="visits-days-title" class="visits-h">Visites par jour</h3><div id="visits-chart" class="visits-chart" role="img"></div><div class="visits-axis"><span id="visits-first"></span><span id="visits-last"></span></div></section>
     <div class="visits-lists">
       <section><h3 class="visits-h">Pages les plus vues</h3><ol id="visits-pages" class="visits-list"></ol></section>
-      <section><h3 class="visits-h">D’où viennent les visiteurs</h3><ol id="visits-sources" class="visits-list"></ol></section>
+      <section><h3 class="visits-h">Provenance selon Cloudflare</h3><ol id="visits-sources" class="visits-list"></ol></section>
       <section><h3 class="visits-h">Pays</h3><ol id="visits-countries" class="visits-list"></ol></section>
       <section><h3 class="visits-h">Appareils</h3><ol id="visits-devices" class="visits-list"></ol></section>
     </div>
   </div>
+  <section aria-labelledby="visits-site-sources-title"><h3 id="visits-site-sources-title" class="visits-h">D’où viennent les visiteurs</h3><p class="muted">Compteur du site : la provenance de chaque nouveau visiteur du jour (le site d’où il arrive, ou le lien suivi d’un ?utm_source=…). « Accès direct » = lien tapé, favori, ou appli qui ne dit pas d’où vient le clic (WhatsApp, souvent Instagram). Chiffres disponibles à partir du 17 décembre 2026.</p><ol id="visits-site-sources" class="visits-list"></ol></section>
   <section aria-labelledby="visits-fiches-title"><h3 id="visits-fiches-title" class="visits-h">Visites des fiches nzonzi</h3><p class="muted">Compteur du site (le même que celui affiché aux nzonzi) : une personne par fiche et par jour, sans les robots ni le nzonzi lui-même. Il garde tout l’historique, même quand Cloudflare ne l’a plus.</p><ol id="visits-fiches" class="visits-list"></ol></section>
   <p class="muted visits-retention">Sur l’offre gratuite, Cloudflare ne garantit qu’environ un mois de statistiques détaillées : pour un mois plus ancien, ses chiffres peuvent être incomplets ou absents. Les visites des fiches nzonzi, elles, restent toujours disponibles.</p>
   <div class="admin-actions"><a class="link" href="https://dash.cloudflare.com/?to=/:account/web-analytics" target="_blank" rel="noopener">Voir le détail dans Cloudflare ↗</a></div>
@@ -2669,10 +2670,13 @@ function renderVisits(v) {
   const n = x => x.toLocaleString('fr-FR');
   const fiches = v.fiches || [];
   document.getElementById('visits-fiches-title').textContent = 'Visites des fiches nzonzi (' + periodName + ')';
+  const siteSources = v.siteSources || [];
+  document.getElementById('visits-site-sources-title').textContent = 'D’où viennent les visiteurs (' + periodName + ')';
+  document.getElementById('visits-site-sources').replaceChildren(...(siteSources.length ? siteSources.map(r => { const li = el('li'); li.append(el('span', r.source), el('span', plural(r.visitors, 'visiteur'))); return li; }) : [el('li', 'Pas encore de visiteur compté sur cette période.', 'muted')]));
   document.getElementById('visits-fiches').replaceChildren(...(fiches.length ? fiches.map(f => { const li = el('li'); const a = el('a', f.name || f.slug); a.href = '/nzonzi/' + encodeURIComponent(f.slug); a.target = '_blank'; const name = el('span'); name.append(a); if (!f.online) name.append(el('span', ' (hors ligne)', 'muted')); li.append(name, el('span', plural(f.visits, 'visite'))); return li; }) : [el('li', 'Aucune visite de fiche sur cette période.', 'muted')]));
   if (!v.configured) { status.textContent = 'Pas encore relié à Cloudflare : il manque les secrets CF_ANALYTICS_API_TOKEN et CF_ACCOUNT_ID (voir DEPLOIEMENT.md). Le compteur tourne déjà, les chiffres apparaîtront ici dès qu’ils seront ajoutés.'; return; }
   if (v.error) { status.textContent = v.error; return; }
-  status.textContent = '';
+  status.textContent = v.warning || '';
   box.hidden = false;
   document.getElementById('visits-live').replaceChildren(...[['Visites (30 min)', v.live.visits], ['Pages vues (30 min)', v.live.views], ['Visites aujourd’hui', v.today.visits], ['Pages vues aujourd’hui', v.today.views]].map(([label, value]) => { const k = el('div', '', 'kpi'); k.append(el('strong', n(value)), el('span', label)); return k; }));
   document.getElementById('visits-updated').textContent = 'Mis à jour à ' + new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });

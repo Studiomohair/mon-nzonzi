@@ -133,10 +133,15 @@ assert.match(JSON.parse(gql.body).query,/accountTag:"0123456789abcdef0123456789a
 // Mois choisi : requête en fenêtres de 30 jours au plus, résultats additionnés.
 {seen.length=0;const months=(await (await call('/api/admin/visites','admin')).json()).months;const past=months.slice(1).find(m=>m.endsWith('-01')||m.endsWith('-03')||m.endsWith('-05')||m.endsWith('-07')||m.endsWith('-08')||m.endsWith('-10')||m.endsWith('-12'));
 seen.length=0;const v=await (await call('/api/admin/visites?mois='+past,'admin')).json();assert.equal(v.period,past);
-const q=JSON.parse(seen.find(r=>r.url.endsWith('/graphql')).body).query;assert.match(q,/period:rum/);assert.match(q,/days_1:rum/);
+assert.equal(seen.filter(r=>r.url.endsWith('/graphql')).length,3);const q=JSON.parse(seen.find(r=>r.url.endsWith('/graphql')&&/period:rum/.test(r.body)).body).query;assert.match(q,/period:rum/);assert.match(q,/days_1:rum/);
 assert.equal(v.range.from,past+'-01');assert.ok(v.range.to.startsWith(past));
 const spans=[...q.matchAll(/period(?:_1)?:rumPageloadEventsAdaptiveGroups\(filter:\{[^}]*datetime_geq:"([^"]+)",datetime_lt:"([^"]+)"/g)].map(x=>(Date.parse(x[2])-Date.parse(x[1]))/864e5);assert.ok(spans.length===2&&spans.every(d=>d<=30));
 assert.equal(v.days[0].date,'2026-12-04');}
+// Une des trois requêtes échoue : le reste s'affiche, avec un avertissement ; réponse non JSON : statut et texte affichés.
+{const ok=globalThis.fetch;globalThis.fetch=async(url,init={})=>/live:rum/.test(init.body||'')?new Response('<html>Bad gateway</html>',{status:502}):ok(url,init);
+const v=await (await call('/api/admin/visites','admin')).json();assert.equal(v.error,undefined);assert.match(v.warning,/Bad gateway/);assert.deepEqual(v.month,{visits:55,views:150});
+globalThis.fetch=async()=>new Response('',{status:500});assert.match((await (await call('/api/admin/visites','admin')).json()).error,/indisponibles pour le moment \(réponse 500\)/);
+globalThis.fetch=ok;}
 globalThis.fetch=async()=>Response.json({errors:[{message:'not authorized for that account'}]},{status:200});
 assert.match((await (await call('/api/admin/visites','admin')).json()).error,/Account Analytics/);
 globalThis.fetch=realFetch;

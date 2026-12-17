@@ -2,7 +2,7 @@
 // aucune adresse IP en base, empreintes effacées le lendemain, affichage dans l'espace nzonzi.
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
-import worker, { parisDay, profileVisits, recordProfileView, siteLiveVisits } from '../worker/index.js';
+import worker, { parisDay, profileVisits, recordProfileView, siteLiveVisits, visitSource } from '../worker/index.js';
 import { createTestDb } from './d1-test-db.mjs';
 
 const { db, DB } = createTestDb();
@@ -111,4 +111,25 @@ assert.equal(api.configured, false); assert.equal(api.site.active, 1);
 const direct = await (await worker.fetch(new Request('https://example.test/api/admin/visites?direct=1', { headers: admin }), adminEnv, ctx)).json();
 assert.deepEqual(Object.keys(direct), ['site']);
 assert.equal((await worker.fetch(new Request('https://example.test/api/admin/visites?direct=1'), adminEnv, ctx)).status, 401);
+
+// Provenance des visiteurs (compteur du site) : regroupée par réseau, comptée une fois par visiteur et par jour.
+const src = (path, referer) => visitSource(new Request('https://mon-nzonzi.fr' + path, { headers: referer ? { Referer: referer } : {} }));
+assert.equal(src('/', 'https://l.instagram.com/'), 'Instagram');
+assert.equal(src('/', 'https://www.google.fr/'), 'Google');
+assert.equal(src('/', 'https://lm.facebook.com/l.php'), 'Facebook');
+assert.equal(src('/?utm_source=ig', ''), 'Instagram');
+assert.equal(src('/?utm_source=TikTok', 'https://l.instagram.com/'), 'TikTok');
+assert.equal(src('/blog', 'https://mon-nzonzi.fr/'), 'Accès direct');
+assert.equal(src('/', ''), 'Accès direct');
+assert.equal(src('/', 'https://www.exemple-blog.com/article'), 'exemple-blog.com');
+assert.equal(src('/', 'pas une adresse'), 'Accès direct');
+db.exec('DELETE FROM site_sources_daily;');
+await visit('/', { 'CF-Connecting-IP': '203.0.113.60', Referer: 'https://l.instagram.com/' });
+await visit('/blog', { 'CF-Connecting-IP': '203.0.113.60', Referer: 'https://mon-nzonzi.fr/' });
+await visit('/', { 'CF-Connecting-IP': '203.0.113.61', Referer: 'https://www.instagram.com/' });
+await visit('/faq', { 'CF-Connecting-IP': '203.0.113.62' });
+await visit('/', { 'CF-Connecting-IP': '203.0.113.63', 'User-Agent': 'Googlebot/2.1', Referer: 'https://www.google.com/' });
+assert.deepEqual(db.prepare('SELECT source, visitors FROM site_sources_daily ORDER BY visitors DESC, source').all().map(r => [r.source, r.visitors]), [['Instagram', 2], ['Accès direct', 1]]);
+const withSources = await (await worker.fetch(new Request('https://example.test/api/admin/visites', { headers: admin }), adminEnv, ctx)).json();
+assert.deepEqual(withSources.siteSources, [{ source: 'Instagram', visitors: 2 }, { source: 'Accès direct', visitors: 1 }]);
 console.log('Visites du site (temps réel) et des fiches : 1 par personne et par jour, robots, préchargements et nzonzi exclus, aucune IP en base, effacement le lendemain, affichage dans l’espace nzonzi : OK.');
