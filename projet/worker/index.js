@@ -176,6 +176,14 @@ async function adminSiteSources(env,fromDay,toDay){
   return results.map(r=>({source:r.source,visitors:Number(r.visitors)||0}));
  }catch{return [];}
 }
+// Pays des visiteurs (compteur du site, table site_countries_daily) sur la période.
+async function adminSiteCountries(env,fromDay,toDay){
+ if(!env.DB)return [];
+ try{
+  const {results}=await env.DB.prepare('SELECT country, SUM(visitors) AS visitors FROM site_countries_daily WHERE day >= ? AND day <= ? GROUP BY country ORDER BY visitors DESC, country LIMIT 30').bind(fromDay,toDay).all();
+  return results.map(r=>({country:r.country,visitors:Number(r.visitors)||0}));
+ }catch{return [];}
+}
 // ?mois=AAAA-MM (un des 12 derniers mois) : jours, pages, sources, pays et appareils de ce mois ; sinon les 30 derniers jours.
 // Cloudflare limite une requête à 30 jours : un mois de 31 jours est demandé en deux morceaux, additionnés ensuite.
 export async function adminVisitsApi(request,env,now=Date.now()){
@@ -195,7 +203,7 @@ export async function adminVisitsApi(request,env,now=Date.now()){
  const site=await siteLiveVisits(env,now);
  // ?direct=1 : seulement le compteur du site (actualisé toutes les 15 secondes par l'onglet), sans appel à Cloudflare.
  if(new URL(request.url).searchParams.get('direct')==='1')return json({site});
- const base={period,months,range:{from:fromDay,to:toDay},fiches:await adminProfileVisits(env,fromDay,toDay),site,siteSources:await adminSiteSources(env,fromDay,toDay)};
+ const base={period,months,range:{from:fromDay,to:toDay},fiches:await adminProfileVisits(env,fromDay,toDay),site,siteSources:await adminSiteSources(env,fromDay,toDay),siteCountries:await adminSiteCountries(env,fromDay,toDay)};
  const account=String(env.CF_ACCOUNT_ID||'').trim();
  if(!String(env.CF_ANALYTICS_API_TOKEN||'').trim()||!HEX32.test(account))return json({configured:false,...base});
  try{
@@ -291,6 +299,11 @@ export function visitSource(request){
  for(const [test,name] of SOURCE_NAMES)if(test.test(raw))return name;
  return raw.replace(/^(www|m|l|lm)\./,'').replace(/[^a-z0-9.\-]/g,'').slice(0,60)||'Accès direct';
 }
+// Pays d'un visiteur : code à 2 lettres fourni par Cloudflare (request.cf.country), « XX » s'il est inconnu (T1 = Tor).
+export function visitCountry(request){
+ const c=String(request.cf?.country||'').toUpperCase();
+ return /^[A-Z][A-Z0-9]$/.test(c)&&c!=='T1'?c:'XX';
+}
 export async function recordSiteVisit(request,env,response,now=Date.now()){
  if(!env?.DB||!humanPageView(request))return false;
  if(!(response.status===200||(response.status===503&&siteClosed(request,env)))||!(response.headers.get('Content-Type')||'').startsWith('text/html'))return false;
@@ -302,7 +315,10 @@ export async function recordSiteVisit(request,env,response,now=Date.now()){
   const path=url.pathname.slice(0,200);
   const fresh=changed(await env.DB.prepare('INSERT OR IGNORE INTO site_presence (hash, day, last_at, path) VALUES (?, ?, ?, ?)').bind(hash,day,now,path).run());
   if(!fresh)await env.DB.prepare('UPDATE site_presence SET last_at = ?, path = ? WHERE hash = ?').bind(now,path,hash).run();
-  else await env.DB.prepare('INSERT INTO site_sources_daily (day, source, visitors) VALUES (?, ?, 1) ON CONFLICT(day, source) DO UPDATE SET visitors = visitors + 1').bind(day,visitSource(request)).run().catch(()=>{});
+  else{
+   await env.DB.prepare('INSERT INTO site_sources_daily (day, source, visitors) VALUES (?, ?, 1) ON CONFLICT(day, source) DO UPDATE SET visitors = visitors + 1').bind(day,visitSource(request)).run().catch(()=>{});
+   await env.DB.prepare('INSERT INTO site_countries_daily (day, country, visitors) VALUES (?, ?, 1) ON CONFLICT(day, country) DO UPDATE SET visitors = visitors + 1').bind(day,visitCountry(request)).run().catch(()=>{});
+  }
   await env.DB.prepare('INSERT INTO site_visits_daily (day, visitors, views) VALUES (?, ?, 1) ON CONFLICT(day) DO UPDATE SET visitors = visitors + excluded.visitors, views = views + 1').bind(day,fresh?1:0).run();
   return true;
  }catch{return false;}

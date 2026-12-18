@@ -2,7 +2,7 @@
 // aucune adresse IP en base, empreintes effacées le lendemain, affichage dans l'espace nzonzi.
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
-import worker, { parisDay, profileVisits, recordProfileView, siteLiveVisits, visitSource } from '../worker/index.js';
+import worker, { parisDay, profileVisits, recordProfileView, siteLiveVisits, visitCountry, visitSource } from '../worker/index.js';
 import { createTestDb } from './d1-test-db.mjs';
 
 const { db, DB } = createTestDb();
@@ -132,4 +132,14 @@ await visit('/', { 'CF-Connecting-IP': '203.0.113.63', 'User-Agent': 'Googlebot/
 assert.deepEqual(db.prepare('SELECT source, visitors FROM site_sources_daily ORDER BY visitors DESC, source').all().map(r => [r.source, r.visitors]), [['Instagram', 2], ['Accès direct', 1]]);
 const withSources = await (await worker.fetch(new Request('https://example.test/api/admin/visites', { headers: admin }), adminEnv, ctx)).json();
 assert.deepEqual(withSources.siteSources, [{ source: 'Instagram', visitors: 2 }, { source: 'Accès direct', visitors: 1 }]);
+// Pays des visiteurs : code Cloudflare (request.cf.country), compté une fois par visiteur et par jour.
+const withCountry = (path, ip, country) => { const r = new Request('https://example.test' + path, { headers: { 'User-Agent': browser, 'CF-Connecting-IP': ip } }); if (country !== undefined) Object.defineProperty(r, 'cf', { value: { country } }); return r; };
+assert.equal(visitCountry(withCountry('/', '1', 'be')), 'BE');
+assert.equal(visitCountry(withCountry('/', '1', 'T1')), 'XX');
+assert.equal(visitCountry(withCountry('/', '1')), 'XX');
+db.exec('DELETE FROM site_countries_daily; DELETE FROM site_presence;');
+for (const [path, ip, country] of [['/', '203.0.113.70', 'BE'], ['/faq', '203.0.113.70', 'BE'], ['/', '203.0.113.71', 'BE'], ['/', '203.0.113.72', 'FR'], ['/', '203.0.113.73', undefined]]) { await worker.fetch(withCountry(path, ip, country), env, ctx); await Promise.all(pending.splice(0)); }
+assert.deepEqual(db.prepare('SELECT country, visitors FROM site_countries_daily ORDER BY visitors DESC, country').all().map(r => [r.country, r.visitors]), [['BE', 2], ['FR', 1], ['XX', 1]]);
+const withCountries = await (await worker.fetch(new Request('https://example.test/api/admin/visites', { headers: admin }), adminEnv, ctx)).json();
+assert.deepEqual(withCountries.siteCountries, [{ country: 'BE', visitors: 2 }, { country: 'FR', visitors: 1 }, { country: 'XX', visitors: 1 }]);
 console.log('Visites du site (temps réel) et des fiches : 1 par personne et par jour, robots, préchargements et nzonzi exclus, aucune IP en base, effacement le lendemain, affichage dans l’espace nzonzi : OK.');
