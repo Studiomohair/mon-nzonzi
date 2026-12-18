@@ -1984,7 +1984,7 @@ ${legalInfo.publisher ? `    <dt>Entrepreneur</dt><dd>${escapeHtml(legalInfo.pub
   <p>Le site n’utilise aucun cookie publicitaire. Seuls des cookies de connexion sont déposés : mnz_nzonzi (30 jours) quand un nzonzi se connecte à son espace, mnz_famille (30 jours) quand une famille se connecte à son compte, CF_Authorization pour l’administration du site. Ils sont nécessaires au fonctionnement du service et ne demandent donc pas de consentement.</p>
   <h2>Mesure d’audience</h2>
   <p>Pour connaître la fréquentation du site, nous utilisons Cloudflare Web Analytics, sans cookie et sans identifiant permettant de vous suivre d’un site à l’autre. Nous voyons uniquement des statistiques globales : nombre de visites, pages consultées, pays, type d’appareil et site d’où vient la visite (par exemple Instagram ou Google). Ces données ne servent pas à de la publicité.</p>
-  <p>Pour connaître la fréquentation en temps réel et montrer à chaque nzonzi combien de personnes consultent sa fiche, le site compte aussi lui-même les visites des pages et des fiches, sans cookie. Votre adresse IP n’est pas enregistrée : seule une empreinte chiffrée et impossible à relier à vous, effacée le lendemain, évite de compter deux fois la même visite dans la journée. Seul le nombre de visites par jour est conservé.</p>
+  <p>Pour connaître la fréquentation en temps réel et montrer à chaque nzonzi combien de personnes consultent sa fiche, le site compte aussi lui-même les visites des pages et des fiches, sans cookie. Votre adresse IP n’est pas enregistrée : seule une empreinte chiffrée et impossible à relier à vous, effacée le lendemain, évite de compter deux fois la même visite dans la journée. Seuls des totaux par jour sont conservés : nombre de visites, site d’où elles viennent et pays (déduit de la connexion, sans adresse précise).</p>
   <p>De la même façon, pour améliorer l’inscription des nzonzi, le site compte combien de personnes ouvrent la page d’inscription, commencent à la remplir ou reçoivent un message d’erreur. Rien de ce que vous tapez n’est envoyé avant que vous cliquiez sur « Créer mon compte ». Une fois votre compte créé, nous savons si vous avez confirmé votre adresse, commencé et envoyé votre profil, pour vous aider à terminer votre inscription.</p>
   <h2>Vos droits</h2>
   <p>Vous pouvez demander l’accès à vos données, leur correction, leur suppression, leur portabilité, ou vous opposer à leur utilisation, en écrivant à ${contactLink()}. Nous répondons sous un mois.</p>
@@ -2212,6 +2212,7 @@ export function adminPage(extra = '') {
     </div>
   </div>
   <section aria-labelledby="visits-site-sources-title"><h3 id="visits-site-sources-title" class="visits-h">D’où viennent les visiteurs</h3><p class="muted">Compteur du site : la provenance de chaque nouveau visiteur du jour (le site d’où il arrive, ou le lien suivi d’un ?utm_source=…). « Accès direct » = lien tapé, favori, ou appli qui ne dit pas d’où vient le clic (WhatsApp, souvent Instagram). Chiffres disponibles à partir du 17 décembre 2026.</p><ol id="visits-site-sources" class="visits-list"></ol></section>
+  <section aria-labelledby="visits-site-countries-title"><h3 id="visits-site-countries-title" class="visits-h">Pays des visiteurs</h3><p class="muted">Compteur du site : le pays de chaque nouveau visiteur du jour, d’après sa connexion internet (un VPN peut le fausser). Chiffres disponibles à partir du 18 décembre 2026.</p><ol id="visits-site-countries" class="visits-list"></ol></section>
   <section aria-labelledby="visits-fiches-title"><h3 id="visits-fiches-title" class="visits-h">Visites des fiches nzonzi</h3><p class="muted">Compteur du site (le même que celui affiché aux nzonzi) : une personne par fiche et par jour, sans les robots ni le nzonzi lui-même. Il garde tout l’historique, même quand Cloudflare ne l’a plus.</p><ol id="visits-fiches" class="visits-list"></ol></section>
   <p class="muted visits-retention">Sur l’offre gratuite, Cloudflare ne garantit qu’environ un mois de statistiques détaillées : pour un mois plus ancien, ses chiffres peuvent être incomplets ou absents. Les visites des fiches nzonzi, elles, restent toujours disponibles.</p>
   <div class="admin-actions"><a class="link" href="https://dash.cloudflare.com/?to=/:account/web-analytics" target="_blank" rel="noopener">Voir le détail dans Cloudflare ↗</a></div>
@@ -2298,6 +2299,14 @@ const fields = [
 ];
 function el(tag, text, className) { const node = document.createElement(tag); if (text) node.textContent = text; if (className) node.className = className; return node; }
 const plural = (n, word) => n + ' ' + word + (n > 1 ? 's' : '');
+const countryNames = (() => { try { return new Intl.DisplayNames(['fr'], { type: 'region' }); } catch { return null; } })();
+const countryLabel = code => {
+  if (!code || code === 'XX') return 'Pays inconnu';
+  let name = code;
+  try { name = (countryNames && countryNames.of(code)) || code; } catch {}
+  const flag = /^[A-Z]{2}$/.test(code) ? String.fromCodePoint(...[...code].map(c => 127397 + c.charCodeAt(0))) + ' ' : '';
+  return flag + name;
+};
 
 // Onglets : #apercu, #nzonzi, #familles, #demandes, #paiements, #avis, #visites.
 const tabs = [...document.querySelectorAll('.admin-tabs a')];
@@ -2683,6 +2692,10 @@ function renderVisits(v) {
   const siteSources = v.siteSources || [];
   document.getElementById('visits-site-sources-title').textContent = 'D’où viennent les visiteurs (' + dailyName + ')';
   document.getElementById('visits-site-sources').replaceChildren(...(siteSources.length ? siteSources.map(r => { const li = el('li'); li.append(el('span', r.source), el('span', plural(r.visitors, 'visiteur'))); return li; }) : [el('li', 'Pas encore de visiteur compté sur cette période.', 'muted')]));
+  const siteCountries = v.siteCountries || [];
+  const totalCountries = siteCountries.reduce((t, r) => t + r.visitors, 0);
+  document.getElementById('visits-site-countries-title').textContent = 'Pays des visiteurs (' + dailyName + ')';
+  document.getElementById('visits-site-countries').replaceChildren(...(siteCountries.length ? siteCountries.map(r => { const li = el('li'); const share = totalCountries ? ' · ' + Math.round(r.visitors * 100 / totalCountries) + ' %' : ''; li.append(el('span', countryLabel(r.country)), el('span', plural(r.visitors, 'visiteur') + share)); return li; }) : [el('li', 'Pas encore de visiteur compté sur cette période.', 'muted')]));
   document.getElementById('visits-fiches').replaceChildren(...(fiches.length ? fiches.map(f => { const li = el('li'); const a = el('a', f.name || f.slug); a.href = '/nzonzi/' + encodeURIComponent(f.slug); a.target = '_blank'; const name = el('span'); name.append(a); if (!f.online) name.append(el('span', ' (hors ligne)', 'muted')); li.append(name, el('span', plural(f.visits, 'visite'))); return li; }) : [el('li', 'Aucune visite de fiche sur cette période.', 'muted')]));
   if (!v.configured) { status.textContent = 'Pas encore relié à Cloudflare : il manque les secrets CF_ANALYTICS_API_TOKEN et CF_ACCOUNT_ID (voir DEPLOIEMENT.md). Le compteur tourne déjà, les chiffres apparaîtront ici dès qu’ils seront ajoutés.'; return; }
   if (v.error) { status.textContent = v.error; return; }

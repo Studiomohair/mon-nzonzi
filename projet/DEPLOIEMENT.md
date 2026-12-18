@@ -313,3 +313,10 @@ d'un visiteur, le Worker note sa provenance (`?utm_source=…`, sinon le domaine
 Instagram, Facebook, Google…, sinon « Accès direct »). Affichée dans l'onglet Visites même si Cloudflare ne répond pas.
 Les statistiques Cloudflare sont demandées en trois petites requêtes ; si l'une échoue, le reste s'affiche et
 le message indique le code ou le texte d'erreur renvoyé par Cloudflare.
+
+### Pays des visiteurs par le site (18/12/2026)
+
+Migration `0021_site_countries.sql` (`site_countries_daily` : totaux par jour et par pays). À la première page du jour
+d'un visiteur, le Worker note son pays (`request.cf.country`, code à 2 lettres fourni par Cloudflare, « XX » si inconnu).
+L'onglet Visites affiche « Pays des visiteurs » (drapeau, nom en français, part en %), même si Cloudflare ne répond pas.
+Aucun réglage Cloudflare. Contrôle : `check-visits`. Aperçu : `apercus/visites-pays/`.
