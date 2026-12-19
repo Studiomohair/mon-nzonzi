@@ -320,3 +320,7 @@ Migration `0021_site_countries.sql` (`site_countries_daily` : totaux par jour et
 d'un visiteur, le Worker note son pays (`request.cf.country`, code à 2 lettres fourni par Cloudflare, « XX » si inconnu).
 L'onglet Visites affiche « Pays des visiteurs » (drapeau, nom en français, part en %), même si Cloudflare ne répond pas.
 Aucun réglage Cloudflare. Contrôle : `check-visits`. Aperçu : `apercus/visites-pays/`.
+
+Depuis le 19/12/2026, sans Referer ni utm_source, la provenance est déduite du navigateur intégré de l'appli
+(User-Agent : `musical_ly`/`BytedanceWebview` = TikTok, `Instagram`, `FBAN`/`FBAV` = Facebook…). Lien de bio conseillé :
+`https://mon-nzonzi.fr/?utm_source=tiktok` (idem instagram, facebook).

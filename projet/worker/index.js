@@ -290,13 +290,20 @@ const SITE_VISIT_SKIP=/^\/(partenaire|api|stripe|assets|cdn-cgi)(\/|$)/;
 // Provenance d'un visiteur : ?utm_source=… (liens partagés), sinon le site d'où il vient (en-tête Referer), regroupé
 // par réseau ; « Accès direct » sans provenance (lien tapé, favori, beaucoup d'applis comme WhatsApp).
 const SOURCE_NAMES=[[/(^|\.)instagram\.com$|^ig$|^instagram$/,'Instagram'],[/(^|\.)facebook\.com$|(^|\.)fb\.me$|^fb$|^facebook$/,'Facebook'],[/(^|\.)tiktok\.com$|^tiktok$/,'TikTok'],[/(^|\.)snapchat\.com$|^snapchat$/,'Snapchat'],[/(^|\.)whatsapp\.(com|net)$|^wa\.me$|^whatsapp$/,'WhatsApp'],[/^t\.co$|(^|\.)(x|twitter)\.com$|^twitter$|^x$/,'X (Twitter)'],[/(^|\.)linkedin\.com$|^lnkd\.in$|^linkedin$/,'LinkedIn'],[/(^|\.)youtube\.com$|^youtu\.be$|^youtube$/,'YouTube'],[/(^|\.)google\.[a-z.]+$|^google$/,'Google'],[/(^|\.)bing\.com$|^bing$/,'Bing'],[/(^|\.)(duckduckgo\.com|qwant\.com|ecosia\.org)$/,'Autre moteur de recherche'],[/(^|\.)yahoo\.[a-z.]+$/,'Yahoo']];
+// Navigateurs intégrés aux applis : TikTok, Instagram, Facebook… n'envoient souvent pas de Referer, mais se
+// reconnaissent à leur User-Agent (ex. « musical_ly » / « BytedanceWebview » pour TikTok, « Instagram », « FBAN »).
+const IN_APP_NAMES=[[/musical_ly|BytedanceWebview|trill_|TikTok/i,'TikTok'],[/Instagram/,'Instagram'],[/FBAN|FBAV|FB_IAB|FBIOS/,'Facebook'],[/Snapchat/i,'Snapchat'],[/LinkedInApp/i,'LinkedIn'],[/Pinterest/i,'Pinterest'],[/\bWhatsApp\b/i,'WhatsApp']];
+export function inAppSource(userAgent){
+ for(const [test,name] of IN_APP_NAMES)if(test.test(userAgent))return name;
+ return '';
+}
 export function visitSource(request){
  const url=new URL(request.url);
  const tagged=(url.searchParams.get('utm_source')||'').trim().toLowerCase().slice(0,60);
  let host='';
  try{host=new URL(request.headers.get('Referer')||'').hostname.toLowerCase();}catch{}
  const raw=tagged||host;
- if(!raw||/(^|\.)mon-nzonzi\.fr$/.test(raw)||raw===url.hostname)return 'Accès direct';
+ if(!raw||/(^|\.)mon-nzonzi\.fr$/.test(raw)||raw===url.hostname)return inAppSource(request.headers.get('User-Agent')||'')||'Accès direct';
  for(const [test,name] of SOURCE_NAMES)if(test.test(raw))return name;
  return raw.replace(/^(www|m|l|lm)\./,'').replace(/[^a-z0-9.\-]/g,'').slice(0,60)||'Accès direct';
 }
