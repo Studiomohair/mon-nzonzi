@@ -324,3 +324,12 @@ Aucun réglage Cloudflare. Contrôle : `check-visits`. Aperçu : `apercus/visite
 Depuis le 19/12/2026, sans Referer ni utm_source, la provenance est déduite du navigateur intégré de l'appli
 (User-Agent : `musical_ly`/`BytedanceWebview` = TikTok, `Instagram`, `FBAN`/`FBAV` = Facebook…). Lien de bio conseillé :
 `https://mon-nzonzi.fr/?utm_source=tiktok` (idem instagram, facebook).
+
+### Pages vues et actions des visiteurs (19/12/2026)
+
+Migration `0022_site_pages_actions.sql` : `site_pages_daily` (vues et pages d'arrivée par jour), `site_actions_daily`
+(personnes et total par jour et par action) et `site_action_seen` (empreinte du jour, effacée le lendemain).
+Actions déduites côté serveur de la réponse du site (`siteActionOf` : recherche avec filtres, fiche ouverte, demande
+envoyée, compte nzonzi/famille créé, connexion, message Contactez-nous, avis, paiement vers Stripe, page d'inscription
+nzonzi). Clics vers WhatsApp, Instagram, TikTok, Facebook, X, téléphone, email : petit script inséré dans les pages
+publiques → `POST /suivi {"a":"whatsapp"}` (même origine, liste fermée). Aucun parcours individuel. Aucun réglage Cloudflare.
