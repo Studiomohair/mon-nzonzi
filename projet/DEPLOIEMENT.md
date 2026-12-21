@@ -306,6 +306,14 @@ par la page (`POST /partenaire/suivi`) au premier champ rempli, sans rien envoye
 - CGU et confidentialité : pays couverts, autorités APD (BE), CNPD (LU), PFPDT (CH). Aucun réglage Cloudflare.
   Contrôles : `check-directory`, `check-contact`, `check-payments`. Aperçus : `apercus/international/`.
 
+### Allemagne et Royaume-Uni (21/12/2026)
+
+- Mêmes règles : 16 Länder allemands ; 9 régions d'Angleterre, Écosse, Pays de Galles et Irlande du Nord.
+- Prix toujours en euros. Compte Stripe `DE` en euros ; `GB` en livres sterling (conversion par Stripe au versement), jamais
+  en Accounts v2, comme la Suisse. L'espace nzonzi l'explique aux nzonzi du Royaume-Uni et de Suisse.
+- Confidentialité : autorités des Länder (bfdi.bund.de) et ICO (Royaume-Uni). Aucune migration, aucun réglage Cloudflare.
+- À faire vérifier hors du code : TVA sur la commission dans chaque pays, représentant au Royaume-Uni (UK GDPR, art. 27).
+
 ### Provenance des visiteurs par le site (17/12/2026)
 
 Migration `0020_site_sources.sql` (`site_sources_daily` : totaux par jour et par source). À la première page du jour
