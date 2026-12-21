@@ -1,4 +1,5 @@
 import { CEREMONY_TYPES, PAYMENT_RULES, SITE_ORIGIN, adminEmails, bookingsActiveFor, ceremonyDates, ceremonyPhrase, ceremonyType, conversationToken, mailColors, maskContacts, regionCountry, stripeKeyMode, catalogHeaders, escapeHtml, formatDate, icon, layout, mailButton, mailDetails, paymentRulesHtml, paymentStepsHtml, sendMail } from './catalog.js';
+import { chosenLanguage } from './i18n.js';
 
 // ——— Réservation et paiement sur la plateforme (Stripe Connect, comptes Express) ———
 // 1. La famille envoie une demande depuis la fiche (formulaire existant).
@@ -536,14 +537,14 @@ function payFamilyMail(row, step, origin, pair = null) {
     const lines = both.map(b => `${CEREMONY_TYPES[b.ceremony_type]} (${payFmtDay(b.ceremony_date)}) : ${payEuro(b.amount_cents)}, à payer ${when(b)}.`);
     const line = `Le forfait est partagé en deux : une moitié pour les fiançailles, une moitié pour la dot. ${protectLine}`;
     return {
-      to: [row.family_email], subject: `${tag}${nz.firstName} a accepté votre demande`,
+      to: [row.family_email], keep: [row.note], subject: `${tag}${nz.firstName} a accepté votre demande`,
       html: `${testLine(test)}${payH1(hi, `${escapeHtml(nz.firstName)} a accepté vos fiançailles et votre dot.`)}${mailDetails([['Nzonzi', who], ['Forfait', payEuro(total)], ...both.map(b => [CEREMONY_TYPES[b.ceremony_type], `${payFmtDay(b.ceremony_date)} · ${payEuro(b.amount_cents)} à payer ${when(b)}`]), ['Lieu', row.ceremony_city]])}${note}<p style="margin:0 0 18px">${escapeHtml(line)}</p><p style="margin:0">${both.map(payButton).join(' ')}</p>`,
       text: payText([`Bonjour ${row.family_name},`, '', `${who} a accepté vos fiançailles et votre dot, pour un forfait de ${payEuro(total)}.`, '', ...lines, row.note ? `Message : ${row.note}` : '', '', line, ...both.map(b => `${CEREMONY_TYPES[b.ceremony_type]} : ${origin}/reservation/${b.token}`), '', end]),
     };
   }
   if (step === 'accepted' && payFull(row)) {
     return {
-      to: [row.family_email], subject: `${tag}${nz.firstName} a accepté votre demande`,
+      to: [row.family_email], keep: [row.note], subject: `${tag}${nz.firstName} a accepté votre demande`,
       html: `${testLine(test)}${payH1(hi, `${escapeHtml(nz.firstName)} a accepté votre demande.`)}${mailDetails([['Nzonzi', who], ['Cérémonie', payCeremonyLine(row)], ['Prix', row.base_cents ? payEuro(row.base_cents) : ''], ['Frais', row.extra_cents ? payEuro(row.extra_cents) : ''], ['Total', payEuro(row.amount_cents) + ' à payer ' + when(row)], ['Référence', payRef(row.id)]])}${note}<p style="margin:0 0 18px">${escapeHtml(protectLine)}</p><p style="margin:0">${payButton(row)}</p>`,
       text: payText([`Bonjour ${row.family_name},`, '', `${who} a accepté votre demande.`, '', `Cérémonie : ${payCeremonyLine(row)}`, `Total : ${payEuro(row.amount_cents)}, à payer ${when(row)}`, row.note ? `Message : ${row.note}` : '', '', protectLine, link, '', end]),
     };
@@ -551,7 +552,7 @@ function payFamilyMail(row, step, origin, pair = null) {
   if (step === 'accepted') {
     const line = `Pour réserver, payez l’acompte de ${payEuro(row.deposit_cents)} sur Mon Nzonzi. Le solde (${payEuro(row.balance_cents)}) se paie à partir du ${payFmtDay(payOpensOn(row.ceremony_date))} : il reste bloqué et n’est versé à ${nz.firstName} qu’après ${payAfter(row)}, quand vous aurez confirmé que tout s’est bien passé.`;
     return {
-      to: [row.family_email], subject: `${tag}${nz.firstName} a accepté votre demande`,
+      to: [row.family_email], keep: [row.note], subject: `${tag}${nz.firstName} a accepté votre demande`,
       html: `${testLine(test)}${payH1(hi, `${escapeHtml(nz.firstName)} a accepté votre demande.`)}${summary()}${note}<p style="margin:0 0 18px">${escapeHtml(line)}</p><p style="margin:0">${mailButton('Payer l’acompte de ' + payEuro(row.deposit_cents), link)}</p>`,
       text: payText([`Bonjour ${row.family_name},`, '', `${who} a accepté votre demande.`, '', `Cérémonie : ${payCeremonyLine(row)}`, `Total : ${payEuro(row.amount_cents)} (acompte ${payEuro(row.deposit_cents)}, solde ${payEuro(row.balance_cents)})`, row.note ? `Message : ${row.note}` : '', '', line, link, '', end]),
     };
@@ -779,7 +780,7 @@ export async function bookingRoute(request, env, token, ctx) {
       if (payChanges(done)) {
         const nz = payNz(row);
         await payLater(ctx, Promise.all([
-          sendMail(env, { to: adminEmails(env), replyTo: { email: row.family_email, name: row.family_name }, subject: `Litige signalé : ${row.family_name} → ${[nz.firstName, nz.lastName].join(' ')}`, text: payText(['Bonjour,', '', `${row.family_name} signale un problème pour la cérémonie du ${payFmtDay(row.ceremony_date)} avec ${nz.firstName} ${nz.lastName} (${payEuro(row.amount_cents)}, référence ${payRef(row.id)}).`, '', 'Message de la famille :', message, '', `Le solde (${payEuro(partKept(row, 'balance'))}) reste bloqué. À trancher dans l’admin : ${url.origin}/partenaire/admin#paiements`, 'Attention : Stripe ne permet pas de garder l’argent plus de 90 jours après le paiement.', '', 'Mon Nzonzi']) }),
+          sendMail(env, { team: true, to: adminEmails(env), replyTo: { email: row.family_email, name: row.family_name }, subject: `Litige signalé : ${row.family_name} → ${[nz.firstName, nz.lastName].join(' ')}`, text: payText(['Bonjour,', '', `${row.family_name} signale un problème pour la cérémonie du ${payFmtDay(row.ceremony_date)} avec ${nz.firstName} ${nz.lastName} (${payEuro(row.amount_cents)}, référence ${payRef(row.id)}).`, '', 'Message de la famille :', message, '', `Le solde (${payEuro(partKept(row, 'balance'))}) reste bloqué. À trancher dans l’admin : ${url.origin}/partenaire/admin#paiements`, 'Attention : Stripe ne permet pas de garder l’argent plus de 90 jours après le paiement.', '', 'Mon Nzonzi']) }),
           sendMail(env, payNzonziMail(env, row, 'disputed', url.origin)),
         ]));
       }
@@ -799,7 +800,7 @@ export async function bookingRoute(request, env, token, ctx) {
     const nz = payNz(row);
     const self = url.origin + '/reservation/' + token;
     const session = await stripeCall(env, 'POST', '/checkout/sessions', {
-      mode: 'payment', locale: 'fr', customer_email: row.family_email, client_reference_id: row.id,
+      mode: 'payment', locale: chosenLanguage(request) || 'fr', customer_email: row.family_email, client_reference_id: row.id,
       payment_method_types: ['card'],
       expires_at: Math.floor(Date.now() / 1000) + 3600,
       success_url: self + '?retour=ok', cancel_url: self + '?retour=annule',
@@ -827,7 +828,7 @@ async function payMarkPaid(env, origin, session, ctx) {
     if (!intent || intent === row[part + '_intent']) return false;
     // Paiement en trop (double paiement, réservation dans un autre état) : remboursé automatiquement, l'équipe est prévenue.
     try { await stripeCall(env, 'POST', '/refunds', { payment_intent: intent, reason: 'duplicate', metadata: { booking_id: id } }, 'duplicate-' + intent); } catch {}
-    await sendMail(env, { to: adminEmails(env), subject: 'Paiement en double remboursé automatiquement', text: `Bonjour,\n\n${row.family_name} a payé une seconde fois (${partLabel(row, part).toLowerCase()}, référence ${payRef(id)}). Ce paiement (${intent}) a été remboursé automatiquement. Vérifiez dans Stripe.\n\nMon Nzonzi` });
+    await sendMail(env, { team: true, to: adminEmails(env), subject: 'Paiement en double remboursé automatiquement', text: `Bonjour,\n\n${row.family_name} a payé une seconde fois (${partLabel(row, part).toLowerCase()}, référence ${payRef(id)}). Ce paiement (${intent}) a été remboursé automatiquement. Vérifiez dans Stripe.\n\nMon Nzonzi` });
     return false;
   }
   const paidAt = new Date().toISOString();
@@ -838,7 +839,7 @@ async function payMarkPaid(env, origin, session, ctx) {
   if (part === 'deposit' && payWindowOpen(row.ceremony_date)) await env.DB.prepare('UPDATE bookings SET pay_mail_at = ? WHERE id = ?').bind(paidAt, id).run();
   const paid = { ...row, status: next, [part + '_paid_at']: paidAt, [part + '_intent']: intent };
   const mails = [sendMail(env, payFamilyMail(paid, 'paid-' + part, origin)), sendMail(env, payNzonziMail(env, paid, 'paid-' + part, origin))];
-  if (row.status === 'cancelled') mails.push(sendMail(env, { to: adminEmails(env), subject: 'Acompte reçu sur une réservation annulée', text: `Bonjour,\n\n${row.family_name} a payé l’acompte de la réservation ${payRef(id)} juste après son annulation par le nzonzi. Elle est repassée en « réservée ». Vérifiez avec le nzonzi et remboursez si besoin : ${origin}/partenaire/admin#paiements\n\nMon Nzonzi` }));
+  if (row.status === 'cancelled') mails.push(sendMail(env, { team: true, to: adminEmails(env), subject: 'Acompte reçu sur une réservation annulée', text: `Bonjour,\n\n${row.family_name} a payé l’acompte de la réservation ${payRef(id)} juste après son annulation par le nzonzi. Elle est repassée en « réservée ». Vérifiez avec le nzonzi et remboursez si besoin : ${origin}/partenaire/admin#paiements\n\nMon Nzonzi` }));
   await payLater(ctx, Promise.all(mails));
   return true;
 }
@@ -865,7 +866,7 @@ async function payTransfer(env, origin, row, part, by) {
     return { amount: net };
   } catch (e) {
     await env.DB.prepare(`UPDATE bookings SET ${part}_transfer = NULL WHERE id = ? AND ${part}_transfer = 'pending'`).bind(row.id).run();
-    await sendMail(env, { to: adminEmails(env), subject: 'Versement au nzonzi impossible', text: `Bonjour,\n\nLe versement (${PART_LABEL[part].toLowerCase()}) de la réservation ${payRef(row.id)} (${row.family_name}, ${payEuro(net)}) a échoué : ${e.message}.\nVérifiez le compte Stripe du nzonzi, puis réessayez depuis l’admin : ${origin}/partenaire/admin#paiements\n\nMon Nzonzi` });
+    await sendMail(env, { team: true, to: adminEmails(env), subject: 'Versement au nzonzi impossible', text: `Bonjour,\n\nLe versement (${PART_LABEL[part].toLowerCase()}) de la réservation ${payRef(row.id)} (${row.family_name}, ${payEuro(net)}) a échoué : ${e.message}.\nVérifiez le compte Stripe du nzonzi, puis réessayez depuis l’admin : ${origin}/partenaire/admin#paiements\n\nMon Nzonzi` });
     return { error: 'Versement impossible : ' + e.message };
   }
 }
@@ -896,7 +897,7 @@ export async function bookingsCron(env, origin = SITE_ORIGIN, now = Date.now(), 
   const iso = new Date(now).toISOString();
   const rows = sql => env.DB.prepare(`SELECT b.*, p.published_json, p.profile_json FROM bookings b LEFT JOIN nzozi_profiles p ON p.user_id = b.user_id WHERE b.livemode = ? AND ${sql} LIMIT 100`);
   const alert = async (row, subject, text) => {
-    await sendMail(env, { to: adminEmails(env), subject, text: `Bonjour,\n\n${text}\n\nAdmin : ${origin}/partenaire/admin#paiements\n\nMon Nzonzi` });
+    await sendMail(env, { team: true, to: adminEmails(env), subject, text: `Bonjour,\n\n${text}\n\nAdmin : ${origin}/partenaire/admin#paiements\n\nMon Nzonzi` });
     await env.DB.prepare('UPDATE bookings SET alert_at = ? WHERE id = ?').bind(iso, row.id).run();
     done.alerts++;
   };
@@ -1190,7 +1191,7 @@ async function talkSave(env, reference, sender, raw, unmasked) {
 }
 function talkMail(to, name, from, body, link, button) {
   return {
-    to: [to],
+    to: [to], keep: [body],
     subject: `Nouveau message de ${from} sur Mon Nzonzi`,
     html: `<h1 style="margin:0 0 14px;font-size:26px;line-height:1.2;font-weight:normal">Bonjour ${escapeHtml(name)}, <strong>${escapeHtml(from)} vous a écrit.</strong></h1>
 <div style="margin:0 0 22px;padding:16px 18px;border-left:4px solid ${mailColors.bordeaux};background:${mailColors.fond};border-radius:0 12px 12px 0;white-space:pre-wrap">${escapeHtml(body)}</div>

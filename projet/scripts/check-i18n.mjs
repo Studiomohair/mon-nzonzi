@@ -2,13 +2,13 @@
 // proposés (jamais imposés) aux navigateurs réglés dans ces langues.
 import assert from 'node:assert/strict';
 import worker from '../dist/server/index.js';
-import { createTestDb } from './d1-test-db.mjs';
-import { translateHtml as translate, browserLanguage } from '../worker/i18n.js';
-import { anglais } from '../worker/anglais.js';
-import { allemand } from '../worker/allemand.js';
-import { neerlandais } from '../worker/neerlandais.js';
+import { createTestDb, familyCookie } from './d1-test-db.mjs';
+import { translateHtml as translate, translateMail, browserLanguage } from '../worker/i18n.js';
+import { anglais, anglaisEmails } from '../worker/anglais.js';
+import { allemand, allemandEmails } from '../worker/allemand.js';
+import { neerlandais, neerlandaisEmails } from '../worker/neerlandais.js';
 
-const { DB } = createTestDb();
+const { db, DB } = createTestDb();
 const origin = 'https://test.example';
 globalThis.fetch = async () => new Response('{}', { status: 201 });
 const env = { DB, NZOZI_OPEN_SIGNUP: 'true', NZOZI_ADMIN_EMAILS: 'admin@example.test', BREVO_API_KEY: 'cle-test', BREVO_SENDER_EMAIL: 'contact@mon-nzonzi.fr' };
@@ -134,13 +134,95 @@ assert.match(await (await get('/', NL)).text(), /<option value="Anvers">Antwerpe
 assert.equal(translate("<script>if(v.value === 'Salle de réception')msg('Réessayer')</script>", anglais), "<script>if(v.value === 'Salle de réception')msg('Try again')</script>");
 // Les dictionnaires couvrent les mêmes phrases, avec les mêmes variables et la même mise en forme.
 const shape = text => (text.match(/<[^>]+>|\{[a-z]\}/g) || []).sort().join('');
-for (const [name, dictionary] of Object.entries({ anglais, allemand })) {
-  for (const key of Object.keys(neerlandais)) assert.ok(dictionary[key], `${name} : phrase manquante « ${key} »`);
+const reference = { site: new Set(), emails: new Set() };
+for (const dictionary of [anglais, allemand, neerlandais]) for (const key of Object.keys(dictionary)) if (key !== '1er') reference.site.add(key);
+for (const dictionary of [anglaisEmails, allemandEmails, neerlandaisEmails]) for (const key of Object.keys(dictionary)) reference.emails.add(key);
+for (const [name, dictionary, keys] of [['anglais', anglais, reference.site], ['allemand', allemand, reference.site], ['néerlandais', neerlandais, reference.site], ['anglais (emails)', anglaisEmails, reference.emails], ['allemand (emails)', allemandEmails, reference.emails], ['néerlandais (emails)', neerlandaisEmails, reference.emails]]) {
+  for (const key of keys) assert.ok(dictionary[key], `${name} : phrase manquante « ${key} »`);
   for (const [key, value] of Object.entries(dictionary)) assert.equal(shape(value), shape(key), `${name} : mise en forme différente « ${key} »`);
 }
 
 // L'espace admin reste en français.
 html = await (await get('/partenaire/admin', { ...NL, 'oai-authenticated-user-id': 'admin', 'oai-authenticated-user-email': 'admin@example.test' })).text();
 assert.doesNotMatch(html, /<html lang="nl">/);
+
+// Blog et pages légales : traduits en entier dans chaque langue (la version française des pages légales fait foi).
+const PAGES = {
+  en: { blog: /<strong>nzonzi<\/strong> is a/, terms: /the French version prevails/, privacy: /Privacy policy/ },
+  de: { blog: /Ein <strong>Nzonzi<\/strong> ist ein/, terms: /gilt die französische Fassung/, privacy: /Datenschutzerklärung/ },
+  nl: { blog: /Een <strong>nzonzi<\/strong> is een/, terms: /geldt de Franse versie/, privacy: /Privacybeleid/ },
+};
+const FRENCH = /[^<>]*\b(?:vous|votre|nous|les|une|dans|avec|pour)\b[^<>]*/i;
+const visible = page => page.slice(page.indexOf('<main'), page.indexOf('</main>')).replace(/<(script|style)\b[\s\S]*?<\/\1>/g, '').replace(/<[^>]+>/g, '\n').split('\n').map(line => line.trim()).filter(Boolean);
+for (const [lang, expected] of Object.entries(PAGES)) {
+  const headers = { Cookie: 'mnz_langue=' + lang };
+  const french = await (await get('/blog')).text();
+  const articles = [...new Set([...french.matchAll(/href="(\/blog\/[a-z0-9-]+)"/g)].map(m => m[1]))];
+  assert.ok(articles.length >= 6);
+  for (const path of ['/blog', ...articles, '/mentions-legales', '/confidentialite', '/cgu']) {
+    const lines = visible(await (await get(path, headers)).text());
+    // « Les » néerlandais et « dans » n'existent pas dans ces textes : toute ligne contenant deux mots français est un oubli.
+    const left = lines.filter(line => FRENCH.test(line) && (line.match(/\b(?:vous|votre|nous|les|une|dans|avec|pour|est|sur|qui)\b/gi) || []).length > 1);
+    assert.deepEqual(left, [], `${lang} ${path} : phrases restées en français`);
+  }
+  assert.match(await (await get('/blog/c-est-quoi-un-nzonzi', headers)).text(), expected.blog);
+  assert.match(await (await get('/cgu', headers)).text(), expected.terms);
+  assert.match(await (await get('/confidentialite', headers)).text(), expected.privacy);
+}
+
+// ——— Emails dans la langue du destinataire ———
+const sent = [];
+globalThis.fetch = async (url, options) => { sent.push(JSON.parse(options.body)); return new Response('{}', { status: 201 }); };
+const post = (path, fields, headers = {}) => worker.fetch(new Request(origin + path, { method: 'POST', headers: { Origin: origin, 'Content-Type': 'application/x-www-form-urlencoded', ...headers }, body: new URLSearchParams(fields).toString() }), env);
+const languageOf = email => db.prepare('SELECT lang FROM mail_languages WHERE email = ?').get(email)?.lang;
+const signup = (email, language) => post('/famille/inscription', { nom: 'Marie Lukusa', email, mot_de_passe: 'une phrase longue', accord: 'oui' }, language ? { Cookie: 'mnz_langue=' + language } : {});
+// Inscription en anglais : code en anglais, langue gardée ; en français : rien n'est enregistré.
+assert.equal((await signup('marie@example.test', 'en')).status, 303);
+assert.match(sent[0].subject, /^\d{6} is your Mon Nzonzi code$/);
+assert.match(sent[0].htmlContent, /<html lang="en">[\s\S]*Hello Marie Lukusa, <strong>here is your code\.<\/strong>/);
+assert.match(sent[0].textContent, /^Hello Marie Lukusa,\n[\s\S]*The Mon Nzonzi team$/);
+assert.equal(languageOf('marie@example.test'), 'en');
+await signup('paul@example.test');
+assert.match(sent[1].subject, /^\d{6} est votre code Mon Nzonzi$/);
+assert.equal(languageOf('paul@example.test'), undefined);
+// La langue suit le dernier choix fait par la personne connectée ; le retour au français efface la ligne.
+const session = familyCookie(db, 'famille@example.test', 'Famille Mbemba');
+await get('/famille', { Cookie: session + '; mnz_langue=de' });
+assert.equal(languageOf('famille@example.test'), 'de');
+await get('/famille', { Cookie: session });
+assert.equal(languageOf('famille@example.test'), 'de');
+// Demande en allemand à un nzonzi qui a choisi le néerlandais : chacun reçoit son email dans sa langue, le message reste
+// tel qu'écrit, et la copie de l'équipe part à part en français.
+const profile = { firstName: 'Awa', lastName: 'Mbemba', contactEmail: 'awa@example.test', city: 'Anvers', region: 'Anvers', languages: 'français', bio: 'Nzonzi.', rate: '300' };
+db.prepare("INSERT INTO nzozi_profiles (user_id, profile_json, published_json, updated_at, email, status, slug, reviewed_at) VALUES ('awa', ?, ?, ?, 'awa@example.test', 'approved', 'awa-mbemba', ?)").run(JSON.stringify(profile), JSON.stringify(profile), new Date().toISOString(), new Date().toISOString());
+db.prepare("INSERT INTO mail_languages (email, lang, updated_at) VALUES ('awa@example.test', 'nl', ?)").run(new Date().toISOString());
+sent.length = 0;
+const message = 'Message :\nLe mariage.';
+r = await post('/nzonzi/awa-mbemba', { reference: crypto.randomUUID(), nom: 'Famille Mbemba', pays: 'Belgique', ville: 'Anvers', lieu: 'Autre lieu', ceremonie: 'dot', date: '2027-06-12', message, accord: 'oui' }, { Cookie: session + '; mnz_langue=de' });
+assert.equal(r.status, 303);
+assert.deepEqual(sent.map(m => m.to[0].email), ['awa@example.test', 'admin@example.test', 'famille@example.test']);
+assert.match(sent[0].subject, /^Nieuwe aanvraag van Famille Mbemba · Bruidsschat · Antwerpen \(België\)$/);
+assert.equal(sent[0].bcc, undefined);
+assert.match(sent[0].textContent, /Ceremonie: Bruidsschat op 12 juni 2027/);
+assert.ok(sent[0].textContent.includes('\nBericht:\n' + message + '\n') && sent[0].htmlContent.includes('>' + message + '<'));
+assert.match(sent[1].subject, /^Nouvelle demande de Famille Mbemba/);
+assert.match(sent[1].textContent, /^Bonjour Awa,/);
+assert.equal(sent[2].subject, 'Ihre Anfrage wurde an Awa weitergeleitet');
+assert.match(sent[2].textContent, /Zeremonie: Brautpreis am 12\. Juni 2027[\s\S]*Ihr Team von Mon Nzonzi$/);
+await get('/famille', { Cookie: session + '; mnz_langue=fr' });
+assert.equal(languageOf('famille@example.test'), undefined);
+// Tâche quotidienne : la langue d'une adresse sans compte, profil ni demande est effacée, les autres sont gardées.
+db.prepare("INSERT INTO mail_languages (email, lang, updated_at) VALUES ('perdu@example.test', 'en', ?)").run(new Date().toISOString());
+const tasks = [];
+await worker.scheduled({ scheduledTime: Date.now() }, env, { waitUntil: task => tasks.push(task) });
+await Promise.all(tasks);
+assert.deepEqual(db.prepare('SELECT email FROM mail_languages ORDER BY email').all().map(row => row.email), ['awa@example.test', 'marie@example.test']);
+// Un message très court n'empêche pas la traduction du reste ; une phrase inconnue reste en français.
+assert.equal(translateMail({ subject: '', text: 'Bonjour a,\n\nMessage : a\nPhrase inconnue.', html: '' }, 'en', ['a']).text, 'Hello a,\n\nMessage: a\nPhrase inconnue.');
+// Sans la table (migration pas encore passée), les emails partent en français.
+db.exec('DROP TABLE mail_languages');
+sent.length = 0;
+assert.equal((await signup('table@example.test', null)).status, 303);
+assert.match(sent[0].subject, /est votre code Mon Nzonzi$/);
 
 console.log('Langues (français / anglais / allemand / néerlandais) : OK');

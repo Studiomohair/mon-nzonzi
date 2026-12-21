@@ -11,16 +11,16 @@
 // les attributs visibles (placeholder, aria-label, title, alt, meta description), les textes des scripts
 // de la page et les messages d'erreur renvoyés en JSON. L'espace admin reste en français.
 // Ajouter une langue (ex. lingala) : un dictionnaire de plus dans LANGUAGES et dans scripts/bundle-worker.mjs.
-import { anglais } from './anglais.js';
-import { allemand } from './allemand.js';
-import { neerlandais } from './neerlandais.js';
+import { anglais, anglaisEmails } from './anglais.js';
+import { allemand, allemandEmails } from './allemand.js';
+import { neerlandais, neerlandaisEmails } from './neerlandais.js';
 
 export const LANGUAGE_COOKIE = 'mnz_langue';
 // Ordre du sélecteur. suggest : proposition écrite directement dans la langue (jamais montrée en français).
 const LANGUAGES = {
-  en: { name: 'English', dictionary: anglais, suggest: { label: 'Language choice', text: 'This website is also available in <strong>English</strong>.', action: 'View in English' } },
-  de: { name: 'Deutsch', dictionary: allemand, suggest: { label: 'Sprachauswahl', text: 'Diese Website ist auch auf <strong>Deutsch</strong> verfügbar.', action: 'Auf Deutsch ansehen' } },
-  nl: { name: 'Nederlands', dictionary: neerlandais, suggest: { label: 'Taalkeuze', text: 'Deze website is ook beschikbaar in het <strong>Nederlands</strong>.', action: 'Bekijk in het Nederlands' } },
+  en: { name: 'English', dictionary: anglais, emails: anglaisEmails, suggest: { label: 'Language choice', text: 'This website is also available in <strong>English</strong>.', action: 'View in English' } },
+  de: { name: 'Deutsch', dictionary: allemand, emails: allemandEmails, suggest: { label: 'Sprachauswahl', text: 'Diese Website ist auch auf <strong>Deutsch</strong> verfügbar.', action: 'Auf Deutsch ansehen' } },
+  nl: { name: 'Nederlands', dictionary: neerlandais, emails: neerlandaisEmails, suggest: { label: 'Taalkeuze', text: 'Deze website is ook beschikbaar in het <strong>Nederlands</strong>.', action: 'Bekijk in het Nederlands' } },
 };
 // Langue mesurée par l'outil de collecte (scripts/i18n-collecte.mjs), néerlandais sauf choix contraire (MNZ_I18N_LANGUE).
 const auditLanguage = () => LANGUAGES[globalThis.__mnzI18nLanguage] ? globalThis.__mnzI18nLanguage : 'nl';
@@ -59,9 +59,9 @@ function lookup(table, raw, depth = 0) {
   if (table.exact.has(key)) return table.exact.get(key);
   for (const { re, names, ln } of table.patterns) {
     const m = re.exec(key);
-    if (m) return names.reduce((out, name, i) => out.split('{' + name + '}').join(name === 'n' || depth > 2 ? m[i + 1] : (lookup(table, m[i + 1], depth + 1) ?? m[i + 1])), ln);
+    if (m) return names.reduce((out, name, i) => out.split('{' + name + '}').join(name === 'n' || depth > 4 ? m[i + 1] : (lookup(table, m[i + 1], depth + 1) ?? m[i + 1])), ln);
   }
-  if (depth < 3 && key.includes(' · ')) {
+  if (depth < 5 && key.includes(' · ')) {
     let found = false;
     const parts = key.split(' · ').map(part => { const t = lookup(table, part, depth + 1); if (t != null) found = true; return t ?? part; });
     if (found) return parts.join(' · ');
@@ -171,8 +171,46 @@ export function translateText(text, dictionary) {
   return lookup(compile(dictionary), text) ?? text;
 }
 
+// ——— Emails ———
+// Écrits en français dans le code, traduits juste avant l'envoi (sendMail, worker/catalog.js) dans la langue du destinataire,
+// avec les phrases du site et celles propres aux emails. keep : textes écrits par une personne (message, commentaire), jamais traduits.
+const mailTables = new Map();
+function mailTable(lang) {
+  if (!mailTables.has(lang)) mailTables.set(lang, compile({ ...LANGUAGES[lang].dictionary, ...LANGUAGES[lang].emails }));
+  return mailTables.get(lang);
+}
+// Une ligne de la version texte. La majuscule de début de ligne n'empêche pas de retrouver la phrase.
+function mailLine(table, line) {
+  const [, lead, tag, body] = /^(\s*(?:- )?)(\[TEST\] )?(.*)$/s.exec(line);
+  if (!/[A-Za-zÀ-ÿ]/.test(body) || /^https?:\/\/\S+$/.test(body)) return line;
+  let found = lookup(table, body);
+  if (found == null) {
+    const lower = lookup(table, body.charAt(0).toLowerCase() + body.slice(1));
+    if (lower != null) found = lower.charAt(0).toUpperCase() + lower.slice(1);
+  }
+  return found == null ? line : lead + (tag || '') + found;
+}
+export function translateMail({ subject, text, html }, lang, keep = []) {
+  if (!LANGUAGES[lang]) return { subject, text, html };
+  const table = mailTable(lang);
+  const kept = [...new Set(keep.map(value => String(value || '')).filter(value => value.trim()))].sort((a, b) => b.length - a.length);
+  const escaped = kept.flatMap(value => {
+    const html = value.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+    return html.includes('\n') ? [html, html.replace(/\n/g, '<br>')] : [html];
+  });
+  // Les textes à garder sont remplacés par un repère pendant la traduction. Ils sont reconnus seulement en entier
+  // (une ligne, un paragraphe, ou la fin d'une ligne « Message : … »), pour qu'un message très court ne touche pas les autres phrases.
+  const hide = (value, list) => list.reduce((out, item, i) => out.replace(new RegExp(`(^|[\\n>]| : )${item.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?=[\\n<]|$)`, 'g'), (_, before) => `${before}\uE000${i}\uE001`), value);
+  const show = (value, list) => value.replace(/\uE000(\d+)\uE001/g, (_, i) => list[i]);
+  return {
+    subject: mailLine(table, subject),
+    text: show(hide(text, kept).split('\n').map(line => mailLine(table, line)).join('\n'), kept),
+    html: show(translateMarkup(hide(html, escaped), table, false), escaped).replace('<html lang="fr">', `<html lang="${lang}">`),
+  };
+}
+
 // Langue enregistrée par le visiteur (cookie) : 'fr', 'en', 'de', 'nl' ou null s'il n'a jamais choisi.
-function chosenLanguage(request) {
+export function chosenLanguage(request) {
   const m = (request.headers.get('Cookie') || '').match(new RegExp('(?:^|;\\s*)' + LANGUAGE_COOKIE + '=([a-z]{2})'));
   return m && (m[1] === 'fr' || LANGUAGES[m[1]]) ? m[1] : null;
 }

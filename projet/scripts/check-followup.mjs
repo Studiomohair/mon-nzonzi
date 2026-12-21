@@ -50,6 +50,8 @@ assert.equal(sent[0].subject, 'Vos modifications de profil : un petit ajustement
 assert.match(sent[0].textContent, /Votre fiche actuelle reste en ligne/);
 
 // ——— Données pour la tâche quotidienne ———
+// L'horloge du test est fixée au 14/12/2026 : la mise en ligne d'Awa (faite à la vraie date du jour) est ramenée 5 jours avant.
+db.prepare("UPDATE nzozi_profiles SET reviewed_at = ? WHERE user_id = 'awa'").run(ago(5 * 24));
 const account = (id, email, verifiedHours) => db.prepare("INSERT INTO nzonzi_accounts (id, email, name, password_hash, verified_at, created_at, updated_at) VALUES (?, ?, ?, 'x', ?, ?, ?)").run(id, email, 'Prénom ' + id, verifiedHours === null ? null : ago(verifiedHours), ago(900), ago(900));
 account('n3j', 'n3j@example.test', 72);         // vérifié il y a 3 jours, sans profil : premier rappel
 account('n8j', 'n8j@example.test', 8 * 24);     // 8 jours, premier rappel déjà parti il y a 6 jours : second rappel

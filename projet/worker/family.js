@@ -1,4 +1,5 @@
-import { CEREMONY_TYPES, PAYMENT_RULES, catalogHeaders, ceremonyDates, escapeHtml, formatDate, icon, layout, mailButton, mailColors, mailEnabled, paymentsPublic, sendMail } from './catalog.js';
+import { CEREMONY_TYPES, PAYMENT_RULES, catalogHeaders, ceremonyDates, escapeHtml, formatDate, icon, layout, mailButton, mailColors, mailEnabled, paymentsPublic, rememberLanguage, sendMail } from './catalog.js';
+import { chosenLanguage } from './i18n.js';
 
 // ——— Compte famille (29/11/2026) ———
 // Une famille crée son compte (email + mot de passe) pour envoyer une demande à un nzonzi.
@@ -102,7 +103,7 @@ export async function sendCode(env, request, account, kind, bind = '', space = F
     .bind(account.id, kind, await familySha256(familyCodeKey(account.id, code, bind)), ipHash, now.toISOString(), new Date(now.getTime() + FAMILY_CODE_MINUTES * 60000).toISOString()).run();
   const purpose = space.purposes[kind];
   const sent = await sendMail(env, {
-    to: [account.email],
+    to: [account.email], lang: chosenLanguage(request),
     subject: `${code} est votre code Mon Nzonzi`,
     html: `<h1 style="margin:0 0 14px;font-size:26px;line-height:1.2;font-weight:normal">Bonjour${account.name ? ' ' + escapeHtml(account.name) : ''}, <strong>voici votre code.</strong></h1>
 <p style="margin:0 0 14px">Saisissez ce code sur Mon Nzonzi ${purpose} :</p>
@@ -483,6 +484,7 @@ export async function familyRoute(request, env, pathname, ctx) {
       return redirect('/', clearCookie);
     }
     const account = await familySession(request, env);
+    if (account) await rememberLanguage(env, request, account.email);
     if (path === '/famille' || path === '/famille/profil') {
       if (!account) return redirect(path === '/famille' ? '/famille/connexion' : withNext('/famille/connexion', path));
       const requests = await familyRequests(env, account.email);
@@ -525,6 +527,7 @@ export async function familyRoute(request, env, pathname, ctx) {
           try { await env.DB.prepare(`UPDATE ${table} SET family_email = ? WHERE lower(family_email) = ?`).bind(newEmail, account.email).run(); } catch { /* table absente : rien à déplacer */ }
         }
         await env.DB.prepare('DELETE FROM family_sessions WHERE account_id = ? AND token_hash != ?').bind(account.id, await familySha256(readCookie(request))).run();
+        await rememberLanguage(env, request, newEmail);
         // L'ancienne adresse est prévenue (au cas où ce changement ne viendrait pas de la famille).
         await sendMail(env, { to: [account.email], subject: 'L’adresse email de votre compte Mon Nzonzi a changé', text: `Bonjour ${account.name},\n\nL’adresse email de votre compte famille Mon Nzonzi vient d’être remplacée par ${newEmail}. Vos demandes et réservations suivent votre compte : les prochains emails partiront à cette adresse.\n\nSi vous n’êtes pas à l’origine de ce changement, répondez vite à cet email ou écrivez à contact@mon-nzonzi.fr.\n\nL’équipe Mon Nzonzi` });
         return done('email', 'email');
@@ -589,6 +592,7 @@ export async function familyRoute(request, env, pathname, ctx) {
       // origin_path : la fiche d'où vient la famille, pour la relance si le code n'est jamais saisi (worker/followup.js).
       if (existing) await env.DB.prepare('UPDATE family_accounts SET name = ?, phone = ?, password_hash = ?, origin_path = ?, updated_at = ? WHERE id = ? AND verified_at IS NULL').bind(values.name, values.phone, hash, next || '', now, id).run();
       else await env.DB.prepare('INSERT INTO family_accounts (id, email, name, phone, password_hash, origin_path, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(email) DO NOTHING').bind(id, values.email, values.name, values.phone, hash, next || '', now, now).run();
+      await rememberLanguage(env, request, values.email);
       const result = await sendCode(env, request, { id, email: values.email, name: values.name }, 'verify');
       if (result === 'failed') return error('L’email n’a pas pu être envoyé. Réessayez dans quelques minutes.');
       if (result === 'limit') return error('Trop de codes demandés. Réessayez demain ou écrivez-nous.');
@@ -607,6 +611,7 @@ export async function familyRoute(request, env, pathname, ctx) {
       if (!row || row.verified_at || !await useCode(env, row.id, 'verify', get('code', 6))) return show(codePage({ next, email: emailIn, error: 'Code incorrect ou expiré. Vérifiez le dernier email reçu, ou demandez un nouveau code.' }), 400);
       const now = new Date().toISOString();
       await env.DB.prepare('UPDATE family_accounts SET verified_at = ?, failed_logins = 0, locked_until = NULL, updated_at = ? WHERE id = ?').bind(now, now, row.id).run();
+      await rememberLanguage(env, request, row.email);
       // F1 · Bienvenue. Famille venue d'une fiche : la bienvenue accompagne la confirmation de sa demande (pas deux emails d'affilée).
       if (!next.startsWith('/nzonzi/')) await sendMail(env, familyWelcomeMail(env, url.origin, row));
       return redirect(next ? nextUrl(next) : '/famille?ok=bienvenue', await openSession(env, row.id));
