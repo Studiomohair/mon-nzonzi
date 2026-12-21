@@ -205,6 +205,14 @@ assert.match(await html('/?region=France'), /2 profils trouvés/);
 assert.match(await html('/?region=Bruxelles-Capitale'), /Marie Lukusa/);
 assert.match(await html('/?q=belgique'), /Marie Lukusa/);
 assert.match(await html('/?region=Pays-Inconnu'), /3 profils trouvés/);
-assert.match(await html('/cgu'), /en France, en Belgique, en Suisse et au Luxembourg/);
+assert.match(await html('/cgu'), /en France, en Belgique, en Suisse, au Luxembourg, en Allemagne et au Royaume-Uni/);
 assert.match(await html('/confidentialite'), /Autorité de protection des données/);
+// Allemagne et Royaume-Uni.
+assert.match(international, /<option value="Allemagne">Toute l’Allemagne<\/option>/);
+assert.match(international, /<option value="Royaume-Uni">Tout le Royaume-Uni<\/option>/);
+publish('u4', 'paul-ilunga', { ...base, firstName: 'Paul', lastName: 'Ilunga', city: 'Londres', region: 'Grand Londres', languages: 'français, anglais', community: 'Luba', rate: '200' });
+publish('u5', 'anne-mbala', { ...base, firstName: 'Anne', lastName: 'Mbala', city: 'Cologne', region: 'Rhénanie-du-Nord-Westphalie', languages: 'français, allemand', community: 'Kongo', rate: '200' });
+assert.match(await html('/?region=Royaume-Uni'), /1 profil trouvé[\s\S]*Londres · Grand Londres, Royaume-Uni/);
+assert.match(await html('/?region=Allemagne'), /1 profil trouvé[\s\S]*Cologne · Rhénanie-du-Nord-Westphalie, Allemagne/);
+assert.match(await html('/confidentialite'), /ico\.org\.uk/);
 console.log('Annuaire international OK');

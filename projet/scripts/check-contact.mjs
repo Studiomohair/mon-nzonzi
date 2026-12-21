@@ -219,7 +219,7 @@ assert.equal((await post(form, origin, '/nzonzi/inconnu')).status, 404);
 console.log('Contact famille → nzonzi, consentement, anti-spam, limite, purge, alertes admin et email de publication : OK.');
 
 // Pays de la cérémonie : France par défaut (profil en France) ; hors de France, ajouté à la ville.
-assert.match(fiche, /<select name="pays" required><option selected>France<\/option><option>Belgique<\/option><option>Suisse<\/option><option>Luxembourg<\/option><\/select>/);
+assert.match(fiche, /<select name="pays" required><option selected>France<\/option><option>Belgique<\/option><option>Suisse<\/option><option>Luxembourg<\/option><option>Allemagne<\/option><option>Royaume-Uni<\/option><\/select>/);
 ip = '203.0.113.250';
 const be = { ...form, reference: crypto.randomUUID(), pays: 'Belgique', ville: 'Bruxelles' };
 assert.equal((await post(be)).status, 303);
@@ -227,4 +227,7 @@ assert.equal(db.prepare('SELECT ceremony_city FROM contact_requests WHERE refere
 const odd = { ...form, reference: crypto.randomUUID(), pays: 'Atlantide', ville: 'Lyon' };
 assert.equal((await post(odd)).status, 303);
 assert.equal(db.prepare('SELECT ceremony_city FROM contact_requests WHERE reference = ?').get(odd.reference).ceremony_city, 'Lyon');
+const uk = { ...form, reference: crypto.randomUUID(), pays: 'Royaume-Uni', ville: 'Londres' };
+assert.equal((await post(uk)).status, 303);
+assert.equal(db.prepare('SELECT ceremony_city FROM contact_requests WHERE reference = ?').get(uk.reference).ceremony_city, 'Londres (Royaume-Uni)');
 console.log('Pays de la cérémonie : OK.');

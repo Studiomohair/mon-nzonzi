@@ -93,7 +93,9 @@ export function stripeMode(env) {
 }
 export const payLivemode = env => stripeMode(env) === 'live' ? 1 : 0;
 // Codes pays Stripe des pays ouverts (voir REGION_GROUPS dans catalog.js).
-const PAY_COUNTRY_CODES = { France: 'FR', Belgique: 'BE', Suisse: 'CH', Luxembourg: 'LU' };
+const PAY_COUNTRY_CODES = { France: 'FR', Belgique: 'BE', Suisse: 'CH', Luxembourg: 'LU', Allemagne: 'DE', 'Royaume-Uni': 'GB' };
+// Pays hors zone euro et hors UE : devise locale du compte Stripe, et versement transfrontalier (Accounts v1 seulement).
+const PAY_LOCAL_CURRENCY = { CH: 'chf', GB: 'gbp' };
 // Le nzonzi connecté utilise-t-il les réservations payantes ?
 export function paymentsEnabledFor(env, email) {
   return Boolean(env?.DB) && bookingsActiveFor(env, email);
@@ -194,6 +196,8 @@ export async function partnerBookings(env, url, userId, email, requests) {
   }
   const test = stripeMode(env) === 'test';
   const ready = payAccountReady(account);
+  // Royaume-Uni, Suisse : prix en euros, versement converti par Stripe.
+  const currencyNote = { GB: 'Vos prix sont affichés et payés en euros. Stripe convertit vos versements en livres sterling au taux du jour : le montant reçu peut donc varier légèrement.', CH: 'Vos prix sont affichés et payés en euros. Stripe convertit vos versements en francs suisses au taux du jour : le montant reçu peut donc varier légèrement.' }[PAY_COUNTRY_CODES[regionCountry(profile?.region)]];
   const fiche = profile && Number(profile.rate) > 0 ? Math.round(Math.round(Number(profile.rate) * 100) / (1 - PAY_COMMISSION)) : 0;
   // Dernières réservations de chaque demande (deux, créées ensemble, pour fiançailles + dot).
   const latest = new Map();
@@ -256,7 +260,7 @@ export async function partnerBookings(env, url, userId, email, requests) {
   const section = `<section class="inbox" id="paiements" aria-labelledby="payments-title">
     <h2 id="payments-title">Mes <strong>paiements</strong></h2>
     ${banner}
-    <div class="panel pay-step">${step}<p id="stripe-status" class="note" role="status" aria-live="polite"></p>
+    <div class="panel pay-step">${step}${currencyNote ? `<p class="note">${currencyNote}</p>` : ''}<p id="stripe-status" class="note" role="status" aria-live="polite"></p>
     ${bookings.some(b => b.deposit_paid_at) ? `<p>Payé par les familles, à recevoir : <strong>${payEuro(toCome)}</strong> · Déjà versé : <strong>${payEuro(received)}</strong></p>` : ''}</div>
   </section>
   <style>
@@ -386,14 +390,14 @@ export async function partnerPaymentsApi(request, env, url, ctx, userId, email) 
         let created;
         try {
           created = await stripeCall(env, 'POST', '/accounts', {
-            type: 'express', country, email, default_currency: country === 'CH' ? 'chf' : 'eur',
+            type: 'express', country, email, default_currency: PAY_LOCAL_CURRENCY[country] || 'eur',
             capabilities: { card_payments: { requested: true }, transfers: { requested: true } },
             business_profile: { mcc: '7299', product_description: 'Accompagnement des fiançailles et cérémonies de dot (nzonzi) réservé via Mon Nzonzi', url: mine?.published_json && mine.slug ? url.origin + '/nzonzi/' + mine.slug : undefined },
             metadata: { user_id: userId },
           }, 'account-' + livemode + '-' + userId);
         } catch (err) {
-          // Suisse : versement transfrontalier, impossible vers un compte « destinataire » v2.
-          if (!stripeWantsV2(err) || country === 'CH') throw err;
+          // Suisse, Royaume-Uni : versement transfrontalier, impossible vers un compte « destinataire » v2.
+          if (!stripeWantsV2(err) || PAY_LOCAL_CURRENCY[country]) throw err;
           // Accounts v2 : compte « destinataire » (reçoit les virements de Mon Nzonzi), tableau de bord Express.
           let nz = {};
           try { nz = JSON.parse(mine?.published_json || '{}'); } catch {}
