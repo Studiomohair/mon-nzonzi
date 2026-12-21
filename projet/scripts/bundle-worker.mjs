@@ -15,7 +15,7 @@ if (!catalogSource.includes(blogImport)) throw new Error('Worker assembly marker
 const blog = await readFile(fromRoot('worker/blog.js'), 'utf8');
 const catalog = catalogSource.replace(blogImport, () => blog);
 const entry = await readFile(fromRoot('worker/index.js'), 'utf8');
-const catalogImport = "import { adminEmails, adminPage, layout, catalog, ceremonyDates, comingSoonResponse, consentSnippet, cookiesLink, siteClosed, partnerDashboard, partnerProfilePage, reviewsAdminApi, sendMail, sendReviewInvitations, spaceGatePage, trackedPath, trackingConfig, trackingCsp } from './catalog.js';";
+const catalogImport = "import { adminEmails, adminPage, layout, catalog, ceremonyDates, comingSoonResponse, consentSnippet, cookiesLink, siteClosed, partnerDashboard, partnerProfilePage, regions, reviewsAdminApi, sendMail, sendReviewInvitations, spaceGatePage, trackedPath, trackingConfig, trackingCsp } from './catalog.js';";
 const assetMarker = '/* SITE_ASSETS */ {}';
 if (!entry.includes(catalogImport) || !catalog.includes(assetMarker)) throw new Error('Worker assembly marker missing.');
 // Les modules partagent une seule portée : on retire import/export entre eux.
@@ -43,4 +43,9 @@ const followupImport = /^import \{[^}]*\} from '\.\/followup\.js';\n/m;
 const followupSource = await readFile(fromRoot('worker/followup.js'), 'utf8');
 if (!followupImport.test(entry) || !followupImport.test(accountSource)) throw new Error('Worker assembly marker missing.');
 const bundledFollowup = unexport(followupSource.replace(/^import \{[^}]*\} from '\.\/[a-z-]+\.js';\n/gm, ''));
-await writeFile(fromRoot('dist/server/index.js'), withoutFamilyImport(entry).replace(followupImport, '').replace(accountImport, '').replace(catalogImport, () => withoutFamilyImport(bundledCatalog)).replace(paymentsImport, () => bundledPayments + '\n' + bundledFamily + '\n' + bundledAccount.replace(followupImport, '') + '\n' + bundledFollowup));
+// Langues (worker/i18n.js et son dictionnaire worker/neerlandais.js) : placées en tête, utilisées par le catalogue et l'entrée.
+const i18nImport = /^import \{[^}]*\} from '\.\/(?:i18n|neerlandais)\.js';\n/gm;
+const i18nSources = unexport((await readFile(fromRoot('worker/neerlandais.js'), 'utf8')) + '\n' + (await readFile(fromRoot('worker/i18n.js'), 'utf8')).replace(i18nImport, ''));
+if (!/^import \{[^}]*\} from '\.\/i18n\.js';$/m.test(entry) || !/^import \{[^}]*\} from '\.\/i18n\.js';$/m.test(catalogSource)) throw new Error('Worker assembly marker missing.');
+const bundled = withoutFamilyImport(entry).replace(followupImport, '').replace(accountImport, '').replace(catalogImport, () => withoutFamilyImport(bundledCatalog)).replace(paymentsImport, () => bundledPayments + '\n' + bundledFamily + '\n' + bundledAccount.replace(followupImport, '') + '\n' + bundledFollowup);
+await writeFile(fromRoot('dist/server/index.js'), i18nSources + '\n' + bundled.replace(i18nImport, ''));

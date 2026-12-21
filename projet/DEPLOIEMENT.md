@@ -275,9 +275,68 @@ minutes, visiteurs et pages vues du jour. Compté par le Worker lui-même (migra
 déploiement), sans cookie ni adresse IP en base (empreinte salée du jour, effacée le lendemain), robots, préchargements
 et admin connectée (cookie Cloudflare Access) exclus. Fonctionne sans Cloudflare Web Analytics ni secret.
 
+### Suivi des inscriptions nzonzi (16/12/2026)
+
+En haut de l'onglet Nzonzi de l'admin, bloc « Inscriptions » (7 jours, 30 jours ou depuis le début) : page d'inscription
+ouverte, formulaire commencé, compte créé, email confirmé, profil commencé, profil envoyé, en ligne ; nombre d'abandons à
+chaque étape et liste des comptes sans profil envoyé (étape atteinte, relances déjà envoyées). Migration
+`0018_signup_funnel.sql`, appliquée au déploiement. Les deux premières étapes et les erreurs d'envoi sont comptées sans cookie
+ni adresse IP (empreinte salée du jour, effacée le lendemain) ; « formulaire commencé » et « profil commencé » sont signalés
+par la page (`POST /partenaire/suivi`) au premier champ rempli, sans rien envoyer de ce qui est tapé. Comptes de l'équipe
+(NZOZI_ADMIN_EMAILS), robots et admin connectée exclus. API : `/api/admin/inscriptions`. Contrôle : `node scripts/check-signups.mjs`.
+
+## Contactez-nous et inscription nzonzi (17/12/2026)
+
+- Accueil : bouton principal « S’inscrire en tant que nzonzi » (vers `/partenaire/inscription`), puis « Trouver un nzonzi » (contour).
+- Pied de page de toutes les pages : lien « Contactez-nous » vers `/contact`. Formulaire : motif (demande d’informations ou
+  signaler une difficulté ; `/contact?motif=probleme` le pré-coche), profil (famille, nzonzi, autre), nom, email, téléphone
+  facultatif, message. Le message part par Brevo aux adresses de `NZOZI_ADMIN_EMAILS`, avec « Répondre » vers la personne.
+  Rien n’est enregistré en base sauf une empreinte d’IP et l’heure (limite : 5 messages par heure, lignes effacées après
+  24 h). Migration `0019_contact_form.sql`, appliquée au déploiement. Sans Brevo, la page affiche seulement l’adresse email.
+  Champ piège anti-robots, contrôle d’origine. Contrôle : `node scripts/check-contact-us.mjs`.
+
+## Belgique, Suisse, Luxembourg (décembre 2026)
+
+- Régions groupées par pays : `REGION_GROUPS` dans `worker/catalog.js` (le pays se déduit de la région ; aucun champ ni migration en plus).
+  L'annuaire filtre par pays (« Toute la Belgique ») ou par région ; la carte affiche « Bruxelles-Capitale, Belgique ».
+- Demande famille : champ « Pays de la cérémonie » (pays du nzonzi par défaut). Hors de France, le pays est ajouté à la ville
+  enregistrée (« Bruxelles (Belgique) »), donc emails, espaces et admin l'affichent sans changement de base.
+- Paiements : le compte Stripe du nzonzi est créé dans le pays de sa région (FR, BE, LU, CH ; devise CHF pour la Suisse).
+  Un compte suisse n'est jamais créé en Accounts v2 (versement transfrontalier impossible vers un compte « destinataire »).
+- CGU et confidentialité : pays couverts, autorités APD (BE), CNPD (LU), PFPDT (CH). Aucun réglage Cloudflare.
+  Contrôles : `check-directory`, `check-contact`, `check-payments`. Aperçus : `apercus/international/`.
+
+### Provenance des visiteurs par le site (17/12/2026)
+
+Migration `0020_site_sources.sql` (`site_sources_daily` : totaux par jour et par source). À la première page du jour
+d'un visiteur, le Worker note sa provenance (`?utm_source=…`, sinon le domaine de l'en-tête Referer, regroupé :
+Instagram, Facebook, Google…, sinon « Accès direct »). Affichée dans l'onglet Visites même si Cloudflare ne répond pas.
+Les statistiques Cloudflare sont demandées en trois petites requêtes ; si l'une échoue, le reste s'affiche et
+le message indique le code ou le texte d'erreur renvoyé par Cloudflare.
+
+### Pays des visiteurs par le site (18/12/2026)
+
+Migration `0021_site_countries.sql` (`site_countries_daily` : totaux par jour et par pays). À la première page du jour
+d'un visiteur, le Worker note son pays (`request.cf.country`, code à 2 lettres fourni par Cloudflare, « XX » si inconnu).
+L'onglet Visites affiche « Pays des visiteurs » (drapeau, nom en français, part en %), même si Cloudflare ne répond pas.
+Aucun réglage Cloudflare. Contrôle : `check-visits`. Aperçu : `apercus/visites-pays/`.
+
+Depuis le 19/12/2026, sans Referer ni utm_source, la provenance est déduite du navigateur intégré de l'appli
+(User-Agent : `musical_ly`/`BytedanceWebview` = TikTok, `Instagram`, `FBAN`/`FBAV` = Facebook…). Lien de bio conseillé :
+`https://mon-nzonzi.fr/?utm_source=tiktok` (idem instagram, facebook).
+
+### Pages vues et actions des visiteurs (19/12/2026)
+
+Migration `0022_site_pages_actions.sql` : `site_pages_daily` (vues et pages d'arrivée par jour), `site_actions_daily`
+(personnes et total par jour et par action) et `site_action_seen` (empreinte du jour, effacée le lendemain).
+Actions déduites côté serveur de la réponse du site (`siteActionOf` : recherche avec filtres, fiche ouverte, demande
+envoyée, compte nzonzi/famille créé, connexion, message Contactez-nous, avis, paiement vers Stripe, page d'inscription
+nzonzi). Clics vers WhatsApp, Instagram, TikTok, Facebook, X, téléphone, email : petit script inséré dans les pages
+publiques → `POST /suivi {"a":"whatsapp"}` (même origine, liste fermée). Aucun parcours individuel. Aucun réglage Cloudflare.
+
 ## Pixels publicitaires et bandeau cookies
 
-Le bandeau cookies n'apparaît que si au moins un identifiant de pixel est défini. Chaque plateforme reste éteinte tant
+Le bandeau cookies n'apparaît que si au moins un identifiant de pixel est actif (Google Tag Manager l'est par défaut). Chaque plateforme reste éteinte tant
 que son identifiant n'est pas renseigné. Cloudflare → Workers & Pages → le Worker → Paramètres → Variables et secrets →
 Ajouter (type Texte), puis Déployer :
 
@@ -286,6 +345,7 @@ Ajouter (type Texte), puis Déployer :
 | `META_PIXEL_ID` | Meta Gestionnaire d'événements → Sources de données | 10 à 20 chiffres |
 | `TIKTOK_PIXEL_ID` | TikTok Ads Manager → Outils → Événements → Web | ~20 lettres/chiffres, ex. `C1A2B3...` |
 | `GOOGLE_TAG_ID` | Google Analytics (Flux de données, `G-...`) et/ou Google Ads (Balise Google, `AW-...`) | `G-XXXX`, plusieurs séparés par des virgules |
+| `GOOGLE_TAG_MANAGER_ID` | Google Tag Manager → Espace de travail (`GTM-...`). **Déjà actif sans variable** : `GTM-TZT7Z3NV` est le conteneur par défaut ; la variable le remplace, `non` le désactive | `GTM-XXXXXXX` |
 | `PINTEREST_TAG_ID` | Pinterest Ads → Conversions → Balise Pinterest | 13 chiffres environ |
 
 Fonctionnement : aucun pixel avant « Accepter » ; choix gardé 6 mois (cookie `mnz_cookies`) ; lien « Gérer mes cookies »

@@ -347,7 +347,7 @@ export const blogArticles = [
 </ul>
 
 <h2>Trouver un nzonzi près de chez vous</h2>
-<p>Sur Mon Nzonzi, chaque profil est vérifié par notre équipe avant d’être publié. Vous pouvez filtrer par région, par langue et par communauté, lire la présentation de chaque nzonzi et le contacter directement depuis sa fiche.</p>`,
+<p>Sur Mon Nzonzi, chaque profil est vérifié par notre équipe avant d’être publié. Vous pouvez filtrer par région, par langue et par ethnie, lire la présentation de chaque nzonzi et le contacter directement depuis sa fiche.</p>`,
     faq: [
       { q: 'Une femme peut-elle être nzonzi ?', a: 'Cela dépend des familles. Le rôle a longtemps été tenu surtout par des hommes, mais des familles confient aujourd’hui la parole à une femme, et les femmes ont toujours eu un rôle important dans la dot.' },
       { q: 'Peut-on faire appel à un nzonzi qui ne fait pas partie de la famille ?', a: 'Oui. C’est de plus en plus courant, surtout dans la diaspora, quand aucun aîné n’est disponible ou quand la famille préfère une personne neutre et expérimentée.' },

@@ -7,7 +7,7 @@ const { db, DB } = createTestDb();
 const publish = (id, slug, data) => db.prepare("INSERT INTO nzozi_profiles (user_id, profile_json, updated_at, email, status, published_json, slug, reviewed_at) VALUES (?, ?, ?, ?, 'approved', ?, ?, ?)")
   .run(id, JSON.stringify(data), '2026-11-20T10:00:00.000Z', id + '@example.test', JSON.stringify(data), slug, '2026-11-20T10:00:00.000Z');
 const base = { contactEmail: 'prive@example.test', phone: '0600000000', bio: 'J’accompagne les familles avec patience.', services: 'Préparation\nPrise de parole' };
-publish('u1', 'jean-mavungu', { ...base, firstName: 'Jean', lastName: 'Mavungu', city: 'Saint-Denis', region: 'Île-de-France', languages: 'français, lingala, kikongo', community: 'Kongo', rate: '255' });
+publish('u1', 'jean-mavungu', { ...base, firstName: 'Jean', lastName: 'Mavungu', city: 'Saint-Denis', region: 'Île-de-France', languages: 'français, lingala, kikongo', community: 'Kongo', travelArea: 'Île-de-France et Belgique', rate: '255' });
 publish('u2', 'andre-mbuyi', { ...base, firstName: 'André', lastName: 'Mbuyi', city: 'Lille', region: 'Hauts-de-France', languages: 'français, lingala', community: 'Mongo', rate: '170' });
 const env = { DB, NZOZI_ALLOWED_EMAILS: 'partner@example.test' };
 const origin = 'https://prototype.example.test';
@@ -35,8 +35,18 @@ assert.doesNotMatch(await html("/?q=zzz"), /class="card invite-card"/);
 assert.doesNotMatch(home, /démo|démonstration|fictif|Prototype privé/i);
 assert.doesNotMatch(home, /net-slider|prive@example\.test|0600000000/);
 assert.match(await html('/?q=andre'), /1 profil trouvé/);
+// Zone de déplacement sur la carte, seulement si renseignée.
+assert.match(home, /class="location travel">.*Se déplace : Île-de-France et Belgique<\/p>/);
+assert.equal((home.match(/class="location travel"/g) || []).length, 1);
 assert.match(await html('/?q=saint+denis&region=%C3%8Ele-de-France&communaute=Kongo'), /Jean Mavungu/);
 assert.match(await html('/?region=Hauts-de-France&communaute=Kongo'), /Aucun profil/);
+// Recherche par ethnie : liste complète dans le menu déroulant, « Kongo » inclut ses sous-groupes.
+assert.match(home, /<label class="field">Ethnie<select name="ethnie"><option value="">Toutes<\/option>.*<option>Kongo \(Manianga\)<\/option>.*<option>Tetela<\/option>/);
+assert.doesNotMatch(home, /Communauté<select/);
+assert.match(await html('/?ethnie=Mongo'), /André Mbuyi/);
+assert.doesNotMatch(await html('/?ethnie=Mongo'), /Jean Mavungu/);
+assert.match(await html('/?ethnie=Luba'), /Aucun profil/);
+assert.match(await html('/?ethnie=Inconnue'), /2 profils trouvés/);
 assert.doesNotMatch(await html('/?q=%3Cimg%20onerror%3Dx%3E'), /<img onerror=x>/);
 assert.equal((await visit('/nzonzi/inconnu')).status, 404);
 assert.equal((await visit('/partenaire', { headers: { 'oai-authenticated-user-id': 'family', 'oai-authenticated-user-email': 'family@example.test' } })).status, 403);
@@ -47,7 +57,7 @@ assert.match(fiche, /data-motion-profile="jean-mavungu"/);
 assert.match(fiche, /300\s*€/);
 assert.match(fiche, /<details class="verified-info"><summary>.*Nzonzi vérifié/);
 assert.match(fiche, /Profil vérifié par l’équipe Mon Nzonzi avant publication\. <a class="link" href="\/faq#verification">/);
-assert.match(fiche, /href="\/\?communaute=Kongo#nzonzi"/);
+assert.match(fiche, /href="\/\?ethnie=Kongo#nzonzi"/);
 assert.match(fiche, /La prise de contact en ligne ouvre très bientôt/);
 assert.doesNotMatch(fiche, /<form method="post"|prive@example\.test|0600000000|démonstration/);
 assert.equal((await visit('/nzonzi/jean-mavungu', { method: 'POST', headers: { Origin: origin } })).status, 405);
@@ -136,9 +146,17 @@ assert.doesNotMatch(await (await visit('/nexiste-pas', {}, { ...env, CF_WEB_ANAL
 assert.doesNotMatch(await (await visit('/partenaire/admin', {}, { ...env, CF_WEB_ANALYTICS_TOKEN: token })).text(), /cloudflareinsights/);
 // Bandeau cookies et pixels publicitaires : absents sans identifiant ; avec, bandeau + lien « Gérer mes cookies »
 // sur les pages publiques, CSP élargie aux seules plateformes actives, jamais sur les espaces privés.
-assert.doesNotMatch(home, /mnz-consent|Gérer mes cookies/);
-assert.match(await html('/confidentialite'), /aucun cookie publicitaire/);
-const pixels = { ...env, META_PIXEL_ID: '123456789012345', TIKTOK_PIXEL_ID: 'CABCDEFGHIJ1234567890', GOOGLE_TAG_ID: 'G-ABC123XYZ, AW-1234567890, nope', PINTEREST_TAG_ID: '2612345678901' };
+// Google Tag Manager (GTM-TZT7Z3NV) actif par défaut : bandeau présent, rien chargé avant « Accepter ».
+assert.match(home, /<div id="mnz-consent"[\s\S]*"gtm":"GTM-TZT7Z3NV"[\s\S]*gtm\.js\?id=/);
+assert.match(home, /\(Google Analytics\)/);
+assert.doesNotMatch(home, /<script[^>]+googletagmanager/);
+const gtmHome = await visit('/');
+assert.match(gtmHome.headers.get('Content-Security-Policy'), /script-src [^;]*https:\/\/www\.googletagmanager\.com/);
+assert.match(await (await visit('/', {}, { ...env, GOOGLE_TAG_MANAGER_ID: 'gtm-abcd123' })).text(), /"gtm":"GTM-ABCD123"/);
+const noTags = { ...env, GOOGLE_TAG_MANAGER_ID: 'non' };
+assert.doesNotMatch(await (await visit('/', {}, noTags)).text(), /mnz-consent|Gérer mes cookies/);
+assert.match(await (await visit('/confidentialite', {}, noTags)).text(), /aucun cookie publicitaire/);
+const pixels = { ...noTags, META_PIXEL_ID: '123456789012345', TIKTOK_PIXEL_ID: 'CABCDEFGHIJ1234567890', GOOGLE_TAG_ID: 'G-ABC123XYZ, AW-1234567890, nope', PINTEREST_TAG_ID: '2612345678901' };
 const tracked = await visit('/', {}, pixels);
 const trackedHtml = await tracked.text();
 assert.match(trackedHtml, /<div id="mnz-consent" class="consent"[^>]*hidden>/);
@@ -150,10 +168,10 @@ assert.match(trackedHtml, /LEAD=false/);
 const trackedCsp = tracked.headers.get('Content-Security-Policy');
 for (const host of ['connect.facebook.net', 'analytics.tiktok.com', 'www.googletagmanager.com', 's.pinimg.com', 'ct.pinterest.com', 'frame-src \'self\' https://td.doubleclick.net']) assert.ok(trackedCsp.includes(host), host);
 assert.match(trackedCsp, /frame-ancestors 'none'/);
-const metaOnly = await visit('/blog', {}, { ...env, META_PIXEL_ID: '123456789012345', TIKTOK_PIXEL_ID: 'x"><script>' });
+const metaOnly = await visit('/blog', {}, { ...noTags, META_PIXEL_ID: '123456789012345', TIKTOK_PIXEL_ID: 'x"><script>' });
 const metaHtml = await metaOnly.text();
 assert.match(metaHtml, /\(Meta\)/);
-assert.doesNotMatch(metaHtml, /"tiktok"/);
+assert.doesNotMatch(metaHtml, /"tiktok":"/);
 assert.doesNotMatch(metaOnly.headers.get('Content-Security-Policy'), /tiktok|googletagmanager/);
 assert.match(await (await visit('/confidentialite', {}, pixels)).text(), /id="cookies"[\s\S]*Pinterest[\s\S]*data-cookies>modifier mes choix/);
 for (const path of ['/famille/connexion', '/partenaire/inscription', '/partenaire/admin', '/nexiste-pas']) {
@@ -174,3 +192,19 @@ assert.equal(ico.status, 301);
 assert.equal(ico.headers.get('Location'), '/assets/favicon.png');
 assert.equal((await visit('/api/profil')).headers.get('X-Frame-Options'), 'DENY');
 console.log('Annuaire sans profils fictifs, filtres, fiches, ressources et pages légales : OK.');
+
+// Belgique, Suisse, Luxembourg : régions groupées par pays, filtre par pays, pays affiché sur la carte.
+publish('u3', 'marie-lukusa', { ...base, firstName: 'Marie', lastName: 'Lukusa', city: 'Bruxelles', region: 'Bruxelles-Capitale', languages: 'français, lingala', community: 'Luba', rate: '200' });
+const international = await html('/');
+assert.match(international, /<optgroup label="Belgique"><option value="Belgique">Toute la Belgique<\/option>/);
+assert.match(international, /<optgroup label="Suisse">.*<option>Genève<\/option>/s);
+assert.match(international, /Tout le Luxembourg/);
+assert.match(international, /Bruxelles · Bruxelles-Capitale, Belgique/);
+assert.match(await html('/?region=Belgique'), /1 profil trouvé[\s\S]*Marie Lukusa/);
+assert.match(await html('/?region=France'), /2 profils trouvés/);
+assert.match(await html('/?region=Bruxelles-Capitale'), /Marie Lukusa/);
+assert.match(await html('/?q=belgique'), /Marie Lukusa/);
+assert.match(await html('/?region=Pays-Inconnu'), /3 profils trouvés/);
+assert.match(await html('/cgu'), /en France, en Belgique, en Suisse et au Luxembourg/);
+assert.match(await html('/confidentialite'), /Autorité de protection des données/);
+console.log('Annuaire international OK');

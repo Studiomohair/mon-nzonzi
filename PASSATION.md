@@ -92,3 +92,16 @@ Prochain objectif fonctionnel ; maintien ou changement d’hébergement ; authen
 ## Mise à jour du 05/12/2026 (audit avant lancement)
 - En-têtes de sécurité sur toutes les réponses (`withSecurityHeaders` dans `worker/index.js`) : HSTS, anti-iframe (X-Frame-Options + `frame-ancestors`), Permissions-Policy, COOP, et une Content-Security-Policy sur les pages HTML (tout vient du site ; formulaires autorisés vers `*.stripe.com` pour le paiement). Ajouter un service externe (script, police, image) demande de modifier `CONTENT_SECURITY_POLICY`.
 - Page 404 à la charte, `/favicon.ico` redirigé, ressources (`/assets/*`) en cache navigateur 1 jour.
+
+## Mise à jour du 15/12/2026 (widget iPhone)
+- `/widget/chiffres.json` : totaux du site pour le widget iPhone de la propriétaire (demandes, nzonzi, visiteurs). Adresse publique en lecture seule, sans aucune donnée personnelle ni montant : ne rien y ajouter d'autre que des totaux. Elle ne doit pas être protégée par Cloudflare Access. Code `widgetStats` dans `projet/worker/index.js`, contrôle `scripts/check-widget.mjs`. Aucune migration.
+- Demandes de test exclues de ces totaux : celles d'avant le 15/12/2026 (`WIDGET_REQUESTS_FROM`) et celles envoyées avec une adresse de `NZOZI_ADMIN_EMAILS`. Elles restent dans la base et dans l'admin.
+
+## Mise à jour du 18/12/2026 (site en néerlandais)
+- Bandeau « Français / Nederlands » en haut de chaque page ; le choix est gardé un an (cookie `mnz_langue`, posé par `/langue/nl` ou `/langue/fr`). Le français reste la langue par défaut.
+- Un navigateur dont la première langue est le néerlandais voit, tant qu'aucun choix n'est fait, une proposition « Deze website is ook beschikbaar in het Nederlands » (jamais de bascule automatique). Le pays seul ne déclenche rien : en Belgique, la diaspora congolaise est surtout francophone.
+- Les pages restent écrites en français dans le code. En néerlandais, chaque page HTML (et les messages d'erreur JSON) est traduite à la sortie par `worker/i18n.js`, avec le dictionnaire `worker/neerlandais.js` (modèles `{n}`/`{x}`, dates, lignes « A · B » traduites morceau par morceau). Une phrase absente reste en français. Espace admin non traduit ; textes écrits par les nzonzi et les familles jamais modifiés.
+- Quand un texte français change dans le code, sa traduction doit être mise à jour dans `worker/neerlandais.js` (même texte exact). `node scripts/i18n-collecte.mjs` liste les phrases sans traduction dans `i18n-manquants.tsv`.
+- Pas encore traduits : blog, pages légales (CGU, confidentialité, mentions légales), emails.
+- Approche reprise de la branche lingala (PR 45, en pause) : ajouter le lingala plus tard = un dictionnaire de plus dans `LANGUAGES`.
+- Traductions à faire relire par un locuteur natif (flamand de préférence) avant la mise en ligne.

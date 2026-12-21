@@ -1,12 +1,13 @@
-import { adminEmails, adminPage, layout, catalog, ceremonyDates, comingSoonResponse, consentSnippet, cookiesLink, siteClosed, partnerDashboard, partnerProfilePage, reviewsAdminApi, sendMail, sendReviewInvitations, spaceGatePage, trackedPath, trackingConfig, trackingCsp } from './catalog.js';
+import { adminEmails, adminPage, layout, catalog, ceremonyDates, comingSoonResponse, consentSnippet, cookiesLink, siteClosed, partnerDashboard, partnerProfilePage, regions, reviewsAdminApi, sendMail, sendReviewInvitations, spaceGatePage, trackedPath, trackingConfig, trackingCsp } from './catalog.js';
 import { familyRoute, familySha256 } from './family.js';
 import { familyFollowupCron, familyReadMail, nzonziEmailsRoute, nzonziFollowupCron, nzonziReceivedMail, nzonziRejectMail, nzonziRemovedMail, profileReason, profileReasons } from './followup.js';
 import { NZONZI_AUTH_PATHS, nzonziAuthRoute, nzonziLoginPath, nzonziSession } from './nzonzi-account.js';
+import { languageRoute, localize } from './i18n.js';
 import { adminPaymentsApi, adminPaymentsSection, bookingRoute, bookingsCron, conversationRoute, partnerBookings, partnerMessagesApi, partnerPaymentsApi, paymentsEnabledFor, stripeWebhook } from './payments.js';
 
 function page(html,status=200,privatePage=false){return new Response(html,{status,headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':privatePage?'private, no-store':'no-cache','X-Content-Type-Options':'nosniff','Referrer-Policy':'same-origin','X-Robots-Tag':privatePage?'noindex, nofollow':'all'}});}
 
-const regions=["Auvergne-Rhône-Alpes", "Bourgogne-Franche-Comté", "Bretagne", "Centre-Val de Loire", "Corse", "Grand Est", "Hauts-de-France", "Île-de-France", "Normandie", "Nouvelle-Aquitaine", "Occitanie", "Pays de la Loire", "Provence-Alpes-Côte d’Azur", "Guadeloupe", "Martinique", "Guyane", "La Réunion", "Mayotte", "Autre territoire / hors de France"];
+// Régions et pays : REGION_GROUPS dans worker/catalog.js.
 const fields={firstName:80,lastName:80,contactEmail:200,phone:40,city:100,travelArea:250,region:120,languages:250,experience:4,traditions:500,community:200,bio:2000,services:2000,rate:20,duration:120,conditions:1500};
 function validateProfile(data){
  if(!data||typeof data!=='object'||Array.isArray(data))throw Error('Profil invalide.');
@@ -133,7 +134,8 @@ const HEX32=/^[0-9a-f]{32}$/i;
 let siteTagCache='';
 async function cloudflareApi(env,path,init={}){
  const res=await fetch(CF_API+path,{...init,headers:{Authorization:'Bearer '+String(env.CF_ANALYTICS_API_TOKEN).trim(),'Content-Type':'application/json'}});
- const data=await res.json().catch(()=>({}));
+ const text=await res.text().catch(()=>'');
+ let data={};try{data=JSON.parse(text);}catch{data={message:text.replace(/<[^>]*>/g,' ').replace(/\s+/g,' ').trim().slice(0,120)};}
  return {ok:res.ok,status:res.status,data};
 }
 async function findSiteTag(env,account){
@@ -167,23 +169,57 @@ async function adminProfileVisits(env,fromDay,toDay){
   return results.map(r=>{let name='';try{const p=JSON.parse(r.published_json||'null');name=p?[p.firstName,p.lastName].filter(Boolean).join(' '):'';}catch{}return {slug:r.slug,name,visits:Number(r.visits)||0,online:Boolean(r.published_json)};});
  }catch{return [];}
 }
+// Provenance des visiteurs (compteur du site, table site_sources_daily) sur la période, de la plus fréquente à la moins fréquente.
+async function adminSiteSources(env,fromDay,toDay){
+ if(!env.DB)return [];
+ try{
+  const {results}=await env.DB.prepare('SELECT source, SUM(visitors) AS visitors FROM site_sources_daily WHERE day >= ? AND day <= ? GROUP BY source ORDER BY visitors DESC, source LIMIT 15').bind(fromDay,toDay).all();
+  return results.map(r=>({source:r.source,visitors:Number(r.visitors)||0}));
+ }catch{return [];}
+}
+// Pays des visiteurs (compteur du site, table site_countries_daily) sur la période.
+async function adminSiteCountries(env,fromDay,toDay){
+ if(!env.DB)return [];
+ try{
+  const {results}=await env.DB.prepare('SELECT country, SUM(visitors) AS visitors FROM site_countries_daily WHERE day >= ? AND day <= ? GROUP BY country ORDER BY visitors DESC, country LIMIT 30').bind(fromDay,toDay).all();
+  return results.map(r=>({country:r.country,visitors:Number(r.visitors)||0}));
+ }catch{return [];}
+}
+// Pages les plus vues et actions des visiteurs (compteur du site) sur la période.
+async function adminSitePages(env,fromDay,toDay){
+ if(!env.DB)return [];
+ try{
+  const {results}=await env.DB.prepare('SELECT path, SUM(views) AS views, SUM(entries) AS entries FROM site_pages_daily WHERE day >= ? AND day <= ? GROUP BY path ORDER BY views DESC, path LIMIT 40').bind(fromDay,toDay).all();
+  return results.map(r=>({path:r.path,views:Number(r.views)||0,entries:Number(r.entries)||0}));
+ }catch{return [];}
+}
+async function adminSiteActions(env,fromDay,toDay){
+ if(!env.DB)return [];
+ try{
+  const {results}=await env.DB.prepare('SELECT action, SUM(people) AS people, SUM(total) AS total FROM site_actions_daily WHERE day >= ? AND day <= ? GROUP BY action ORDER BY people DESC, total DESC, action').bind(fromDay,toDay).all();
+  return results.filter(r=>SITE_ACTIONS[r.action]).map(r=>({action:r.action,label:SITE_ACTIONS[r.action],people:Number(r.people)||0,total:Number(r.total)||0}));
+ }catch{return [];}
+}
 // ?mois=AAAA-MM (un des 12 derniers mois) : jours, pages, sources, pays et appareils de ce mois ; sinon les 30 derniers jours.
 // Cloudflare limite une requête à 30 jours : un mois de 31 jours est demandé en deux morceaux, additionnés ensuite.
 export async function adminVisitsApi(request,env,now=Date.now()){
  if(request.method!=='GET')return json({error:'Méthode non autorisée.'},405);
  const months=adminVisitMonths(now);
  const asked=new URL(request.url).searchParams.get('mois')||'';
- const period=months.includes(asked)?asked:'';
+ // ?mois=24h : les dernières 24 heures (graphique heure par heure).
+ const hours24=asked==='24h';
+ const period=hours24?'24h':months.includes(asked)?asked:'';
  const today=parisDay(now);
  let from=parisMidnight(new Date(Date.parse(today+'T00:00:00Z')-29*864e5).toISOString().slice(0,10)),to=now,fromDay=new Date(Date.parse(today+'T00:00:00Z')-29*864e5).toISOString().slice(0,10),toDay=today;
- if(period){
+ if(hours24){from=now-864e5;fromDay=parisDay(from);}
+ else if(period){
   const [y,m]=period.split('-').map(Number);const next=new Date(Date.UTC(y,m,1)).toISOString().slice(0,10);
   from=parisMidnight(period+'-01');to=Math.min(now,parisMidnight(next));fromDay=period+'-01';toDay=period===today.slice(0,7)?today:new Date(Date.parse(next+'T00:00:00Z')-864e5).toISOString().slice(0,10);
  }
  const site=await siteLiveVisits(env,now);
  // ?direct=1 : seulement le compteur du site (actualisé toutes les 15 secondes par l'onglet), sans appel à Cloudflare.
  if(new URL(request.url).searchParams.get('direct')==='1')return json({site});
- const base={period,months,range:{from:fromDay,to:toDay},fiches:await adminProfileVisits(env,fromDay,toDay),site};
+ const base={period,months,range:{from:fromDay,to:toDay},fiches:await adminProfileVisits(env,fromDay,toDay),site,siteSources:await adminSiteSources(env,fromDay,toDay),siteCountries:await adminSiteCountries(env,fromDay,toDay),sitePages:await adminSitePages(env,fromDay,toDay),siteActions:await adminSiteActions(env,fromDay,toDay)};
  const account=String(env.CF_ACCOUNT_ID||'').trim();
  if(!String(env.CF_ANALYTICS_API_TOKEN||'').trim()||!HEX32.test(account))return json({configured:false,...base});
  try{
@@ -197,29 +233,40 @@ export async function adminVisitsApi(request,env,now=Date.now()){
   // Fenêtres de 30 jours au plus pour la période choisie.
   const windows=[];for(let a=from;a<to;a+=30*864e5)windows.push([a,Math.min(to,a+30*864e5)]);
   const periodGroups=windows.flatMap(([a,b],i)=>{const k=i?'_'+i:'';const f=between(a,b);return [
-   group('period'+k,f,1),group('days'+k,f,40,'date','date_ASC'),group('pages'+k,f,10,'requestPath','count_DESC'),group('sources'+k,f,12,'refererHost','count_DESC'),
+   group('period'+k,f,1),(hours24?group('days'+k,f,30,'datetimeHour','datetimeHour_ASC'):group('days'+k,f,40,'date','date_ASC')),group('pages'+k,f,10,'requestPath','count_DESC'),group('sources'+k,f,12,'refererHost','count_DESC'),
    group('countries'+k,f,8,'countryName','count_DESC'),group('devices'+k,f,5,'deviceType','count_DESC')];});
-  const query=`{viewer{accounts(filter:{accountTag:${JSON.stringify(account)}}){${[
-   group('live',last(30/1440),1),group('today',last(parisToday),1),group('livePages',last(30/1440),5,'requestPath','count_DESC'),group('week',last(7),1),group('month',last(30),1),...periodGroups,
-  ].join(' ')}}}}`;
-  const {ok,status,data}=await cloudflareApi(env,'/graphql',{method:'POST',body:JSON.stringify({query})});
-  const errors=data?.errors||[];
-  if(!ok||errors.length){
-   const message=String(errors[0]?.message||'');
+  // Trois petites requêtes plutôt qu'une grosse : si l'une échoue, les autres s'affichent quand même.
+  const ask=async groups=>{
+   try{
+    const {ok,status,data}=await cloudflareApi(env,'/graphql',{method:'POST',body:JSON.stringify({query:`{viewer{accounts(filter:{accountTag:${JSON.stringify(account)}}){${groups.join(' ')}}}}`})});
+    const errors=Array.isArray(data?.errors)?data.errors:[];
+    if(ok&&!errors.length&&data?.data)return {a:data.data.viewer?.accounts?.[0]||{}};
+    return {status,message:String(errors[0]?.message||data?.message||'').trim()};
+   }catch(e){return {status:0,message:String(e?.message||e||'')};}
+  };
+  const parts=await Promise.all([
+   ask([group('live',last(30/1440),1),group('today',last(parisToday),1),group('livePages',last(30/1440),5,'requestPath','count_DESC')]),
+   ask([group('week',last(7),1),group('month',last(29.9),1)]),
+   ask(periodGroups),
+  ]);
+  const failed=parts.filter(p=>!p.a);
+  if(failed.length===parts.length||(failed.length&&period&&!parts[2].a)){
+   const {status,message}=failed[0];
    const old=period&&/time range|too far|retention|out of range|limit|older/i.test(message);
-   return json({configured:true,...base,error:status===401||status===403||/auth|permission|not authorized/i.test(message)?'Cloudflare refuse le jeton API : vérifie qu’il a l’autorisation « Account Analytics : Read » sur ton compte.':old?'Cloudflare ne garde pas les statistiques détaillées aussi loin. Choisis un mois plus récent (les visites des fiches nzonzi, comptées par le site, restent disponibles ci-dessous).':'Statistiques Cloudflare indisponibles pour le moment.'+(message?' ('+message.slice(0,160)+')':'')});
+   return json({configured:true,...base,error:status===401||status===403||/auth|permission|not authorized/i.test(message)?'Cloudflare refuse le jeton API : vérifie qu’il a l’autorisation « Account Analytics : Read » sur ton compte.':old?'Cloudflare ne garde pas les statistiques détaillées aussi loin. Choisis un mois plus récent (les visites des fiches nzonzi, comptées par le site, restent disponibles ci-dessous).':'Statistiques Cloudflare indisponibles pour le moment ('+(message?message.slice(0,160):'réponse '+(status||'absente'))+').'});
   }
-  const a=data?.data?.viewer?.accounts?.[0]||{};
+  const partial=failed.length?'Une partie des statistiques Cloudflare n’a pas pu être chargée ('+(failed[0].message?failed[0].message.slice(0,120):'réponse '+(failed[0].status||'absente'))+').':'';
+  const a=Object.assign({},...parts.map(p=>p.a||{}));
   const num=g=>({visits:Number(g?.sum?.visits)||0,views:Number(g?.count)||0});
   const list=(rows,key)=>(rows||[]).map(r=>({label:String(r.dimensions?.[key]??''),...num(r)}));
   // Morceaux additionnés (même libellé = même ligne), puis triés.
   const merged=(name,key,limit)=>{const all=new Map();windows.forEach((_,i)=>{for(const r of list(a[name+(i?'_'+i:'')],key)){const o=all.get(r.label)||{label:r.label,visits:0,views:0};o.visits+=r.visits;o.views+=r.views;all.set(r.label,o);}});return [...all.values()].sort((x,y)=>y.views-x.views).slice(0,limit);};
   const periodTotal=windows.reduce((t,_,i)=>{const n=num(a['period'+(i?'_'+i:'')]?.[0]);return {visits:t.visits+n.visits,views:t.views+n.views};},{visits:0,views:0});
-  return json({configured:true,...base,at:until,live:num(a.live?.[0]),today:num(a.today?.[0]),livePages:list(a.livePages,'requestPath'),week:num(a.week?.[0]),month:num(a.month?.[0]),periodTotal,
-   days:merged('days','date',62).sort((x,y)=>x.label<y.label?-1:1).map(d=>({date:d.label,visits:d.visits,views:d.views})),
+  return json({configured:true,...base,...(partial?{warning:partial}:{}),at:until,live:num(a.live?.[0]),today:num(a.today?.[0]),livePages:list(a.livePages,'requestPath'),week:num(a.week?.[0]),month:num(a.month?.[0]),periodTotal,
+   days:merged('days',hours24?'datetimeHour':'date',62).sort((x,y)=>x.label<y.label?-1:1).map(d=>({date:d.label,visits:d.visits,views:d.views})),
    pages:merged('pages','requestPath',10),sources:merged('sources','refererHost',12).filter(r=>!/(^|\.)mon-nzonzi\.fr$/.test(r.label)),
    countries:merged('countries','countryName',8),devices:merged('devices','deviceType',5)});
- }catch{return json({configured:true,...base,error:'Statistiques Cloudflare indisponibles pour le moment.'});}
+ }catch(e){return json({configured:true,...base,error:'Statistiques Cloudflare indisponibles pour le moment ('+String(e?.message||'erreur inconnue').slice(0,120)+').'});}
 }
 // Visites des fiches nzonzi (migration 0012), montrées à chaque nzonzi dans son espace. Compteur interne, sans cookie
 // ni traceur : une visite = une personne (adresse IP + navigateur) qui ouvre la fiche, comptée une fois par jour (heure
@@ -232,6 +279,8 @@ const changed=result=>Number(result?.meta?.changes??result?.changes??0);
 async function forgetOldViews(env,day){
  await env.DB.prepare('DELETE FROM profile_view_seen WHERE day < ?').bind(day).run();
  await env.DB.prepare('DELETE FROM site_presence WHERE day < ?').bind(day).run().catch(()=>{});
+ await env.DB.prepare('DELETE FROM signup_funnel_seen WHERE day < ?').bind(day).run().catch(()=>{});
+ await env.DB.prepare('DELETE FROM site_action_seen WHERE day < ?').bind(day).run().catch(()=>{});
  await env.DB.prepare('DELETE FROM profile_view_salts WHERE day < ?').bind(day).run();
 }
 // Sel aléatoire du jour (table profile_view_salts), créé à la première visite du jour ; les données de la veille sont alors effacées.
@@ -254,6 +303,97 @@ const humanPageView=request=>{
 // seulement (pas l'admin, l'espace nzonzi, l'API ni les paiements), sans robots ni préchargements, et pas l'admin
 // connectée (cookie Cloudflare Access). Une personne = une empreinte du jour (sel + IP + navigateur), jamais l'IP.
 const SITE_VISIT_SKIP=/^\/(partenaire|api|stripe|assets|cdn-cgi)(\/|$)/;
+// Provenance d'un visiteur : ?utm_source=… (liens partagés), sinon le site d'où il vient (en-tête Referer), regroupé
+// par réseau ; « Accès direct » sans provenance (lien tapé, favori, beaucoup d'applis comme WhatsApp).
+const SOURCE_NAMES=[[/(^|\.)instagram\.com$|^ig$|^instagram$/,'Instagram'],[/(^|\.)facebook\.com$|(^|\.)fb\.me$|^fb$|^facebook$/,'Facebook'],[/(^|\.)tiktok\.com$|^tiktok$/,'TikTok'],[/(^|\.)snapchat\.com$|^snapchat$/,'Snapchat'],[/(^|\.)whatsapp\.(com|net)$|^wa\.me$|^whatsapp$/,'WhatsApp'],[/^t\.co$|(^|\.)(x|twitter)\.com$|^twitter$|^x$/,'X (Twitter)'],[/(^|\.)linkedin\.com$|^lnkd\.in$|^linkedin$/,'LinkedIn'],[/(^|\.)youtube\.com$|^youtu\.be$|^youtube$/,'YouTube'],[/(^|\.)google\.[a-z.]+$|^google$/,'Google'],[/(^|\.)bing\.com$|^bing$/,'Bing'],[/(^|\.)(duckduckgo\.com|qwant\.com|ecosia\.org)$/,'Autre moteur de recherche'],[/(^|\.)yahoo\.[a-z.]+$/,'Yahoo']];
+// Navigateurs intégrés aux applis : TikTok, Instagram, Facebook… n'envoient souvent pas de Referer, mais se
+// reconnaissent à leur User-Agent (ex. « musical_ly » / « BytedanceWebview » pour TikTok, « Instagram », « FBAN »).
+const IN_APP_NAMES=[[/musical_ly|BytedanceWebview|trill_|TikTok/i,'TikTok'],[/Instagram/,'Instagram'],[/FBAN|FBAV|FB_IAB|FBIOS/,'Facebook'],[/Snapchat/i,'Snapchat'],[/LinkedInApp/i,'LinkedIn'],[/Pinterest/i,'Pinterest'],[/\bWhatsApp\b/i,'WhatsApp']];
+export function inAppSource(userAgent){
+ for(const [test,name] of IN_APP_NAMES)if(test.test(userAgent))return name;
+ return '';
+}
+export function visitSource(request){
+ const url=new URL(request.url);
+ const tagged=(url.searchParams.get('utm_source')||'').trim().toLowerCase().slice(0,60);
+ let host='';
+ try{host=new URL(request.headers.get('Referer')||'').hostname.toLowerCase();}catch{}
+ const raw=tagged||host;
+ if(!raw||/(^|\.)mon-nzonzi\.fr$/.test(raw)||raw===url.hostname)return inAppSource(request.headers.get('User-Agent')||'')||'Accès direct';
+ for(const [test,name] of SOURCE_NAMES)if(test.test(raw))return name;
+ return raw.replace(/^(www|m|l|lm)\./,'').replace(/[^a-z0-9.\-]/g,'').slice(0,60)||'Accès direct';
+}
+// Pays d'un visiteur : code à 2 lettres fourni par Cloudflare (request.cf.country), « XX » s'il est inconnu (T1 = Tor).
+export function visitCountry(request){
+ const c=String(request.cf?.country||'').toUpperCase();
+ return /^[A-Z][A-Z0-9]$/.test(c)&&c!=='T1'?c:'XX';
+}
+// Empreinte du jour d'un visiteur (sel du jour + IP + navigateur), jamais l'IP elle-même.
+async function siteVisitorHash(request,env,day){
+ return familySha256([await daySalt(env,day),request.headers.get('CF-Connecting-IP')||'',request.headers.get('User-Agent')||'','site'].join('|'));
+}
+// Chemin d'une page pour les statistiques : sans « / » final ni paramètres, 120 caractères au plus.
+export function pagePath(pathname){
+ const p=String(pathname||'/').replace(/\/+$/,'')||'/';
+ return p.slice(0,120);
+}
+// Actions des visiteurs (onglet Visites de l'admin). Côté serveur : déduites de la réponse du site (formulaire accepté,
+// compte créé…). Côté navigateur : clics vers WhatsApp, les réseaux, le téléphone ou l'email (POST /suivi).
+export const SITE_ACTIONS={
+ recherche:'Recherche dans l’annuaire (filtres)',fiche:'Ouverture d’une fiche nzonzi',demande:'Demande envoyée à un nzonzi',
+ page_inscription_nzonzi:'Page « S’inscrire comme nzonzi » ouverte',compte_nzonzi:'Compte nzonzi créé',connexion_nzonzi:'Connexion à l’espace nzonzi',
+ compte_famille:'Compte famille créé',connexion_famille:'Connexion à l’espace famille',contact:'Message « Contactez-nous » envoyé',
+ avis:'Avis laissé',paiement:'Paiement commencé (vers Stripe)',
+ whatsapp:'Clic vers WhatsApp',instagram:'Clic vers Instagram',tiktok:'Clic vers TikTok',facebook:'Clic vers Facebook',x:'Clic vers X (Twitter)',
+ telephone:'Clic sur un numéro de téléphone',email:'Clic sur une adresse email'
+};
+const CLIENT_ACTIONS=['whatsapp','instagram','tiktok','facebook','x','telephone','email'];
+const SEARCH_PARAMS=['region','pays','communaute','ethnie','q','langue','ceremonie'];
+// Action déduite d'une requête et de la réponse du site ('' si aucune).
+export function siteActionOf(request,response){
+ const url=new URL(request.url);const path=pagePath(url.pathname);const status=response.status;const to=response.headers.get('Location')||'';
+ if(request.method==='GET'&&status===200){
+  if(path==='/'&&SEARCH_PARAMS.some(k=>url.searchParams.get(k)))return 'recherche';
+  if(/^\/nzonzi\/[a-z0-9-]{1,80}$/.test(path)&&!url.searchParams.has('envoye'))return 'fiche';
+  if(path==='/partenaire/inscription')return 'page_inscription_nzonzi';
+  return '';
+ }
+ if(request.method!=='POST'||status!==303)return '';
+ if(/^\/nzonzi\/[a-z0-9-]{1,80}$/.test(path)&&to.includes('envoye=1'))return 'demande';
+ if(path==='/contact'&&to.includes('envoye=1'))return 'contact';
+ if(path==='/partenaire/inscription'&&to.startsWith('/partenaire/code'))return 'compte_nzonzi';
+ if(path==='/famille/inscription'&&to.startsWith('/famille/code'))return 'compte_famille';
+ if(path==='/partenaire/connexion'&&response.headers.has('Set-Cookie'))return 'connexion_nzonzi';
+ if(path==='/famille/connexion'&&response.headers.has('Set-Cookie'))return 'connexion_famille';
+ if(path.startsWith('/avis/')&&to.startsWith('/avis/'))return 'avis';
+ if(path.startsWith('/reservation/')&&/^https:\/\/[a-z0-9.-]*stripe\.com\//.test(to))return 'paiement';
+ return '';
+}
+export async function recordSiteAction(request,env,action,now=Date.now()){
+ if(!env?.DB||!SITE_ACTIONS[action])return false;
+ const agent=request.headers.get('User-Agent')||'';
+ if(!/^Mozilla\//.test(agent)||BOT_AGENT.test(agent)||/(^|;\s*)CF_Authorization=/.test(request.headers.get('Cookie')||''))return false;
+ try{
+  const day=parisDay(now);const hash=await siteVisitorHash(request,env,day);
+  const fresh=changed(await env.DB.prepare('INSERT OR IGNORE INTO site_action_seen (hash, day, action) VALUES (?, ?, ?)').bind(hash,day,action).run());
+  await env.DB.prepare('INSERT INTO site_actions_daily (day, action, people, total) VALUES (?, ?, ?, 1) ON CONFLICT(day, action) DO UPDATE SET people = people + excluded.people, total = total + 1').bind(day,action,fresh?1:0).run();
+  return true;
+ }catch{return false;}
+}
+// POST /suivi {"a":"whatsapp"} : clic vers un site extérieur, envoyé par le petit script des pages publiques.
+async function siteActionRoute(request,env,url){
+ const none=status=>new Response(null,{status,headers:{'Cache-Control':'no-store'}});
+ if(request.method!=='POST')return none(405);
+ if(request.headers.get('Origin')!==url.origin)return none(403);
+ if(!(request.headers.get('Content-Type')||'').startsWith('application/json'))return none(415);
+ const body=await request.text();if(body.length>100)return none(413);
+ let action;try{({a:action}=JSON.parse(body));}catch{return none(400);}
+ if(!CLIENT_ACTIONS.includes(action))return none(400);
+ await recordSiteAction(request,env,action);
+ return none(204);
+}
+// Script des pages publiques : signale les clics vers WhatsApp, les réseaux, un téléphone ou un email (aucune donnée personnelle).
+export const SITE_ACTION_SCRIPT='<script>document.addEventListener("click",function(e){var a=e.target&&e.target.closest&&e.target.closest("a[href]");if(!a)return;var h=String(a.href||"").toLowerCase(),k="";if(h.indexOf("tel:")===0)k="telephone";else if(h.indexOf("mailto:")===0)k="email";else if(h.indexOf("wa.me/")>-1||h.indexOf("whatsapp.")>-1)k="whatsapp";else if(h.indexOf("instagram.com")>-1)k="instagram";else if(h.indexOf("tiktok.com")>-1)k="tiktok";else if(h.indexOf("facebook.com")>-1||h.indexOf("fb.me")>-1)k="facebook";else if(h.indexOf("//x.com")>-1||h.indexOf("twitter.com")>-1)k="x";if(!k)return;try{fetch("/suivi",{method:"POST",keepalive:true,headers:{"Content-Type":"application/json"},body:JSON.stringify({a:k})}).catch(function(){});}catch(_){}},true);</script>';
 export async function recordSiteVisit(request,env,response,now=Date.now()){
  if(!env?.DB||!humanPageView(request))return false;
  if(!(response.status===200||(response.status===503&&siteClosed(request,env)))||!(response.headers.get('Content-Type')||'').startsWith('text/html'))return false;
@@ -261,10 +401,15 @@ export async function recordSiteVisit(request,env,response,now=Date.now()){
  if(SITE_VISIT_SKIP.test(url.pathname)||/(^|;\s*)CF_Authorization=/.test(request.headers.get('Cookie')||''))return false;
  try{
   const day=parisDay(now);
-  const hash=await familySha256([await daySalt(env,day),request.headers.get('CF-Connecting-IP')||'',request.headers.get('User-Agent')||'','site'].join('|'));
+  const hash=await siteVisitorHash(request,env,day);
   const path=url.pathname.slice(0,200);
   const fresh=changed(await env.DB.prepare('INSERT OR IGNORE INTO site_presence (hash, day, last_at, path) VALUES (?, ?, ?, ?)').bind(hash,day,now,path).run());
   if(!fresh)await env.DB.prepare('UPDATE site_presence SET last_at = ?, path = ? WHERE hash = ?').bind(now,path,hash).run();
+  else{
+   await env.DB.prepare('INSERT INTO site_sources_daily (day, source, visitors) VALUES (?, ?, 1) ON CONFLICT(day, source) DO UPDATE SET visitors = visitors + 1').bind(day,visitSource(request)).run().catch(()=>{});
+   await env.DB.prepare('INSERT INTO site_countries_daily (day, country, visitors) VALUES (?, ?, 1) ON CONFLICT(day, country) DO UPDATE SET visitors = visitors + 1').bind(day,visitCountry(request)).run().catch(()=>{});
+  }
+  await env.DB.prepare('INSERT INTO site_pages_daily (day, path, views, entries) VALUES (?, ?, 1, ?) ON CONFLICT(day, path) DO UPDATE SET views = views + 1, entries = entries + excluded.entries').bind(day,pagePath(url.pathname),fresh?1:0).run().catch(()=>{});
   await env.DB.prepare('INSERT INTO site_visits_daily (day, visitors, views) VALUES (?, ?, 1) ON CONFLICT(day) DO UPDATE SET visitors = visitors + excluded.visitors, views = views + 1').bind(day,fresh?1:0).run();
   return true;
  }catch{return false;}
@@ -280,6 +425,106 @@ export async function siteLiveVisits(env,now=Date.now()){
   const today=days.find(d=>d.day===day)||{visitors:0,views:0};
   return {at:new Date(now).toISOString(),date:day,active:Number(active?.n)||0,activePages:pages.map(p=>({path:p.path,visitors:Number(p.n)||0})),today:{date:day,visitors:Number(today.visitors)||0,views:Number(today.views)||0},days:days.map(d=>({date:d.day,visitors:Number(d.visitors)||0,views:Number(d.views)||0})).reverse()};
  }catch{return null;}
+}
+// Suivi des inscriptions nzonzi (migration 0018), bloc « Inscriptions » de l'onglet Nzonzi de l'admin. Sans cookie, comme le
+// compteur du site : une personne = une empreinte du jour (sel + IP + navigateur), jamais l'IP, effacée le lendemain.
+// Étapes anonymes comptées une fois par personne et par jour : page (ouvre /partenaire/inscription), debut (premier champ
+// rempli, signalé par la page), erreur (envoi refusé). La suite (compte, code, profil) se lit dans les comptes nzonzi.
+// Ni robots, ni préchargements, ni l'admin connectée (cookie Cloudflare Access).
+const SIGNUP_STEPS=['page','debut','erreur'];
+export const SIGNUP_FUNNEL_FROM='2026-12-16';
+export async function recordSignupStep(request,env,step,now=Date.now()){
+ if(!env?.DB||!SIGNUP_STEPS.includes(step))return false;
+ const agent=request.headers.get('User-Agent')||'';
+ if(!/^Mozilla\//.test(agent)||BOT_AGENT.test(agent)||/prefetch|prerender/i.test((request.headers.get('Sec-Purpose')||'')+(request.headers.get('Purpose')||'')))return false;
+ if(/(^|;\s*)CF_Authorization=/.test(request.headers.get('Cookie')||''))return false;
+ try{
+  const day=parisDay(now);
+  const hash=await familySha256([await daySalt(env,day),request.headers.get('CF-Connecting-IP')||'',agent,'inscription'].join('|'));
+  if(!changed(await env.DB.prepare('INSERT OR IGNORE INTO signup_funnel_seen (hash, step, day) VALUES (?, ?, ?)').bind(hash,step,day).run()))return false;
+  await env.DB.prepare('INSERT INTO signup_funnel_daily (day, step, people) VALUES (?, ?, 1) ON CONFLICT(day, step) DO UPDATE SET people = people + 1').bind(day,step).run();
+  return true;
+ }catch{return false;}
+}
+// Étapes vues par le Worker lui-même : page d'inscription affichée (200), envoi refusé (400).
+async function recordSignupPage(request,env,response){
+ const path=new URL(request.url).pathname.replace(/\/$/,'');
+ if(path!=='/partenaire/inscription')return false;
+ if(request.method==='GET'&&response.status===200)return recordSignupStep(request,env,'page');
+ if(request.method==='POST'&&response.status===400)return recordSignupStep(request,env,'erreur');
+ return false;
+}
+// POST /partenaire/suivi {"etape":"debut"} : premier champ rempli sur la page d'inscription (anonyme).
+// {"etape":"profil"} : premier champ rempli dans le formulaire de profil par un nzonzi connecté qui n'a pas encore envoyé de profil.
+async function signupTrackRoute(request,env,url){
+ const none=status=>new Response(null,{status,headers:{'Cache-Control':'no-store'}});
+ if(request.method!=='POST')return none(405);
+ if(request.headers.get('Origin')!==url.origin)return none(403);
+ if(!(request.headers.get('Content-Type')||'').startsWith('application/json'))return none(415);
+ const body=await request.text();if(body.length>100)return none(413);
+ let step;try{({etape:step}=JSON.parse(body));}catch{return none(400);}
+ if(!env.DB)return none(204);
+ if(step==='debut'){await recordSignupStep(request,env,'debut');return none(204);}
+ if(step==='profil'){
+  const session=await nzonziSession(request,env);if(!session)return none(401);
+  try{await env.DB.prepare('UPDATE nzonzi_accounts SET profile_started_at = ? WHERE id = ? AND profile_started_at IS NULL AND NOT EXISTS (SELECT 1 FROM nzozi_profiles p WHERE p.user_id = nzonzi_accounts.id)').bind(new Date().toISOString(),session.id).run();}catch{}
+  return none(204);
+ }
+ return none(400);
+}
+// Entonnoir pour l'admin (/api/admin/inscriptions?periode=7|30|tout). Les comptes de l'équipe (NZOZI_ADMIN_EMAILS) sont exclus.
+// abandons : comptes créés sans profil envoyé, avec l'étape où la personne s'est arrêtée et les relances déjà envoyées.
+export async function adminSignupsApi(request,env,url,now=Date.now()){
+ if(request.method!=='GET')return json({error:'Méthode non autorisée.'},405);
+ if(!env.DB)return json({error:'Base de données indisponible.'},503);
+ const period=['7','30','tout'].includes(url.searchParams.get('periode'))?url.searchParams.get('periode'):'30';
+ const today=parisDay(now);
+ const fromDay=period==='tout'?'':new Date(Date.parse(today+'T00:00:00Z')-(Number(period)-1)*864e5).toISOString().slice(0,10);
+ const fromIso=fromDay?new Date(parisMidnight(fromDay)).toISOString():'';
+ try{
+  const {results:steps}=await env.DB.prepare('SELECT step, SUM(people) AS n FROM signup_funnel_daily WHERE day >= ? GROUP BY step').bind(fromDay).all();
+  const step=name=>Number(steps.find(r=>r.step===name)?.n)||0;
+  const team=emailSet(env.NZOZI_ADMIN_EMAILS);
+  const {results}=await env.DB.prepare(`SELECT a.id, a.name, a.email, a.created_at, a.verified_at, a.profile_started_at, p.user_id IS NOT NULL AS has_profile, p.published_json IS NOT NULL AS published,
+   (SELECT COUNT(*) FROM followup_mails f WHERE f.ref = a.id AND f.kind LIKE 'signup-%') AS reminders
+   FROM nzonzi_accounts a LEFT JOIN nzozi_profiles p ON p.user_id = a.id WHERE a.created_at >= ? ORDER BY a.created_at DESC LIMIT 2000`).bind(fromIso).all();
+  const accounts=results.filter(a=>!team.has(String(a.email).toLowerCase()));
+  const verified=accounts.filter(a=>a.verified_at);
+  const sent=accounts.filter(a=>a.has_profile);
+  return json({period,from:fromDay||null,trackedFrom:SIGNUP_FUNNEL_FROM,
+   steps:{page:step('page'),debut:step('debut'),erreur:step('erreur'),comptes:accounts.length,confirmes:verified.length,profilCommence:verified.filter(a=>a.has_profile||a.profile_started_at).length,profilEnvoye:sent.length,enLigne:sent.filter(a=>a.published).length},
+   abandons:accounts.filter(a=>!a.has_profile).slice(0,300).map(a=>({name:a.name,email:a.email,createdAt:a.created_at,stage:!a.verified_at?'code':a.profile_started_at?'profil-commence':'profil-vide',profileStartedAt:a.profile_started_at||null,reminders:Number(a.reminders)||0}))});
+ }catch{return json({error:'Suivi des inscriptions indisponible.'},503);}
+}
+// Chiffres du widget iPhone de la propriétaire (/widget/chiffres.json). Adresse publique, car un widget ne peut pas se
+// connecter à Cloudflare Access : elle ne donne donc que des totaux. Jamais de nom, email, ville, date, message ni montant.
+// Demandes comptées à partir du 15/12/2026 à 0 h (Paris) : celles d'avant étaient des tests de la propriétaire. Les demandes
+// envoyées avec une adresse de l'équipe (NZOZI_ADMIN_EMAILS) sont aussi des tests. Rien n'est supprimé de la base.
+const WIDGET_REQUESTS_FROM='2026-12-14T23:00:00.000Z';
+export async function widgetStats(env,now=Date.now(),countFrom=WIDGET_REQUESTS_FROM){
+ const site=await siteLiveVisits(env,now);
+ const day=parisDay(now);const start=Date.parse(day+'T00:00:00Z');const dayAt=n=>new Date(start-n*864e5).toISOString().slice(0,10);
+ const since=d=>new Date(parisMidnight(d)).toISOString();
+ const n=async(sql,...args)=>Number((await env.DB.prepare(sql).bind(...args).first())?.n)||0;
+ const team=[...emailSet(env.NZOZI_ADMIN_EMAILS)];
+ const requests="SELECT COUNT(*) AS n FROM contact_requests WHERE status != 'pending' AND created_at >= ?"+(team.length?' AND lower(trim(family_email)) NOT IN ('+team.map(()=>'?').join(',')+')':'');
+ const asked=(sql,...args)=>n(requests+sql,countFrom,...team,...args);
+ const byDay=new Map((site?.days||[]).map(d=>[d.date,d.visitors]));
+ return {
+  v:1,
+  demandes:{aujourdhui:await asked(' AND created_at >= ?',since(day)),semaine:await asked(' AND created_at >= ?',since(dayAt(6))),mois:await asked(' AND created_at >= ?',since(day.slice(0,7)+'-01')),sansReponse:await asked(' AND read_at IS NULL AND created_at < ?',new Date(now-2*864e5).toISOString())},
+  nzonzi:{enLigne:await n('SELECT COUNT(*) AS n FROM nzozi_profiles WHERE published_json IS NOT NULL'),aValider:await n("SELECT COUNT(*) AS n FROM nzozi_profiles WHERE status = 'pending'")},
+  visiteurs:site?{aujourdhui:site.today.visitors,jours:Array.from({length:7},(_,i)=>byDay.get(dayAt(6-i))||0)}:null,
+ };
+}
+async function widgetRoute(request,env){
+ if(!['GET','HEAD'].includes(request.method))return json({error:'Méthode non autorisée.'},405);
+ if(!env.DB)return json({error:'Base de données indisponible.'},503);
+ try{
+  const response=json(await widgetStats(env));
+  response.headers.set('Cache-Control','public, max-age=60');response.headers.set('X-Robots-Tag','noindex, nofollow');
+  return request.method==='HEAD'?new Response(null,response):response;
+ }catch{return json({error:'Chiffres indisponibles.'},503);}
 }
 export async function recordProfileView(request,env,slug,now=Date.now()){
  if(!env?.DB||request.method!=='GET')return false;
@@ -341,7 +586,8 @@ export function analyticsBeacon(env){
  return /^[0-9a-f]{32}$/i.test(token)?`<script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "${token}"}'></script>`:'';
 }
 async function withWebAnalytics(request,env,response){
- const beacon=analyticsBeacon(env);
+ const path0=new URL(request.url).pathname;
+ const beacon=(env?.DB&&!SITE_VISIT_SKIP.test(path0)?SITE_ACTION_SCRIPT:'')+analyticsBeacon(env);
  if(!beacon||request.method!=='GET'||(response.status!==200&&!(response.status===503&&siteClosed(request,env)))||!(response.headers.get('Content-Type')||'').startsWith('text/html'))return response;
  const path=new URL(request.url).pathname;
  if(path.startsWith('/partenaire/admin'))return response;
@@ -374,17 +620,19 @@ const app = {
 // Suivi des nzonzi (worker/followup.js) : rappels d'inscription, demandes sans réponse, rappels de cérémonie, résumé du lundi.
 // Réservations payantes : versements, emails de solde et de confirmation (sans effet si Stripe n'est pas configuré).
 async scheduled(event,env,ctx){await background(ctx,sendReviewInvitations(env));if(env.DB)await background(ctx,forgetOldViews(env,parisDay()));await background(ctx,bookingsCron(env,undefined,Date.now(),ctx));await background(ctx,nzonziFollowupCron(env));await background(ctx,familyFollowupCron(env));},
-async fetch(request,env,ctx){const response=await app.route(request,env,ctx);await background(ctx,recordSiteVisit(request,env,response));return withSecurityHeaders(await withTracking(request,env,await withWebAnalytics(request,env,response)));},
+// Langue : /langue/nl ou /langue/fr mémorise le choix ; les pages sont traduites à la sortie (worker/i18n.js).
+async fetch(request,env,ctx){const choice=languageRoute(request);if(choice)return withSecurityHeaders(choice);const response=await app.route(request,env,ctx);await background(ctx,recordSiteVisit(request,env,response));{const action=siteActionOf(request,response);if(action)await background(ctx,recordSiteAction(request,env,action));}await background(ctx,recordSignupPage(request,env,response));return withSecurityHeaders(await withWebAnalytics(request,env,await localize(request,await withTracking(request,env,response))));},
 async route(request,env,ctx){
  const url=new URL(request.url);
  if(url.pathname==='/favicon.ico')return new Response(null,{status:301,headers:{Location:'/assets/favicon.png','Cache-Control':'public, max-age=86400'}});const readApi=url.pathname==='/api/demandes';const photo=url.pathname==='/api/photo';const api=url.pathname==='/api/profil';const profileView=url.pathname==='/partenaire/profil'||url.pathname==='/partenaire/profil/';const partner=url.pathname==='/partenaire'||url.pathname==='/partenaire/'||profileView;
- const adminView=url.pathname==='/partenaire/admin';const reviewsApiPath=url.pathname==='/api/admin/avis';const paymentsAdminPath=url.pathname==='/api/admin/paiements';const familiesAdminPath=url.pathname==='/api/admin/familles';const visitsAdminPath=url.pathname==='/api/admin/visites';const adminPhotoPath=url.pathname==='/api/admin/photo';const adminApiPath=url.pathname==='/api/admin/profils'||adminPhotoPath||reviewsApiPath||paymentsAdminPath||familiesAdminPath||visitsAdminPath;
+ const adminView=url.pathname==='/partenaire/admin';const reviewsApiPath=url.pathname==='/api/admin/avis';const paymentsAdminPath=url.pathname==='/api/admin/paiements';const familiesAdminPath=url.pathname==='/api/admin/familles';const visitsAdminPath=url.pathname==='/api/admin/visites';const signupsAdminPath=url.pathname==='/api/admin/inscriptions';const adminPhotoPath=url.pathname==='/api/admin/photo';const adminApiPath=url.pathname==='/api/admin/profils'||adminPhotoPath||reviewsApiPath||paymentsAdminPath||familiesAdminPath||visitsAdminPath||signupsAdminPath;
  const messagesApi=url.pathname==='/api/messages';
  const paymentsApi=url.pathname==='/api/reservations'||url.pathname==='/api/paiements/stripe'||messagesApi;
  // Pages publiques des réservations (lien personnel de la famille) et webhook Stripe (signé) : hors de Cloudflare Access.
  // Avant l'ouverture : page « Bientôt disponible » à la place de l'accueil, des fiches, de la FAQ et d'« À propos ».
  // Photo publique d'un nzonzi (validée par l'admin), affichée dans l'annuaire et sur sa fiche.
  const photoMatch=url.pathname.match(/^\/photo\/nzonzi\/([^/]+)$/);if(photoMatch)return publicPhoto(request,env,photoMatch[1],url.searchParams.get('v'));
+ if(url.pathname==='/widget/chiffres.json')return widgetRoute(request,env);
  if(siteClosed(request,env))return comingSoonResponse(request);
  if(url.pathname==='/stripe/webhook')return stripeWebhook(request,env,ctx);
  if(url.pathname.startsWith('/reservation/'))return bookingRoute(request,env,url.pathname.slice(13),ctx);
@@ -396,6 +644,10 @@ async route(request,env,ctx){
  if(NZONZI_AUTH_PATHS.includes(authPath))return nzonziAuthRoute(request,env,authPath);
  // Désinscription du bilan du mois et des relances (lien personnel dans ces emails, sans connexion).
  if(url.pathname==='/partenaire/emails')return nzonziEmailsRoute(request,env,url);
+ // Suivi des inscriptions : premier champ rempli (page d'inscription, formulaire de profil). Sans cookie ni donnée personnelle.
+ if(url.pathname==='/partenaire/suivi')return signupTrackRoute(request,env,url);
+ // Clics vers WhatsApp, réseaux, téléphone, email (statistiques de l'admin, sans donnée personnelle).
+ if(url.pathname==='/suivi')return siteActionRoute(request,env,url);
  if(adminView||adminApiPath){
   const id=request.headers.get('oai-authenticated-user-id');const email=(request.headers.get('oai-authenticated-user-email')||'').trim().toLowerCase();
   if(!id||!email)return adminApiPath?json({error:'Connexion requise.'},401):page(spaceGatePage('login'),401,true);
@@ -404,6 +656,7 @@ async route(request,env,ctx){
   if(paymentsAdminPath)return adminPaymentsApi(request,env,url,ctx);
   if(familiesAdminPath)return adminFamiliesApi(request,env);
  if(visitsAdminPath)return adminVisitsApi(request,env);
+  if(signupsAdminPath)return adminSignupsApi(request,env,url);
   // Photo envoyée par un nzonzi, pour la vérifier avant de valider son profil.
   // Photo d'un nzonzi : l'admin peut la voir, l'ajouter, la changer ou la retirer (inscription assistée).
   if(adminPhotoPath){const userId=url.searchParams.get('user')||'';if(!userId||userId.length>200)return json({error:'Requête invalide.'},400);if(request.method!=='GET'){if(!env.DB)return json({error:'Base de données indisponible.'},503);if(!await env.DB.prepare('SELECT 1 AS found FROM nzozi_profiles WHERE user_id = ?').bind(userId).first())return json({error:'Profil introuvable.'},404);}return photoRoute(request,env,url,userId);}
