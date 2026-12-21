@@ -1,22 +1,29 @@
-// Langues du site : le français reste la langue par défaut ; le visiteur peut choisir le néerlandais
-// (visiteurs de Belgique néerlandophone).
+// Langues du site : le français reste la langue par défaut ; le visiteur peut choisir l'anglais,
+// l'allemand ou le néerlandais (visiteurs du Royaume-Uni, d'Allemagne, de Suisse, de Belgique…).
 //
 // Les pages sont toujours écrites en français dans le code. Quand le visiteur a choisi une autre langue
-// (cookie mnz_langue, posé par /langue/nl), la page HTML est traduite juste avant d'être envoyée,
-// à partir du dictionnaire français → néerlandais de worker/neerlandais.js. Une phrase absente du
-// dictionnaire reste en français : rien ne casse si une traduction manque.
-// Un navigateur réglé en néerlandais voit une proposition « Ook in het Nederlands » (jamais de bascule forcée).
+// (cookie mnz_langue, posé par /langue/en, /langue/de ou /langue/nl), la page HTML est traduite juste avant
+// d'être envoyée, à partir du dictionnaire de la langue (worker/anglais.js, allemand.js, neerlandais.js).
+// Une phrase absente du dictionnaire reste en français : rien ne casse si une traduction manque.
+// Un navigateur réglé dans l'une de ces langues voit une proposition dans sa langue (jamais de bascule forcée).
 //
 // Ce qui est traduit : le texte entre les balises, les blocs avec mise en forme (<p>… <strong>…</strong> …</p>),
 // les attributs visibles (placeholder, aria-label, title, alt, meta description), les textes des scripts
 // de la page et les messages d'erreur renvoyés en JSON. L'espace admin reste en français.
-// Ajouter une langue (ex. lingala) : un dictionnaire de plus dans LANGUAGES et un lien dans languageSwitch.
+// Ajouter une langue (ex. lingala) : un dictionnaire de plus dans LANGUAGES et dans scripts/bundle-worker.mjs.
+import { anglais } from './anglais.js';
+import { allemand } from './allemand.js';
 import { neerlandais } from './neerlandais.js';
 
 export const LANGUAGE_COOKIE = 'mnz_langue';
-const LANGUAGES = { nl: { name: 'Nederlands', dictionary: neerlandais } };
-// Langue mesurée par l'outil de collecte (scripts/i18n-collecte.mjs).
-const AUDIT_LANGUAGE = 'nl';
+// Ordre du sélecteur. suggest : proposition écrite directement dans la langue (jamais montrée en français).
+const LANGUAGES = {
+  en: { name: 'English', dictionary: anglais, suggest: { label: 'Language choice', text: 'This website is also available in <strong>English</strong>.', action: 'View in English' } },
+  de: { name: 'Deutsch', dictionary: allemand, suggest: { label: 'Sprachauswahl', text: 'Diese Website ist auch auf <strong>Deutsch</strong> verfügbar.', action: 'Auf Deutsch ansehen' } },
+  nl: { name: 'Nederlands', dictionary: neerlandais, suggest: { label: 'Taalkeuze', text: 'Deze website is ook beschikbaar in het <strong>Nederlands</strong>.', action: 'Bekijk in het Nederlands' } },
+};
+// Langue mesurée par l'outil de collecte (scripts/i18n-collecte.mjs), néerlandais sauf choix contraire (MNZ_I18N_LANGUE).
+const auditLanguage = () => LANGUAGES[globalThis.__mnzI18nLanguage] ? globalThis.__mnzI18nLanguage : 'nl';
 const SPACES = /\s+/g;
 const normalizeKey = value => String(value).replace(SPACES, ' ').trim();
 const compiled = new Map();
@@ -66,21 +73,26 @@ function lookup(table, raw, depth = 0) {
       const t = table.exact.get(month.toLowerCase());
       if (t == null) return whole;
       dated = true;
-      return before + (month[0] === month[0].toUpperCase() && month[0] !== month[0].toLowerCase() ? t[0].toUpperCase() + t.slice(1) : t) + after;
+      return dayNumber(before, table) + (month[0] === month[0].toUpperCase() && month[0] !== month[0].toLowerCase() ? t[0].toUpperCase() + t.slice(1) : t) + after;
     });
     if (dated) return out;
   }
   return null;
 }
+// Jour du mois : « 1er » → « 1 », ou « 12. » si le dictionnaire écrit les jours avec un point (clé « 1er » : « 1. », en allemand).
+function dayNumber(before, table) {
+  const day = /^\d+/.exec(before);
+  return day ? day[0] + (table.exact.get('1er') === '1.' ? '. ' : ' ') : before;
+}
 const MONTHS = 'janvier|février|mars|avril|mai|juin|juillet|août|septembre|octobre|novembre|décembre|janv\\.|févr\\.|avr\\.|juil\\.|sept\\.|oct\\.|nov\\.|déc\\.';
 const DATE_RE = new RegExp(`(\\d{1,2}(?:er)? |^)(${MONTHS})((?= \\d{4})|(?=[ ,:)]|$))`, 'gi');
 // Segments rencontrés sans traduction (outil scripts/i18n-collecte.mjs, jamais actif en production).
-const NEVER = new Set(['Français', 'Nederlands', 'Mon Nzonzi', 'Nzonzi', 'nzonzi', 'Blog', 'FAQ', 'Instagram', '@monnzonzi', 'Langue · Taal', 'OK', 'Stripe', 'TikTok', 'WhatsApp', 'Facebook']);
+const NEVER = new Set(['Français', 'English', 'Deutsch', 'Nederlands', 'Mon Nzonzi', 'Nzonzi', 'nzonzi', 'Blog', 'FAQ', 'Instagram', '@monnzonzi', 'Langue · Language', 'OK', 'Stripe', 'TikTok', 'WhatsApp', 'Facebook']);
 function missed(key, kind) {
   const set = globalThis.__mnzI18nMisses;
   if (NEVER.has(normalizeKey(key))) return;
   // Morceau d'une phrase déjà traduite (bloc traduit d'un tenant) : rien ne manque.
-  if (globalThis.__mnzI18nValues === undefined) globalThis.__mnzI18nValues = Object.values(LANGUAGES[AUDIT_LANGUAGE].dictionary).join('\u0001');
+  if (globalThis.__mnzI18nValues === undefined) globalThis.__mnzI18nValues = Object.values(LANGUAGES[auditLanguage()].dictionary).join('\u0001');
   if (globalThis.__mnzI18nValues.includes(normalizeKey(key))) return;
   if (set && /[A-Za-zÀ-ÿ]/.test(key) && !/^[\w.+-]+@[\w.-]+$/.test(key)) set.add(kind + '\t' + (globalThis.__mnzI18nPath || '') + '\t' + normalizeKey(key));
 }
@@ -96,6 +108,9 @@ const ATTRS = /\s(placeholder|aria-label|title|alt|content|data-label|data-confi
 const JS_STRING = /'((?:[^'\\\n]|\\.)*)'|"((?:[^"\\\n]|\\.)*)"|`((?:[^`\\$]|\\.)*)`/g;
 
 function translateMarkup(html, table, audit) {
+  // Listes déroulantes : sans attribut value, c'est le texte affiché qui est envoyé. On y garde donc le français,
+  // sinon la région ou le lieu traduits (« Antwerp », « Festsaal »…) seraient refusés ou introuvables.
+  html = html.replace(/<option((?:\s+(?:selected|disabled))*)>([^<>"]*)<\/option>/g, (whole, attrs, text) => `<option value="${text.trim()}"${attrs}>${text}</option>`);
   // Blocs avec mise en forme : traduits d'un seul tenant pour garder le sens de la phrase.
   html = html.replace(BLOCK_RE, (whole, tag, attrs = '', inner) => {
     if (!INLINE.test(inner) || OTHER_TAG.test(inner)) return whole;
@@ -129,8 +144,10 @@ function translateMarkup(html, table, audit) {
   });
 }
 function translateScript(code, table, audit) {
-  return code.replace(JS_STRING, (whole, single, double, back) => {
+  return code.replace(JS_STRING, (whole, single, double, back, offset) => {
     const value = single ?? double ?? back;
+    // Comparaison avec la valeur d'un champ (« venue.value === 'Salle de réception' ») : la valeur reste en français.
+    if (/[=!]==?\s*$/.test(code.slice(Math.max(0, offset - 6), offset))) return whole;
     if (!value || !/[A-Za-zÀ-ÿ]{2}/.test(value) || !/[ ’'éèàùç]/.test(value) || /^[\w./#?=&-]+$/.test(value)) return whole;
     // Les petits morceaux de HTML écrits dans les scripts sont traduits comme du HTML.
     if (/<[a-z][^>]*>/i.test(value)) return whole.replace(value, () => translateMarkup(value, table, audit));
@@ -154,7 +171,7 @@ export function translateText(text, dictionary) {
   return lookup(compile(dictionary), text) ?? text;
 }
 
-// Langue enregistrée par le visiteur (cookie) : 'fr', 'nl'… ou null s'il n'a jamais choisi.
+// Langue enregistrée par le visiteur (cookie) : 'fr', 'en', 'de', 'nl' ou null s'il n'a jamais choisi.
 function chosenLanguage(request) {
   const m = (request.headers.get('Cookie') || '').match(new RegExp('(?:^|;\\s*)' + LANGUAGE_COOKIE + '=([a-z]{2})'));
   return m && (m[1] === 'fr' || LANGUAGES[m[1]]) ? m[1] : null;
@@ -192,10 +209,12 @@ export function languageRoute(request) {
   return new Response(null, { status: 303, headers: { Location: back, 'Set-Cookie': cookie, 'Cache-Control': 'private, no-store' } });
 }
 // Sélecteur de langue (bandeau en haut de chaque page) : chaque langue écrite dans sa propre langue.
-export const languageSwitch = `<nav class="lang-switch" aria-label="Langue · Taal"><div class="shell"><span class="lang-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.6 2.5 4 5.5 4 9s-1.4 6.5-4 9c-2.6-2.5-4-5.5-4-9s1.4-6.5 4-9z"/></svg></span><a href="/langue/fr" lang="fr" hreflang="fr" aria-current="true">Français</a><a href="/langue/nl" lang="nl" hreflang="nl">Nederlands</a></div></nav>`;
-// Proposition affichée sous le sélecteur quand le navigateur est en néerlandais et que rien n'a été choisi.
-// Écrite directement en néerlandais (elle n'est jamais montrée en français).
-export const dutchSuggestion = `<aside class="lang-suggest" lang="nl" aria-label="Taalkeuze"><div class="shell"><p>Deze website is ook beschikbaar in het <strong>Nederlands</strong>.</p><span class="lang-suggest-actions"><a class="btn" href="/langue/nl" hreflang="nl">Bekijk in het Nederlands</a><a class="link" href="/langue/fr" hreflang="fr" lang="fr">Rester en français</a></span></div></aside>`;
+export const languageSwitch = `<nav class="lang-switch" aria-label="Langue · Language"><div class="shell"><span class="lang-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.6 2.5 4 5.5 4 9s-1.4 6.5-4 9c-2.6-2.5-4-5.5-4-9s1.4-6.5 4-9z"/></svg></span><a href="/langue/fr" lang="fr" hreflang="fr" aria-current="true">Français</a>${Object.entries(LANGUAGES).map(([code, { name }]) => `<a href="/langue/${code}" lang="${code}" hreflang="${code}">${name}</a>`).join('')}</div></nav>`;
+// Proposition affichée sous le sélecteur quand le navigateur est réglé dans une autre langue du site et que rien n'a été choisi.
+const languageSuggestion = lang => {
+  const { label, text, action } = LANGUAGES[lang].suggest;
+  return `<aside class="lang-suggest" lang="${lang}" aria-label="${label}"><div class="shell"><p>${text}</p><span class="lang-suggest-actions"><a class="btn" href="/langue/${lang}" hreflang="${lang}">${action}</a><a class="link" href="/langue/fr" hreflang="fr" lang="fr">Rester en français</a></span></div></aside>`;
+};
 function markCurrent(html, lang) {
   return html.replace(languageSwitch, () => languageSwitch
     .replace(' aria-current="true">Français', '>Français')
@@ -211,22 +230,22 @@ export async function localize(request, response) {
   const lang = requestLanguage(request);
   if (audit) globalThis.__mnzI18nPath = path;
   if (skipTranslation(path) || request.method === 'HEAD' || !response.body) return response;
-  const suggest = !lang && !audit && type.startsWith('text/html') && !chosenLanguage(request) && LANGUAGES[browserLanguage(request)];
+  const suggest = !lang && !audit && type.startsWith('text/html') && !chosenLanguage(request) && LANGUAGES[browserLanguage(request)] && browserLanguage(request);
   if (suggest) {
-    // Navigateur en néerlandais, aucun choix enregistré : proposition sous le sélecteur, page laissée en français.
+    // Navigateur réglé dans une autre langue du site, aucun choix enregistré : proposition sous le sélecteur, page laissée en français.
     const html = await response.text();
-    const out = new Response(html.includes(languageSwitch) ? html.replace(languageSwitch, () => languageSwitch + dutchSuggestion) : html, response);
+    const out = new Response(html.includes(languageSwitch) ? html.replace(languageSwitch, () => languageSwitch + languageSuggestion(suggest)) : html, response);
     out.headers.append('Vary', 'Accept-Language');
     return out;
   }
   if (!lang && !audit) return response;
   // En mode collecte (sans langue choisie), on mesure ce qui manque au dictionnaire sans rien changer.
-  const dictionary = LANGUAGES[lang || AUDIT_LANGUAGE].dictionary;
+  const dictionary = LANGUAGES[lang || auditLanguage()].dictionary;
   if (type.startsWith('text/html')) {
     const html = await response.text();
-    let out = translateHtml(html, dictionary, audit);
+    // La langue actuelle est marquée avant la traduction (le libellé du sélecteur est lui aussi traduit).
+    const out = translateHtml(lang ? markCurrent(html, lang) : html, dictionary, audit).replace(/<html lang="fr">/, `<html lang="${lang}">`);
     if (!lang) return new Response(html, response);
-    out = markCurrent(out.replace(/<html lang="fr">/, `<html lang="${lang}">`), lang);
     const translated = new Response(out, response);
     translated.headers.set('Content-Language', lang);
     translated.headers.append('Vary', 'Cookie');
