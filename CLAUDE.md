@@ -15,7 +15,7 @@ Continuer un prototype français qui met en relation familles et nzonzi, porte-p
 
 ## Architecture
 Cloudflare Worker ES module, JavaScript natif, HTML/CSS/JS générés dans les modules. Aucun framework frontend ni dépendance npm déclaré. DB : D1, binding DB. Photos : R2, binding BUCKET.
-Entrée : projet/worker/index.js (Cloudflare : projet/cloudflare/entry.js, voir projet/DEPLOIEMENT.md). Catalogue, thème et animations : projet/worker/catalog.js. Articles du blog : projet/worker/blog.js (inséré dans catalog.js au build). Emails de suivi des nzonzi : projet/worker/followup.js. Langues (français par défaut ; anglais, allemand ou néerlandais au choix) : projet/worker/i18n.js + dictionnaires projet/worker/anglais.js, allemand.js et neerlandais.js (toute phrase ajoutée à l’un doit l’être aux trois, emails compris : exports …Emails en fin de fichier) ; phrases manquantes : MNZ_I18N_LANGUE=en node scripts/i18n-collecte.mjs (en, de ou nl). Assemblage : projet/scripts/bundle-worker.mjs. Sortie : projet/dist/server/index.js.
+Entrée : projet/worker/index.js (Cloudflare : projet/cloudflare/entry.js, voir projet/DEPLOIEMENT.md). Catalogue, thème et animations : projet/worker/catalog.js. Articles du blog : projet/worker/blog.js (inséré dans catalog.js au build). Emails de suivi des nzonzi : projet/worker/followup.js. « Ma préparation » (étapes et rendez-vous de l’espace famille) : projet/worker/preparation.js. Langues (français par défaut ; anglais, allemand ou néerlandais au choix) : projet/worker/i18n.js + dictionnaires projet/worker/anglais.js, allemand.js et neerlandais.js (toute phrase ajoutée à l’un doit l’être aux trois, emails compris : exports …Emails en fin de fichier) ; phrases manquantes : MNZ_I18N_LANGUE=en node scripts/i18n-collecte.mjs (en, de ou nl). Assemblage : projet/scripts/bundle-worker.mjs. Sortie : projet/dist/server/index.js.
 
 ## Construction et vérification
 Depuis projet/, avec Bash et Node.js 24 (v24.22.1 utilisée pour cet export) :
@@ -32,6 +32,7 @@ node scripts/check-blog.mjs
 node scripts/check-reviews.mjs
 node scripts/check-payments.mjs
 node scripts/check-family.mjs
+node scripts/check-preparation.mjs
 node scripts/check-nzonzi-account.mjs
 node scripts/check-visits.mjs
 node scripts/check-widget.mjs

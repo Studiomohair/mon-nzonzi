@@ -1,5 +1,6 @@
 import { CEREMONY_TYPES, PAYMENT_RULES, catalogHeaders, ceremonyDates, escapeHtml, formatDate, icon, layout, mailButton, mailColors, mailEnabled, paymentsPublic, rememberLanguage, sendMail } from './catalog.js';
 import { chosenLanguage } from './i18n.js';
+import { familyPlans, findPlan, forgetPreparation, mainPlan, prepAction, prepCard, prepMain, rdvAction, rdvMain } from './preparation.js';
 
 // ——— Compte famille (29/11/2026) ———
 // Une famille crée son compte (email + mot de passe) pour envoyer une demande à un nzonzi.
@@ -26,7 +27,7 @@ const FAMILY_DAY_MS = 24 * 3600 * 1000;
 const familyHeaders = () => ({ ...catalogHeaders, 'X-Robots-Tag': 'noindex, nofollow' });
 export const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 // Pages où l'on revient après la connexion (aucune adresse extérieure).
-const nextPattern = /^\/(?:nzonzi\/[a-z0-9-]{1,120}|famille(?:\/profil)?|reservation\/[A-Za-z0-9_-]{20,60}|echange\/[A-Za-z0-9_-]{20,60})$/;
+const nextPattern = /^\/(?:nzonzi\/[a-z0-9-]{1,120}|famille(?:\/profil|\/preparation(?:\/rendez-vous)?)?|reservation\/[A-Za-z0-9_-]{20,60}|echange\/[A-Za-z0-9_-]{20,60})$/;
 
 export const familyChanges = result => Number(result?.meta?.changes ?? result?.changes ?? 0);
 const b64u = bytes => btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -262,7 +263,7 @@ async function familyRequests(env, email) {
     FROM contact_requests c LEFT JOIN nzozi_profiles p ON p.slug = c.profile_slug LEFT JOIN conversations t ON t.reference = c.reference LEFT JOIN reviews r ON r.reference = c.reference
     WHERE lower(c.family_email) = ? AND c.status != 'pending' ORDER BY c.created_at DESC LIMIT 50`).bind(email).all();
   let bookings = [];
-  try { ({ results: bookings } = await env.DB.prepare('SELECT reference, token, status, amount_cents, deposit_cents, balance_cents, ceremony_date, ceremony_type, created_at FROM bookings WHERE lower(family_email) = ? ORDER BY created_at').bind(email).all()); } catch { bookings = []; }
+  try { ({ results: bookings } = await env.DB.prepare('SELECT reference, token, status, amount_cents, deposit_cents, balance_cents, ceremony_date, ceremony_type, created_at, deposit_paid_at, balance_paid_at FROM bookings WHERE lower(family_email) = ? ORDER BY created_at').bind(email).all()); } catch { bookings = []; }
   // Dernières réservations de chaque demande (deux, créées ensemble, pour fiançailles + dot), dans l'ordre des cérémonies.
   const latest = new Map();
   for (const b of bookings) {
@@ -333,6 +334,7 @@ function familyTabs(active, todo = 0) {
   const count = todo ? ` <span class="count" aria-label="${todo} à faire">${todo}</span>` : '';
   return `<nav class="space-tabs" aria-label="Espace famille">
     ${tab('/famille', 'Tableau de bord', onDash)}
+    ${tab('/famille/preparation', 'Ma préparation', active === 'preparation')}
     ${tab('/famille/profil', 'Mon profil', active === 'profile')}
     ${tab(onDash ? '#demandes' : '/famille#demandes', 'Mes demandes' + count, false)}
   </nav>`;
@@ -357,6 +359,7 @@ function dashboardPage(account, requests, state = {}) {
   </div>
   ${feedback(state.notice)}${feedback(state.error, true)}
   ${familyTabs('dashboard', todo)}
+  ${prepCard(state.plans || [])}
   <div class="dash-grid">
     <section class="panel dash-card dash-profile" aria-labelledby="dash-profile-title">
       <p class="kicker">Mon profil</p>
@@ -460,7 +463,7 @@ export async function familyRoute(request, env, pathname, ctx) {
   const url = new URL(request.url);
   const isRead = request.method === 'GET' || request.method === 'HEAD';
   if (!isRead && request.method !== 'POST') return new Response(null, { status: 405, headers: familyHeaders() });
-  const routes = ['/famille', '/famille/profil', '/famille/inscription', '/famille/connexion', '/famille/code', '/famille/mot-de-passe-oublie', '/famille/nouveau-mot-de-passe', '/famille/deconnexion'];
+  const routes = ['/famille', '/famille/profil', '/famille/preparation', '/famille/preparation/rendez-vous', '/famille/inscription', '/famille/connexion', '/famille/code', '/famille/mot-de-passe-oublie', '/famille/nouveau-mot-de-passe', '/famille/deconnexion'];
   const path = pathname.length > 8 && pathname.endsWith('/') ? pathname.slice(0, -1) : pathname;
   if (!routes.includes(path)) return familyResponse(familyPage('Page introuvable', '<h1>Page introuvable</h1><p><a class="link" href="/famille">Mon espace famille</a></p>'), 404);
   if (!env.DB || !mailEnabled(env)) return familyResponse(familyPage('Espace famille', '<h1>Espace famille</h1><p>L’espace famille ouvre très bientôt.</p>'), 503);
@@ -485,12 +488,34 @@ export async function familyRoute(request, env, pathname, ctx) {
     }
     const account = await familySession(request, env);
     if (account) await rememberLanguage(env, request, account.email);
+    // « Ma préparation » : étapes, tâches personnelles et rendez-vous avec le nzonzi (worker/preparation.js).
+    const preparationRoute = async () => {
+      if (!account) return redirect(withNext('/famille/connexion', path));
+      const meeting = path === '/famille/preparation/rendez-vous';
+      const read = name => (isRead ? url.searchParams : form).get(name) || '';
+      const requests = await familyRequests(env, account.email);
+      const plans = await familyPlans(env, requests);
+      const asked = findPlan(plans, read('demande'), read('ceremonie'));
+      const plan = asked || (isRead ? mainPlan(plans) : null);
+      const todo = requests.filter(familyTodo).length;
+      const view = ([head, body], status) => show(familySpacePage(meeting ? 'Mon rendez-vous' : 'Ma préparation', head + familyTabs('preparation', todo) + body), status);
+      if (!isRead) {
+        if (!plan) return view(prepMain(plans, mainPlan(plans), feedback('Demande introuvable. Rechargez la page.', true)), 404);
+        const result = await (meeting ? rdvAction : prepAction)(env, url.origin, plan, form, ctx);
+        if (result.to) return redirect(result.to);
+        return view(meeting ? rdvMain(plan, result, feedback(result.error, true)) : prepMain(plans, plan, feedback(result.error, true)), 400);
+      }
+      if (meeting && !plan) return redirect('/famille/preparation');
+      const notice = { propose: 'Votre proposition est envoyée.', confirme: 'Le rendez-vous est confirmé.', annule: 'Le rendez-vous est annulé.' }[url.searchParams.get('ok')] || '';
+      return view(meeting ? rdvMain(plan, { fresh: url.searchParams.get('nouveau') === '1' }, feedback(notice)) : prepMain(plans, plan));
+    };
+    if (path.startsWith('/famille/preparation')) return await preparationRoute();
     if (path === '/famille' || path === '/famille/profil') {
       if (!account) return redirect(path === '/famille' ? '/famille/connexion' : withNext('/famille/connexion', path));
       const requests = await familyRequests(env, account.email);
       const todo = requests.filter(familyTodo).length;
       const ok = url.searchParams.get('ok');
-      if (isRead && path === '/famille') return show(dashboardPage(account, requests, { notice: { bienvenue: 'Votre compte est prêt.', mot_de_passe: 'Votre mot de passe a été changé.' }[ok] || '' }));
+      if (isRead && path === '/famille') return show(dashboardPage(account, requests, { plans: await familyPlans(env, requests).catch(() => []), notice: { bienvenue: 'Votre compte est prêt.', mot_de_passe: 'Votre mot de passe a été changé.' }[ok] || '' }));
       if (isRead) {
         const notices = { infos: ['infos', 'Vos informations sont enregistrées.'], email: ['email', 'Votre nouvelle adresse email est confirmée.'], mot_de_passe: ['mot_de_passe', 'Votre mot de passe a été changé.'] };
         const [section, notice] = notices[ok] || ['', ''];
@@ -538,6 +563,7 @@ export async function familyRoute(request, env, pathname, ctx) {
         const emailValue = action === 'email' ? get('nouvel_email', 200).toLowerCase() : '';
         if (!row || !await checkPassword(String(form.get('actuel') || ''), row.password_hash)) return fail(section, 'Mot de passe actuel incorrect.', { emailValue });
         if (action === 'supprimer') {
+          await forgetPreparation(env, account.email);
           for (const table of ['family_sessions', 'family_codes']) await env.DB.prepare(`DELETE FROM ${table} WHERE account_id = ?`).bind(account.id).run();
           await env.DB.prepare('DELETE FROM family_accounts WHERE id = ?').bind(account.id).run();
           return show(familyPage('Compte supprimé', '<h1>Votre compte est supprimé</h1><p>Merci d’avoir utilisé Mon Nzonzi.</p><p><a class="btn" href="/">Retour à l’accueil</a></p>'), 200, clearCookie);

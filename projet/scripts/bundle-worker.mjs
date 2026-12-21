@@ -26,12 +26,17 @@ const paymentsImport = /^import \{[^}]*\} from '\.\/payments\.js';\n/m;
 const paymentsSource = await readFile(fromRoot('worker/payments.js'), 'utf8');
 const catalogFromPayments = /^import \{[^}]*\} from '\.\/catalog\.js';\n/m;
 if (!paymentsImport.test(entry) || !catalogFromPayments.test(paymentsSource)) throw new Error('Worker assembly marker missing.');
-const bundledPayments = unexport(paymentsSource.replace(catalogFromPayments, ''));
+// « Ma préparation » et rendez-vous (worker/preparation.js) : placés entre le catalogue et les paiements, qui les utilisent.
+const preparationImport = /^import \{[^}]*\} from '\.\/preparation\.js';\n/m;
+const preparationSource = await readFile(fromRoot('worker/preparation.js'), 'utf8');
+if (!preparationImport.test(entry) || !preparationImport.test(paymentsSource) || !catalogFromPayments.test(preparationSource)) throw new Error('Worker assembly marker missing.');
+const bundledPreparation = unexport(preparationSource.replace(catalogFromPayments, ''));
+const bundledPayments = bundledPreparation + '\n' + unexport(paymentsSource.replace(catalogFromPayments, '').replace(preparationImport, ''));
 // Comptes famille (worker/family.js) : placés après les paiements.
 const familyImport = /^import \{[^}]*\} from '\.\/family\.js';\n/m;
 const familySource = await readFile(fromRoot('worker/family.js'), 'utf8');
 if (!familyImport.test(entry) || !familyImport.test(catalogSource) || !catalogFromPayments.test(familySource)) throw new Error('Worker assembly marker missing.');
-const bundledFamily = unexport(familySource.replace(catalogFromPayments, ''));
+const bundledFamily = unexport(familySource.replace(catalogFromPayments, '').replace(preparationImport, ''));
 const withoutFamilyImport = source => source.replace(familyImport, '');
 // Comptes nzonzi (worker/nzonzi-account.js) : placés après les comptes famille, dont ils utilisent les fonctions.
 const accountImport = /^import \{[^}]*\} from '\.\/nzonzi-account\.js';\n/m;
@@ -47,5 +52,5 @@ const bundledFollowup = unexport(followupSource.replace(/^import \{[^}]*\} from 
 const i18nImport = /^import \{[^}]*\} from '\.\/(?:i18n|anglais|allemand|neerlandais)\.js';\n/gm;
 const i18nSources = unexport((await Promise.all(['anglais', 'allemand', 'neerlandais'].map(name => readFile(fromRoot(`worker/${name}.js`), 'utf8')))).join('\n') + '\n' + (await readFile(fromRoot('worker/i18n.js'), 'utf8')).replace(i18nImport, ''));
 if (!/^import \{[^}]*\} from '\.\/i18n\.js';$/m.test(entry) || !/^import \{[^}]*\} from '\.\/i18n\.js';$/m.test(catalogSource)) throw new Error('Worker assembly marker missing.');
-const bundled = withoutFamilyImport(entry).replace(followupImport, '').replace(accountImport, '').replace(catalogImport, () => withoutFamilyImport(bundledCatalog)).replace(paymentsImport, () => bundledPayments + '\n' + bundledFamily + '\n' + bundledAccount.replace(followupImport, '') + '\n' + bundledFollowup);
+const bundled = withoutFamilyImport(entry).replace(preparationImport, '').replace(followupImport, '').replace(accountImport, '').replace(catalogImport, () => withoutFamilyImport(bundledCatalog)).replace(paymentsImport, () => bundledPayments + '\n' + bundledFamily + '\n' + bundledAccount.replace(followupImport, '') + '\n' + bundledFollowup);
 await writeFile(fromRoot('dist/server/index.js'), i18nSources + '\n' + bundled.replace(i18nImport, ''));

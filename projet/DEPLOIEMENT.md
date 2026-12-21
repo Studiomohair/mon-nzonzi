@@ -361,3 +361,11 @@ en pied de page ; après un refus, les cookies des pixels sont effacés. Pixels 
 (jamais `/partenaire`, `/famille`, `/reservation`, `/echange`, `/avis`, admin). Événement de conversion « Lead »
 (Meta `Lead`, TikTok `SubmitForm`, GA4 `generate_lead`, Pinterest `lead`) quand une famille vient d'envoyer une demande.
 Dans Meta, laisser désactivée la « correspondance avancée automatique ». La CSP est élargie aux seules plateformes actives.
+
+## Mise à jour du 21/12/2026 (« Ma préparation » dans l'espace famille)
+
+- `/famille/preparation` : une liste d'étapes par cérémonie, adaptée au côté de la famille (futur marié ou future mariée). Les étapes connues du site (demande, accord, paiement, rendez-vous, confirmation, avis) se cochent seules ; les autres sont cochées par la famille, qui peut ajouter ses tâches (30 au plus). Carte « Prochaine étape » sur `/famille`.
+- `/famille/preparation/rendez-vous` : ouvert une fois la réservation payée (coordonnées masquées avant). La famille propose jusqu'à 3 moments ; le nzonzi choisit ou en propose d'autres depuis « Mes demandes » (`POST /api/rendez-vous`). Emails à chaque étape, rappel la veille (tâche quotidienne). Heures : heure de Paris. 6 propositions par jour et par demande au plus.
+- Étapes et textes : `planGroups` dans `worker/preparation.js` ; toute phrase modifiée doit l'être dans les trois dictionnaires.
+- Migration `0024_preparation.sql` (`preparations`, `preparation_tasks`, `appointments`), appliquée automatiquement au déploiement. Aucun réglage Cloudflare ni Stripe. Données supprimées avec la demande (12 mois) ; liste effacée avec le compte. Confidentialité mise à jour.
+- Contrôle : `node scripts/check-preparation.mjs`.
