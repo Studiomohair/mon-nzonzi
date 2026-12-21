@@ -146,8 +146,8 @@ assert.doesNotMatch(await (await visit('/nexiste-pas', {}, { ...env, CF_WEB_ANAL
 assert.doesNotMatch(await (await visit('/partenaire/admin', {}, { ...env, CF_WEB_ANALYTICS_TOKEN: token })).text(), /cloudflareinsights/);
 // Bandeau cookies et pixels publicitaires : absents sans identifiant ; avec, bandeau + lien « Gérer mes cookies »
 // sur les pages publiques, CSP élargie aux seules plateformes actives, jamais sur les espaces privés.
-// Google Tag Manager (GTM-TZT7Z3NV) actif par défaut : bandeau présent, rien chargé avant « Accepter ».
-assert.match(home, /<div id="mnz-consent"[\s\S]*"gtm":"GTM-TZT7Z3NV"[\s\S]*gtm\.js\?id=/);
+// Google Tag Manager (GTM-NHZX5KBW) actif par défaut : bandeau présent, rien chargé avant « Accepter ».
+assert.match(home, /<div id="mnz-consent"[\s\S]*"gtm":"GTM-NHZX5KBW"[\s\S]*gtm\.js\?id=/);
 assert.match(home, /\(Google Analytics\)/);
 assert.doesNotMatch(home, /<script[^>]+googletagmanager/);
 const gtmHome = await visit('/');
