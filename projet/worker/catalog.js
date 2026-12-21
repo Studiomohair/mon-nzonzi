@@ -149,7 +149,7 @@ function filterQuery(filters) {
 function options(values, selected) {
   return values.map(value => `<option${value === selected ? ' selected' : ''}>${escapeHtml(value)}</option>`).join('');
 }
-// Pays ouverts et leurs régions (France, Belgique, Suisse, Luxembourg). La région est le seul champ
+// Pays ouverts et leurs régions (France, Belgique, Suisse, Luxembourg, Allemagne, Royaume-Uni). La région est le seul champ
 // enregistré dans le profil : le pays s'en déduit. « Autre territoire / hors de France » est gardé
 // tel quel pour les profils existants. « Province de Luxembourg » (Belgique) ≠ « Grand-Duché de Luxembourg ».
 export const REGION_GROUPS = [
@@ -157,6 +157,8 @@ export const REGION_GROUPS = [
   ['Belgique', ['Bruxelles-Capitale', 'Anvers', 'Brabant flamand', 'Brabant wallon', 'Flandre-Occidentale', 'Flandre-Orientale', 'Hainaut', 'Liège', 'Limbourg', 'Province de Luxembourg', 'Namur']],
   ['Suisse', ['Genève', 'Vaud', 'Neuchâtel', 'Fribourg', 'Valais', 'Jura', 'Berne', 'Bâle-Ville', 'Bâle-Campagne', 'Zurich', 'Argovie', 'Lucerne', 'Soleure', 'Saint-Gall', 'Tessin', 'Thurgovie', 'Grisons', 'Schaffhouse', 'Schwytz', 'Zoug', 'Glaris', 'Uri', 'Obwald', 'Nidwald', 'Appenzell Rhodes-Extérieures', 'Appenzell Rhodes-Intérieures']],
   ['Luxembourg', ['Grand-Duché de Luxembourg']],
+  ['Allemagne', ['Bade-Wurtemberg', 'Basse-Saxe', 'Bavière', 'Berlin', 'Brandebourg', 'Brême', 'Hambourg', 'Hesse', 'Mecklembourg-Poméranie-Occidentale', 'Rhénanie-du-Nord-Westphalie', 'Rhénanie-Palatinat', 'Sarre', 'Saxe', 'Saxe-Anhalt', 'Schleswig-Holstein', 'Thuringe']],
+  ['Royaume-Uni', ['Grand Londres', 'Angleterre du Sud-Est', 'Angleterre du Sud-Ouest', 'Est de l’Angleterre', 'Midlands de l’Est', 'Midlands de l’Ouest', 'Yorkshire et Humber', 'Angleterre du Nord-Est', 'Angleterre du Nord-Ouest', 'Écosse', 'Pays de Galles', 'Irlande du Nord']],
   ['Autre', ['Autre territoire / hors de France']],
 ];
 export const regions = REGION_GROUPS.flatMap(([, list]) => list);
@@ -166,9 +168,10 @@ export function regionCountry(region) {
   const group = REGION_GROUPS.find(([country, list]) => country !== 'Autre' && list.includes(region));
   return group ? group[0] : '';
 }
+const WHOLE_COUNTRY = { Luxembourg: 'Tout le Luxembourg', Allemagne: 'Toute l’Allemagne', 'Royaume-Uni': 'Tout le Royaume-Uni' };
 // Liste déroulante groupée par pays. withCountries : une option « Tout le pays » en tête de chaque groupe (filtre de l'annuaire).
 function regionOptions(selected, withCountries = false) {
-  return REGION_GROUPS.map(([country, list]) => `<optgroup label="${escapeHtml(country)}">${withCountries && country !== 'Autre' ? `<option value="${escapeHtml(country)}"${country === selected ? ' selected' : ''}>${country === 'Luxembourg' ? 'Tout le Luxembourg' : 'Toute la ' + escapeHtml(country)}</option>` : ''}${options(list, selected)}</optgroup>`).join('');
+  return REGION_GROUPS.map(([country, list]) => `<optgroup label="${escapeHtml(country)}">${withCountries && country !== 'Autre' ? `<option value="${escapeHtml(country)}"${country === selected ? ' selected' : ''}>${escapeHtml(WHOLE_COUNTRY[country] || 'Toute la ' + country)}</option>` : ''}${options(list, selected)}</optgroup>`).join('');
 }
 // « Bruxelles-Capitale, Belgique » ; rien n'est ajouté pour la France ni quand le pays est déjà dans le nom.
 function regionLabel(region) {
@@ -2097,11 +2100,11 @@ ${legalInfo.publisher ? `    <dt>Entrepreneur</dt><dd>${escapeHtml(legalInfo.pub
   <p>De la même façon, pour améliorer l’inscription des nzonzi, le site compte combien de personnes ouvrent la page d’inscription, commencent à la remplir ou reçoivent un message d’erreur. Rien de ce que vous tapez n’est envoyé avant que vous cliquiez sur « Créer mon compte ». Une fois votre compte créé, nous savons si vous avez confirmé votre adresse, commencé et envoyé votre profil, pour vous aider à terminer votre inscription.</p>
   <h2>Vos droits</h2>
   <p>Vous pouvez demander l’accès à vos données, leur correction, leur suppression, leur portabilité, ou vous opposer à leur utilisation, en écrivant à ${contactLink()}. Nous répondons sous un mois.</p>
-  <p>Si vous estimez que vos droits ne sont pas respectés, vous pouvez saisir la CNIL : <a href="https://www.cnil.fr/fr/plaintes" target="_blank" rel="noopener">cnil.fr/fr/plaintes</a>. Si vous vivez en Belgique, vous pouvez aussi saisir l’Autorité de protection des données (<a href="https://www.autoriteprotectiondonnees.be" target="_blank" rel="noopener">autoriteprotectiondonnees.be</a>) ; au Luxembourg, la CNPD (<a href="https://cnpd.public.lu" target="_blank" rel="noopener">cnpd.public.lu</a>) ; en Suisse, le Préposé fédéral à la protection des données et à la transparence (<a href="https://www.edoeb.admin.ch" target="_blank" rel="noopener">edoeb.admin.ch</a>), la loi suisse sur la protection des données s’appliquant alors aussi.</p>`),
+  <p>Si vous estimez que vos droits ne sont pas respectés, vous pouvez saisir la CNIL : <a href="https://www.cnil.fr/fr/plaintes" target="_blank" rel="noopener">cnil.fr/fr/plaintes</a>. Si vous vivez en Belgique, vous pouvez aussi saisir l’Autorité de protection des données (<a href="https://www.autoriteprotectiondonnees.be" target="_blank" rel="noopener">autoriteprotectiondonnees.be</a>) ; au Luxembourg, la CNPD (<a href="https://cnpd.public.lu" target="_blank" rel="noopener">cnpd.public.lu</a>) ; en Allemagne, l’autorité de protection des données de votre Land (liste sur <a href="https://www.bfdi.bund.de" target="_blank" rel="noopener">bfdi.bund.de</a>) ; au Royaume-Uni, l’Information Commissioner’s Office (<a href="https://ico.org.uk" target="_blank" rel="noopener">ico.org.uk</a>), la loi britannique sur la protection des données s’appliquant alors aussi ; en Suisse, le Préposé fédéral à la protection des données et à la transparence (<a href="https://www.edoeb.admin.ch" target="_blank" rel="noopener">edoeb.admin.ch</a>), la loi suisse sur la protection des données s’appliquant alors aussi.</p>`),
 
   '/cgu': env => legalPage('Conditions d’utilisation', `
   <h2>1. Le service</h2>
-  <p>Mon Nzonzi est un annuaire qui aide les familles à trouver un nzonzi (porte-parole ou médiateur) pour préparer les fiançailles et la cérémonie de dot, dans le respect des coutumes de chacun, en France, en Belgique, en Suisse et au Luxembourg. Mon Nzonzi met en relation les familles et les nzonzi. Il n’organise pas la cérémonie et n’est pas partie à l’accord conclu entre une famille et un nzonzi.</p>
+  <p>Mon Nzonzi est un annuaire qui aide les familles à trouver un nzonzi (porte-parole ou médiateur) pour préparer les fiançailles et la cérémonie de dot, dans le respect des coutumes de chacun, en France, en Belgique, en Suisse, au Luxembourg, en Allemagne et au Royaume-Uni. Mon Nzonzi met en relation les familles et les nzonzi. Il n’organise pas la cérémonie et n’est pas partie à l’accord conclu entre une famille et un nzonzi.</p>
   <h2>2. Pour les familles</h2>
   <ul>
     <li>La consultation de l’annuaire et l’envoi d’une demande sont gratuits et sans engagement.</li>
@@ -2133,7 +2136,7 @@ ${legalInfo.publisher ? `    <dt>Entrepreneur</dt><dd>${escapeHtml(legalInfo.pub
   <h2>6. Données personnelles</h2>
   <p>Voir la <a href="/confidentialite">politique de confidentialité</a>.</p>
   <h2>7. Modifications et droit applicable</h2>
-  <p>Ces conditions peuvent évoluer. La version en vigueur est celle publiée sur cette page. Elles sont soumises au droit français. Si vous êtes un consommateur résidant en Belgique, en Suisse ou au Luxembourg, vous gardez les protections que vous accorde la loi de votre pays.</p>`),
+  <p>Ces conditions peuvent évoluer. La version en vigueur est celle publiée sur cette page. Elles sont soumises au droit français. Si vous êtes un consommateur résidant en Belgique, en Suisse, au Luxembourg, en Allemagne ou au Royaume-Uni, vous gardez les protections que vous accorde la loi de votre pays.</p>`),
 };
 
 // Page « Bientôt disponible » (9/12/2026) : avant l'ouverture, l'accueil, les fiches, la FAQ et « À propos »

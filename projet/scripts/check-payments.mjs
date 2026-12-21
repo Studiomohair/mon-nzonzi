@@ -484,8 +484,8 @@ assert.doesNotMatch(await page('/cgu', null, env), /Paiement, annulation et remb
 
 console.log('Réservations payantes : OK');
 
-// Pays du compte Stripe = pays de la région du profil (Belgique, Suisse, Luxembourg) ; Suisse jamais en Accounts v2.
-for (const [region, country, currency] of [['Bruxelles-Capitale', 'BE', 'eur'], ['Grand-Duché de Luxembourg', 'LU', 'eur'], ['Genève', 'CH', 'chf'], ['Autre territoire / hors de France', 'FR', 'eur']]) {
+// Pays du compte Stripe = pays de la région du profil (voir PAY_COUNTRY_CODES) ; Suisse et Royaume-Uni jamais en Accounts v2.
+for (const [region, country, currency] of [['Bruxelles-Capitale', 'BE', 'eur'], ['Grand-Duché de Luxembourg', 'LU', 'eur'], ['Genève', 'CH', 'chf'], ['Bavière', 'DE', 'eur'], ['Écosse', 'GB', 'gbp'], ['Autre territoire / hors de France', 'FR', 'eur']]) {
   const json = JSON.stringify({ ...profile, region });
   db.prepare('UPDATE nzozi_profiles SET profile_json = ?, published_json = ? WHERE user_id = ?').run(json, json, 'nzonzi');
   db.prepare('DELETE FROM stripe_accounts').run();
@@ -495,12 +495,15 @@ for (const [region, country, currency] of [['Bruxelles-Capitale', 'BE', 'eur'], 
   assert.equal(made.params.country, country, region);
   assert.equal(made.params.default_currency, currency, region);
 }
-const geneva = JSON.stringify({ ...profile, region: 'Genève' });
-db.prepare('UPDATE nzozi_profiles SET profile_json = ?, published_json = ? WHERE user_id = ?').run(geneva, geneva, 'nzonzi');
-db.prepare('DELETE FROM stripe_accounts').run();
-stripe.length = 0;
-v1Blocked = true;
-assert.equal((await api('/api/paiements/stripe', 'nzonzi', 'POST', { action: 'onboard' }, env)).status, 503);
-assert.equal(stripe.filter(c => c.path === '/v2/core/accounts').length, 0);
-v1Blocked = false;
+for (const [region, currencyName] of [['Genève', 'francs suisses'], ['Grand Londres', 'livres sterling']]) {
+  const json = JSON.stringify({ ...profile, region });
+  db.prepare('UPDATE nzozi_profiles SET profile_json = ?, published_json = ? WHERE user_id = ?').run(json, json, 'nzonzi');
+  db.prepare('DELETE FROM stripe_accounts').run();
+  stripe.length = 0;
+  v1Blocked = true;
+  assert.equal((await api('/api/paiements/stripe', 'nzonzi', 'POST', { action: 'onboard' }, env)).status, 503);
+  assert.equal(stripe.filter(c => c.path === '/v2/core/accounts').length, 0);
+  v1Blocked = false;
+  assert.match(await page('/partenaire', 'nzonzi', env), new RegExp('en ' + currencyName + ' au taux du jour'));
+}
 console.log('Pays des comptes Stripe : OK');
