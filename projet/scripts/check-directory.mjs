@@ -216,3 +216,28 @@ assert.match(await html('/?region=Royaume-Uni'), /1 profil trouvé[\s\S]*Londres
 assert.match(await html('/?region=Allemagne'), /1 profil trouvé[\s\S]*Cologne · Rhénanie-du-Nord-Westphalie, Allemagne/);
 assert.match(await html('/confidentialite'), /ico\.org\.uk/);
 console.log('Annuaire international OK');
+
+// Drapeau du pays sur la carte et la fiche ; aucun pour une région hors des pays ouverts.
+assert.match(international, /Bruxelles-Capitale, Belgique<span class="flag" role="img" aria-label="Belgique"/);
+assert.match(await html('/nzonzi/marie-lukusa'), /<span class="flag" role="img" aria-label="Belgique"/);
+publish('oslo', 'marie-oslo', { ...base, firstName: 'Marie', lastName: 'Lukusa', city: 'Oslo', region: 'Autre territoire / hors de France', languages: 'français, lingala', community: 'Luba', rate: '200' });
+assert.doesNotMatch(await html('/nzonzi/marie-oslo'), /class="flag"/);
+// Pays du visiteur en tête de la liste « Pays ou région », sans présélection ; ordre habituel si le pays est inconnu ou non ouvert.
+const groupsFrom = async country => {
+  const request = new Request('https://example.test/');
+  if (country) Object.defineProperty(request, 'cf', { value: { country } });
+  const list = (await (await worker.fetch(request, env, {})).text()).match(/<select name="region">[\s\S]*?<\/select>/)[0];
+  assert.match(list, /^<select name="region"><option value="">Tous<\/option>/);
+  assert.doesNotMatch(list, / selected/);
+  return [...list.matchAll(/<optgroup label="([^"]+)"/g)].map(m => m[1]);
+};
+const usual = ['France', 'Belgique', 'Suisse', 'Luxembourg', 'Allemagne', 'Royaume-Uni', 'Autre'];
+assert.deepEqual(await groupsFrom('GB'), ['Royaume-Uni', ...usual.filter(c => c !== 'Royaume-Uni')]);
+assert.deepEqual(await groupsFrom('BE'), ['Belgique', ...usual.filter(c => c !== 'Belgique')]);
+for (const country of [undefined, 'RE', 'US', 'T1']) assert.deepEqual(await groupsFrom(country), usual);
+// Les noms de pays de la liste sont traduits avec le reste de la page.
+for (const [lang, names] of [['en', ['Germany', 'United Kingdom', 'Other']], ['de', ['Deutschland', 'Vereinigtes Königreich']], ['nl', ['Duitsland', 'Verenigd Koninkrijk']]]) {
+  const translated = await html('/', { Cookie: 'mnz_langue=' + lang });
+  for (const name of names) assert.match(translated, new RegExp(`<optgroup label="${name}">`));
+}
+console.log('Drapeaux et pays du visiteur en tête de liste : OK.');

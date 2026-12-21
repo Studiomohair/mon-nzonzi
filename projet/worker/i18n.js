@@ -104,7 +104,7 @@ const BLOCK_RE = new RegExp(`<(${BLOCKS})(\\s[^>]*)?>((?:[^<]|<(?=\\/?(?:strong|
 // Mise en forme admise dans un bloc : gras, italique, liens, retours à la ligne (pas d'icônes ni de champs).
 const INLINE = /<(?:strong|em|a|br|b|i)\b/;
 const OTHER_TAG = /<(?!\/?(?:strong|em|a|br|b|i)[\s>\/])[a-z\/!]/i;
-const ATTRS = /\s(placeholder|aria-label|title|alt|content|data-label|data-confirm)="([^"]*)"/g;
+const ATTRS = /\s(placeholder|aria-label|label|title|alt|content|data-label|data-confirm)="([^"]*)"/g;
 const JS_STRING = /'((?:[^'\\\n]|\\.)*)'|"((?:[^"\\\n]|\\.)*)"|`((?:[^`\\$]|\\.)*)`/g;
 
 function translateMarkup(html, table, audit) {

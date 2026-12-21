@@ -121,3 +121,9 @@ Prochain objectif fonctionnel ; maintien ou changement d’hébergement ; authen
 - `sendMail` : `team: true` pour un email à l'équipe (toujours en français), `keep` pour un texte écrit par une personne (jamais traduit). Quand l'email d'un nzonzi part traduit, la copie de l'équipe est envoyée à part, en français (un envoi Brevo de plus).
 - La page de paiement Stripe s'ouvre dans la langue choisie.
 - Relecture par des locuteurs natifs à faire. Les traductions gardent la même adresse de page (cookie) : Google n'indexe que le français.
+
+## Mise à jour du 21/12/2026 (drapeaux et pays du visiteur)
+
+- Petit drapeau du pays à côté de la ville, sur les cartes et les fiches (`flag` dans `worker/catalog.js`, SVG car les drapeaux emoji ne s'affichent pas sous Windows). Le pays vient de la région du profil ; pas de drapeau pour « Autre territoire ».
+- Listes « Pays ou région » (annuaire) et « Région » (profil nzonzi) : le pays du visiteur passe en premier (`visitorCountry`, pays donné par Cloudflare). Rien n'est présélectionné ni enregistré. Pays inconnu ou non ouvert : ordre habituel.
+- Ouvrir un nouveau pays : ajouter aussi son code dans `VISITOR_COUNTRIES` et son drapeau dans `FLAGS`.
