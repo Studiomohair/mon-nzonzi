@@ -1925,6 +1925,102 @@ function publisherName() {
 function contactLink() {
   return legalInfo.email ? `<a href="mailto:${escapeHtml(legalInfo.email)}">${escapeHtml(legalInfo.email)}</a>` : info('email', 'Email de contact');
 }
+// Pixels publicitaires (Meta, TikTok, Google, Pinterest) : chacun ne s'active que si son identifiant est défini
+// dans Cloudflare (variables META_PIXEL_ID, TIKTOK_PIXEL_ID, GOOGLE_TAG_ID, PINTEREST_TAG_ID).
+// Règles CNIL : bandeau avec « Accepter » et « Refuser » aussi visibles, aucun pixel chargé avant « Accepter »,
+// choix gardé 6 mois (cookie mnz_cookies), modifiable à tout moment via « Gérer mes cookies » en bas de page.
+// Les pixels ne sont jamais ajoutés aux espaces privés (comptes, réservations, échanges, avis, admin).
+export const TRACKING_PLATFORMS = {
+  meta: { name: 'Meta (Facebook, Instagram)', env: 'META_PIXEL_ID', pattern: /^\d{10,20}$/, policy: 'https://www.facebook.com/privacy/policy/',
+    csp: { 'script-src': ['https://connect.facebook.net'], 'connect-src': ['https://www.facebook.com', 'https://connect.facebook.net'], 'img-src': ['https://www.facebook.com'] } },
+  tiktok: { name: 'TikTok', env: 'TIKTOK_PIXEL_ID', pattern: /^[A-Z0-9]{15,30}$/, policy: 'https://www.tiktok.com/legal/page/eea/privacy-policy/fr',
+    csp: { 'script-src': ['https://analytics.tiktok.com'], 'connect-src': ['https://analytics.tiktok.com', 'https://analytics-ipv6.tiktok.com'], 'img-src': ['https://analytics.tiktok.com'] } },
+  google: { name: 'Google (Analytics, Google Ads)', env: 'GOOGLE_TAG_ID', pattern: /^(?:G|AW)-[A-Z0-9]{4,20}$/, policy: 'https://policies.google.com/privacy?hl=fr',
+    csp: { 'script-src': ['https://www.googletagmanager.com', 'https://www.googleadservices.com', 'https://googleads.g.doubleclick.net'], 'connect-src': ['https://www.googletagmanager.com', 'https://*.google-analytics.com', 'https://*.analytics.google.com', 'https://www.google.com', 'https://*.doubleclick.net', 'https://www.googleadservices.com'], 'img-src': ['https://www.googletagmanager.com', 'https://*.google-analytics.com', 'https://www.google.com', 'https://www.google.fr', 'https://*.doubleclick.net', 'https://www.googleadservices.com'], 'frame-src': ['https://td.doubleclick.net', 'https://www.googletagmanager.com'] } },
+  // Google Tag Manager : conteneur de Mon Nzonzi (identifiant public, visible dans chaque page) activé par défaut.
+  // La variable GOOGLE_TAG_MANAGER_ID le remplace ; « non » le désactive.
+  gtm: { name: 'Google Analytics (via Google Tag Manager)', env: 'GOOGLE_TAG_MANAGER_ID', fallback: 'GTM-TZT7Z3NV', pattern: /^GTM-[A-Z0-9]{4,12}$/, policy: 'https://policies.google.com/privacy?hl=fr',
+    csp: { 'script-src': ['https://www.googletagmanager.com', 'https://tagmanager.google.com', 'https://www.googleadservices.com', 'https://googleads.g.doubleclick.net'], 'style-src': ['https://tagmanager.google.com', 'https://fonts.googleapis.com'], 'font-src': ['https://fonts.gstatic.com'], 'connect-src': ['https://www.googletagmanager.com', 'https://*.google-analytics.com', 'https://*.analytics.google.com', 'https://www.google.com', 'https://*.doubleclick.net', 'https://www.googleadservices.com'], 'img-src': ['https://www.googletagmanager.com', 'https://ssl.gstatic.com', 'https://www.gstatic.com', 'https://*.google-analytics.com', 'https://www.google.com', 'https://www.google.fr', 'https://*.doubleclick.net', 'https://www.googleadservices.com'], 'frame-src': ['https://td.doubleclick.net', 'https://www.googletagmanager.com'] } },
+  pinterest: { name: 'Pinterest', env: 'PINTEREST_TAG_ID', pattern: /^\d{10,20}$/, policy: 'https://policy.pinterest.com/fr/privacy-policy',
+    csp: { 'script-src': ['https://s.pinimg.com'], 'connect-src': ['https://ct.pinterest.com'], 'img-src': ['https://ct.pinterest.com'] } }
+};
+// Identifiants valides seulement (Google : plusieurs possibles, séparés par des virgules, ex. « G-XXXX, AW-1234 »).
+export function trackingConfig(env) {
+  const config = {};
+  for (const [key, platform] of Object.entries(TRACKING_PLATFORMS)) {
+    const ids = String(env?.[platform.env] ?? platform.fallback ?? '').split(',').map(id => id.trim().toUpperCase()).filter(id => platform.pattern.test(id));
+    if (ids.length) config[key] = key === 'google' ? [...new Set(ids)].slice(0, 3) : ids[0];
+  }
+  return config;
+}
+export const trackingActive = env => Object.keys(trackingConfig(env)).length > 0;
+// Pages où les pixels peuvent être chargés (après accord) : pages publiques uniquement.
+export function trackedPath(pathname) {
+  return !/^\/(partenaire|famille|reservation|echange|stripe|api|avis|photo)(\/|$)/.test(pathname);
+}
+// CSP élargie aux seules plateformes actives.
+export function trackingCsp(base, config) {
+  const extra = {};
+  for (const key of Object.keys(config)) for (const [directive, hosts] of Object.entries(TRACKING_PLATFORMS[key].csp)) (extra[directive] ||= []).push(...hosts);
+  const parts = base.split(';').map(part => part.trim()).filter(Boolean);
+  for (const [directive, hosts] of Object.entries(extra)) {
+    const index = parts.findIndex(part => part.split(' ')[0] === directive);
+    if (index >= 0) parts[index] += ' ' + [...new Set(hosts)].join(' ');
+    else parts.splice(1, 0, `${directive} 'self' ${[...new Set(hosts)].join(' ')}`);
+  }
+  return parts.join('; ');
+}
+const consentCss = `.consent{position:fixed;z-index:50;left:16px;right:16px;bottom:16px;max-width:560px;margin:0 auto;padding:20px 22px;background:var(--blanc,#E7E5DD);color:var(--brun,#382D20);border:1px solid rgba(56,45,32,.18);border-radius:20px;box-shadow:0 18px 50px rgba(56,45,32,.28);font-size:15px;line-height:1.5}
+.consent[hidden]{display:none}.consent-title{margin:0 0 6px;font-weight:600;font-size:17px}.consent p{margin:0}.consent a{color:inherit;text-underline-offset:3px}
+.consent-actions{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:16px}.consent-actions .btn{min-height:46px;width:100%}
+.cookie-link{background:none;border:0;padding:0;color:inherit;font:inherit;text-decoration:underline;text-underline-offset:3px;cursor:pointer}`;
+// Script du bandeau. Le choix est gardé dans le cookie mnz_cookies (« oui » ou « non », 6 mois).
+// Après un refus, les cookies des pixels sont effacés et la page rechargée sans eux.
+function consentScript(config, lead) {
+  return `(()=>{const C=${JSON.stringify(config).replace(/</g, '\\u003c')},LEAD=${lead ? 'true' : 'false'},box=document.getElementById('mnz-consent');if(!box)return;
+const get=()=>(document.cookie.match(/(?:^|; )mnz_cookies=(oui|non)(?:;|$)/)||[])[1];
+const set=v=>{document.cookie='mnz_cookies='+v+'; Max-Age=15552000; Path=/; SameSite=Lax; Secure'};
+const add=src=>{const s=document.createElement('script');s.async=true;s.src=src;document.head.appendChild(s)};
+let loaded=false;
+const load=()=>{if(loaded)return;loaded=true;
+if(C.meta){!function(f,n){if(f.fbq)return;n=f.fbq=function(){n.callMethod?n.callMethod.apply(n,arguments):n.queue.push(arguments)};if(!f._fbq)f._fbq=n;n.push=n;n.loaded=true;n.version='2.0';n.queue=[]}(window);add('https://connect.facebook.net/fr_FR/fbevents.js');fbq('init',C.meta);fbq('track','PageView')}
+if(C.tiktok){!function(w,t){w.TiktokAnalyticsObject=t;var q=w[t]=w[t]||[];q.methods=['page','track','identify','instances','debug','on','off','once','ready','alias','group','enableCookie','disableCookie','holdConsent','revokeConsent','grantConsent'];q.setAndDefer=function(o,m){o[m]=function(){o.push([m].concat(Array.prototype.slice.call(arguments,0)))}};for(var i=0;i<q.methods.length;i++)q.setAndDefer(q,q.methods[i]);q.instance=function(id){for(var e=q._i[id]||[],k=0;k<q.methods.length;k++)q.setAndDefer(e,q.methods[k]);return e};q.load=function(id,o){var u='https://analytics.tiktok.com/i18n/pixel/events.js';q._i=q._i||{};q._i[id]=[];q._i[id]._u=u;q._t=q._t||{};q._t[id]=+new Date;q._o=q._o||{};q._o[id]=o||{};add(u+'?sdkid='+id+'&lib='+t)};q.load(C.tiktok);q.page()}(window,'ttq')}
+if(C.google){window.dataLayer=window.dataLayer||[];window.gtag=function(){dataLayer.push(arguments)};gtag('consent','default',{ad_storage:'granted',analytics_storage:'granted',ad_user_data:'granted',ad_personalization:'granted'});gtag('js',new Date());C.google.forEach(id=>gtag('config',id));add('https://www.googletagmanager.com/gtag/js?id='+encodeURIComponent(C.google[0]))}
+if(C.gtm){window.dataLayer=window.dataLayer||[];window.gtag=window.gtag||function(){dataLayer.push(arguments)};if(!C.google)gtag('consent','default',{ad_storage:'granted',analytics_storage:'granted',ad_user_data:'granted',ad_personalization:'granted'});dataLayer.push({'gtm.start':Date.now(),event:'gtm.js'});add('https://www.googletagmanager.com/gtm.js?id='+encodeURIComponent(C.gtm))}
+if(C.pinterest){!function(){if(window.pintrk)return;window.pintrk=function(){window.pintrk.queue.push(Array.prototype.slice.call(arguments))};window.pintrk.queue=[];window.pintrk.version='3.0';add('https://s.pinimg.com/ct/core.js')}();pintrk('load',C.pinterest);pintrk('page')}
+if(LEAD){const key='mnz_lead:'+location.pathname;let seen=false;try{seen=sessionStorage.getItem(key)==='1';sessionStorage.setItem(key,'1')}catch{}
+if(!seen){if(C.meta)fbq('track','Lead');if(C.tiktok)ttq.track('SubmitForm');if(C.google)gtag('event','generate_lead');else if(C.gtm)dataLayer.push({event:'generate_lead'});if(C.pinterest)pintrk('track','lead')}}};
+const wipe=()=>{const host=location.hostname,domains=['',host,'.'+host.replace(/^www\\./,'')];for(const c of document.cookie.split('; ')){const name=c.split('=')[0];if(/^(_fbp|_fbc|_ttp|_tt_|_ga|_gid|_gcl|_pin|_epik|_derived_epik)/.test(name))for(const d of domains)document.cookie=name+'=; Max-Age=0; Path=/'+(d?'; Domain='+d:'')}};
+const open=focus=>{box.hidden=false;if(focus)box.querySelector('[data-choix]').focus()};
+box.addEventListener('click',e=>{const b=e.target.closest('[data-choix]');if(!b)return;const before=get(),v=b.dataset.choix;set(v);box.hidden=true;if(v==='oui')load();else if(before==='oui'){wipe();location.reload()}});
+document.addEventListener('click',e=>{const a=e.target.closest('[data-cookies]');if(!a)return;e.preventDefault();open(true)});
+const c=get();if(c==='oui')load();else if(!c)open(false)})();`;
+}
+export function consentSnippet(config, { lead = false } = {}) {
+  const names = Object.keys(config).map(key => TRACKING_PLATFORMS[key].name.split(' (')[0]).join(', ');
+  return `<style>${consentCss}</style>
+<div id="mnz-consent" class="consent" role="dialog" aria-labelledby="mnz-consent-title" aria-describedby="mnz-consent-text" hidden>
+<p id="mnz-consent-title" class="consent-title">Vos cookies, votre choix</p>
+<p id="mnz-consent-text">Avec votre accord, nous utilisons des cookies de mesure publicitaire (${escapeHtml(names)}) pour savoir si nos publicités vous ont fait découvrir Mon Nzonzi et pour les montrer à des personnes intéressées. Vous pouvez changer d’avis à tout moment avec « Gérer mes cookies » en bas de page. <a href="/confidentialite#cookies">En savoir plus</a></p>
+<div class="consent-actions"><button type="button" class="btn" data-choix="non">Refuser</button><button type="button" class="btn" data-choix="oui">Accepter</button></div>
+</div>
+<script>${consentScript(config, lead)}</script>`;
+}
+export const cookiesLink = '<a class="cookie-link" href="/confidentialite#cookies" data-cookies>Gérer mes cookies</a>';
+// Section « Cookies » de la politique de confidentialité : décrit les pixels actifs seulement.
+function cookiesSection(env) {
+  const config = trackingConfig(env);
+  const session = 'Des cookies de connexion sont déposés : mnz_nzonzi (30 jours) quand un nzonzi se connecte à son espace, mnz_famille (30 jours) quand une famille se connecte à son compte, CF_Authorization pour l’administration du site. Ils sont nécessaires au fonctionnement du service et ne demandent donc pas de consentement.';
+  if (!Object.keys(config).length) return `<h2 id="cookies">Cookies</h2>
+  <p>Le site n’utilise aucun cookie publicitaire. ${session}</p>`;
+  const list = Object.keys(config).map(key => `<li><strong>${escapeHtml(TRACKING_PLATFORMS[key].name)}</strong> · <a href="${TRACKING_PLATFORMS[key].policy}" target="_blank" rel="noopener">sa politique de confidentialité</a></li>`).join('');
+  return `<h2 id="cookies">Cookies</h2>
+  <p>${session}</p>
+  <p><strong>Cookies de mesure publicitaire, seulement avec votre accord.</strong> Quand vous cliquez sur « Accepter » dans le bandeau, les outils suivants sont chargés sur les pages publiques du site (accueil, fiches des nzonzi, blog, FAQ…) :</p>
+  <ul>${list}</ul>
+  <p>Ils servent à savoir combien de personnes arrivent sur le site grâce à nos publicités, combien envoient ensuite une demande à un nzonzi, et à montrer nos publicités à des personnes susceptibles d’être intéressées. Ces plateformes déposent leurs propres cookies (par exemple _fbp, _ttp, _ga, _gcl_au, _pin_unauth), pour 13 mois au plus, et reçoivent l’adresse de la page visitée, votre adresse IP et des informations sur votre navigateur. Certaines peuvent transférer ces données hors de l’Union européenne, dans le cadre prévu par le RGPD. Elles ne reçoivent jamais le contenu de vos demandes, vos messages ni vos coordonnées, et ces outils ne sont jamais chargés dans l’espace famille, l’espace nzonzi, les pages de réservation ni les échanges.</p>
+  <p>Si vous cliquez sur « Refuser », aucun de ces outils n’est chargé et le site fonctionne exactement de la même façon. Votre choix est gardé 6 mois dans le cookie mnz_cookies. Vous pouvez le changer à tout moment : <a class="link" href="/confidentialite#cookies" data-cookies>modifier mes choix</a> (également en bas de chaque page, « Gérer mes cookies »).</p>`;
+}
 function legalPage(title, body) {
   return layout(title, `<main class="legal" id="main"><div class="shell">
   <p class="kicker">Informations légales</p>
@@ -1955,7 +2051,7 @@ ${legalInfo.publisher ? `    <dt>Entrepreneur</dt><dd>${escapeHtml(legalInfo.pub
   <h2>Contact</h2>
   <p>Pour toute question ou pour signaler un contenu : <a href="/contact">formulaire de contact</a> ou ${contactLink()}.</p>`),
 
-  '/confidentialite': () => legalPage('Politique de confidentialité', `
+  '/confidentialite': env => legalPage('Politique de confidentialité', `
   <p>Cette page explique quelles données Mon Nzonzi utilise, pourquoi, et comment exercer vos droits. Nous collectons seulement ce qui est utile à la mise en relation.</p>
   <h2>Responsable du traitement</h2>
   <p>${publisherName()}, ${info('address', 'Adresse')}. Contact : ${contactLink()}.</p>
@@ -1994,8 +2090,7 @@ ${legalInfo.publisher ? `    <dt>Entrepreneur</dt><dd>${escapeHtml(legalInfo.pub
     <li>Profils des nzonzi : tant que le compte est actif. Sur demande, le profil est retiré puis supprimé sous 30 jours.</li>
     <li>Journaux techniques : quelques jours, selon les règles de notre hébergeur.</li>
   </ul>
-  <h2>Cookies</h2>
-  <p>Le site n’utilise aucun cookie publicitaire. Seuls des cookies de connexion sont déposés : mnz_nzonzi (30 jours) quand un nzonzi se connecte à son espace, mnz_famille (30 jours) quand une famille se connecte à son compte, CF_Authorization pour l’administration du site. Ils sont nécessaires au fonctionnement du service et ne demandent donc pas de consentement.</p>
+  ${cookiesSection(env)}
   <h2>Mesure d’audience</h2>
   <p>Pour connaître la fréquentation du site, nous utilisons Cloudflare Web Analytics, sans cookie et sans identifiant permettant de vous suivre d’un site à l’autre. Nous voyons uniquement des statistiques globales : nombre de visites, pages consultées, pays, type d’appareil et site d’où vient la visite (par exemple Instagram ou Google). Ces données ne servent pas à de la publicité.</p>
   <p>Pour connaître la fréquentation en temps réel et montrer à chaque nzonzi combien de personnes consultent sa fiche, le site compte aussi lui-même les visites des pages et des fiches, sans cookie. Votre adresse IP n’est pas enregistrée : seule une empreinte chiffrée et impossible à relier à vous, effacée le lendemain, évite de compter deux fois la même visite dans la journée. Seuls des totaux par jour sont conservés : nombre de visites, pages vues, actions (par exemple formulaire envoyé ou clic vers WhatsApp), site d’où viennent les visites et pays (déduit de la connexion, sans adresse précise). Aucun parcours individuel n’est enregistré.</p>

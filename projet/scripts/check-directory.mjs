@@ -144,6 +144,41 @@ assert.equal((counted.match(/beacon\.min\.js/g) || []).length, 1);
 assert.doesNotMatch(await (await visit('/', {}, { ...env, CF_WEB_ANALYTICS_TOKEN: 'x"><script>alert(1)</script>' })).text(), /cloudflareinsights/);
 assert.doesNotMatch(await (await visit('/nexiste-pas', {}, { ...env, CF_WEB_ANALYTICS_TOKEN: token })).text(), /cloudflareinsights/);
 assert.doesNotMatch(await (await visit('/partenaire/admin', {}, { ...env, CF_WEB_ANALYTICS_TOKEN: token })).text(), /cloudflareinsights/);
+// Bandeau cookies et pixels publicitaires : absents sans identifiant ; avec, bandeau + lien « Gérer mes cookies »
+// sur les pages publiques, CSP élargie aux seules plateformes actives, jamais sur les espaces privés.
+// Google Tag Manager (GTM-TZT7Z3NV) actif par défaut : bandeau présent, rien chargé avant « Accepter ».
+assert.match(home, /<div id="mnz-consent"[\s\S]*"gtm":"GTM-TZT7Z3NV"[\s\S]*gtm\.js\?id=/);
+assert.match(home, /\(Google Analytics\)/);
+assert.doesNotMatch(home, /<script[^>]+googletagmanager/);
+const gtmHome = await visit('/');
+assert.match(gtmHome.headers.get('Content-Security-Policy'), /script-src [^;]*https:\/\/www\.googletagmanager\.com/);
+assert.match(await (await visit('/', {}, { ...env, GOOGLE_TAG_MANAGER_ID: 'gtm-abcd123' })).text(), /"gtm":"GTM-ABCD123"/);
+const noTags = { ...env, GOOGLE_TAG_MANAGER_ID: 'non' };
+assert.doesNotMatch(await (await visit('/', {}, noTags)).text(), /mnz-consent|Gérer mes cookies/);
+assert.match(await (await visit('/confidentialite', {}, noTags)).text(), /aucun cookie publicitaire/);
+const pixels = { ...noTags, META_PIXEL_ID: '123456789012345', TIKTOK_PIXEL_ID: 'CABCDEFGHIJ1234567890', GOOGLE_TAG_ID: 'G-ABC123XYZ, AW-1234567890, nope', PINTEREST_TAG_ID: '2612345678901' };
+const tracked = await visit('/', {}, pixels);
+const trackedHtml = await tracked.text();
+assert.match(trackedHtml, /<div id="mnz-consent" class="consent"[^>]*hidden>/);
+assert.match(trackedHtml, /data-choix="non">Refuser<\/button><button type="button" class="btn" data-choix="oui">Accepter/);
+assert.match(trackedHtml, /Gérer mes cookies<\/a><\/nav><\/div><\/footer>/);
+assert.match(trackedHtml, /"meta":"123456789012345"/);
+assert.match(trackedHtml, /"google":\["G-ABC123XYZ","AW-1234567890"\]/);
+assert.match(trackedHtml, /LEAD=false/);
+const trackedCsp = tracked.headers.get('Content-Security-Policy');
+for (const host of ['connect.facebook.net', 'analytics.tiktok.com', 'www.googletagmanager.com', 's.pinimg.com', 'ct.pinterest.com', 'frame-src \'self\' https://td.doubleclick.net']) assert.ok(trackedCsp.includes(host), host);
+assert.match(trackedCsp, /frame-ancestors 'none'/);
+const metaOnly = await visit('/blog', {}, { ...noTags, META_PIXEL_ID: '123456789012345', TIKTOK_PIXEL_ID: 'x"><script>' });
+const metaHtml = await metaOnly.text();
+assert.match(metaHtml, /\(Meta\)/);
+assert.doesNotMatch(metaHtml, /"tiktok":"/);
+assert.doesNotMatch(metaOnly.headers.get('Content-Security-Policy'), /tiktok|googletagmanager/);
+assert.match(await (await visit('/confidentialite', {}, pixels)).text(), /id="cookies"[\s\S]*Pinterest[\s\S]*data-cookies>modifier mes choix/);
+for (const path of ['/famille/connexion', '/partenaire/inscription', '/partenaire/admin', '/nexiste-pas']) {
+  const response = await visit(path, {}, pixels);
+  assert.doesNotMatch(await response.text(), /mnz-consent/, path);
+  assert.doesNotMatch(response.headers.get('Content-Security-Policy') || '', /facebook/, path);
+}
 const missing = await visit('/nexiste-pas');
 assert.equal(missing.status, 404);
 assert.equal(missing.headers.get('X-Robots-Tag'), 'noindex, nofollow');

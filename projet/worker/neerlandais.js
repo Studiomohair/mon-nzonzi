@@ -802,4 +802,8 @@ export const neerlandais = {
   "{n} ans": "{n} jaar",
   "1 an": "1 jaar",
   "Voir les nzonzi": "De nzonzi bekijken",
+  "Vos cookies, votre choix": "Uw cookies, uw keuze",
+  "Accepter": "Accepteren",
+  "Gérer mes cookies": "Mijn cookies beheren",
+  "Avec votre accord, nous utilisons des cookies de mesure publicitaire (Google Analytics) pour savoir si nos publicités vous ont fait découvrir Mon Nzonzi et pour les montrer à des personnes intéressées. Vous pouvez changer d’avis à tout moment avec « Gérer mes cookies » en bas de page. <a href=\"/confidentialite#cookies\">En savoir plus</a>": "Met uw toestemming gebruiken we advertentiemetingscookies (Google Analytics) om te weten of u Mon Nzonzi via onze advertenties hebt ontdekt en om ze te tonen aan geïnteresseerden. U kunt uw keuze altijd wijzigen via « Mijn cookies beheren » onderaan de pagina. <a href=\"/confidentialite#cookies\">Meer informatie</a>",
 };
