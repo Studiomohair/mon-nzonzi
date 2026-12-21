@@ -170,8 +170,28 @@ export function regionCountry(region) {
 }
 const WHOLE_COUNTRY = { Luxembourg: 'Tout le Luxembourg', Allemagne: 'Toute l’Allemagne', 'Royaume-Uni': 'Tout le Royaume-Uni' };
 // Liste déroulante groupée par pays. withCountries : une option « Tout le pays » en tête de chaque groupe (filtre de l'annuaire).
-function regionOptions(selected, withCountries = false) {
-  return REGION_GROUPS.map(([country, list]) => `<optgroup label="${escapeHtml(country)}">${withCountries && country !== 'Autre' ? `<option value="${escapeHtml(country)}"${country === selected ? ' selected' : ''}>${escapeHtml(WHOLE_COUNTRY[country] || 'Toute la ' + country)}</option>` : ''}${options(list, selected)}</optgroup>`).join('');
+// first : pays placé en tête de liste (celui du visiteur), les autres gardent leur ordre.
+function regionOptions(selected, withCountries = false, first = '') {
+  const groups = [...REGION_GROUPS.filter(([country]) => country === first), ...REGION_GROUPS.filter(([country]) => country !== first)];
+  return groups.map(([country, list]) => `<optgroup label="${escapeHtml(country)}">${withCountries && country !== 'Autre' ? `<option value="${escapeHtml(country)}"${country === selected ? ' selected' : ''}>${escapeHtml(WHOLE_COUNTRY[country] || 'Toute la ' + country)}</option>` : ''}${options(list, selected)}</optgroup>`).join('');
+}
+// Pays du visiteur d'après Cloudflare (request.cf.country), s'il fait partie des pays ouverts ; '' sinon.
+// Sert seulement à ordonner les listes : rien n'est présélectionné ni enregistré.
+const VISITOR_COUNTRIES = { FR: 'France', GP: 'France', MQ: 'France', GF: 'France', RE: 'France', YT: 'France', BE: 'Belgique', CH: 'Suisse', LU: 'Luxembourg', DE: 'Allemagne', GB: 'Royaume-Uni' };
+export function visitorCountry(request) {
+  return VISITOR_COUNTRIES[String(request.cf?.country || '').toUpperCase()] || '';
+}
+// Drapeaux dessinés en SVG : les drapeaux emoji ne s'affichent pas sous Windows.
+const FLAGS = {
+  France: '<path fill="#fff" d="M0 0h24v16H0z"/><path fill="#000091" d="M0 0h8v16H0z"/><path fill="#e1000f" d="M16 0h8v16h-8z"/>',
+  Belgique: '<path fill="#fdda24" d="M0 0h24v16H0z"/><path fill="#000" d="M0 0h8v16H0z"/><path fill="#ef3340" d="M16 0h8v16h-8z"/>',
+  Suisse: '<path fill="#da291c" d="M0 0h24v16H0z"/><path fill="#fff" d="M10.5 3h3v3.5H17v3h-3.5V13h-3V9.5H7v-3h3.5z"/>',
+  Luxembourg: '<path fill="#fff" d="M0 0h24v16H0z"/><path fill="#ea141d" d="M0 0h24v5.33H0z"/><path fill="#51adda" d="M0 10.67h24V16H0z"/>',
+  Allemagne: '<path fill="#d00" d="M0 0h24v16H0z"/><path fill="#000" d="M0 0h24v5.33H0z"/><path fill="#ffce00" d="M0 10.67h24V16H0z"/>',
+  'Royaume-Uni': '<path fill="#012169" d="M0 0h24v16H0z"/><path stroke="#fff" stroke-width="3.2" d="m0 0 24 16M24 0 0 16"/><path stroke="#c8102e" stroke-width="1.2" d="m0 0 24 16M24 0 0 16"/><path stroke="#fff" stroke-width="5.2" d="M12 0v16M0 8h24"/><path stroke="#c8102e" stroke-width="3" d="M12 0v16M0 8h24"/>',
+};
+function flag(country) {
+  return FLAGS[country] ? `<span class="flag" role="img" aria-label="${country}" title="${country}"><svg viewBox="0 0 24 16" aria-hidden="true">${FLAGS[country]}</svg></span>` : '';
 }
 // « Bruxelles-Capitale, Belgique » ; rien n'est ajouté pour la France ni quand le pays est déjà dans le nom.
 function regionLabel(region) {
@@ -414,6 +434,8 @@ input::placeholder,textarea::placeholder{color:#8A8472}
 .card{position:relative}
 .location{display:flex;align-items:flex-start;gap:6px;margin:6px 0 12px;font-size:14px;color:var(--muted)}
 .location svg{width:17px;height:17px;margin-top:2px}
+.location .flag{flex:none;display:inline-flex;margin-top:4px}
+.location .flag svg{width:19.5px;height:13px;margin:0;border-radius:2px;box-shadow:0 0 0 1px rgba(56,45,32,.18)}
 .location+.travel{margin-top:-8px}
 .pills{display:flex;flex-wrap:wrap;gap:6px;margin:0;padding:0;list-style:none}
 .pills li{border-radius:999px;padding:3px 10px;font-size:13px;background:var(--blanc)}
@@ -852,7 +874,7 @@ function pills(values) {
   return `<ul class="pills">${values.map(value => `<li>${escapeHtml(value)}</li>`).join('')}</ul>`;
 }
 function location(profile) {
-  return `<p class="location">${icon('pin')}${escapeHtml(profile.city)} · ${escapeHtml(regionLabel(profile.region))}</p>`;
+  return `<p class="location">${icon('pin')}${escapeHtml(profile.city)} · ${escapeHtml(regionLabel(profile.region))}${flag(regionCountry(profile.region))}</p>`;
 }
 // Badge « Nzonzi vérifié » : affiché pour tout profil publié, car l'équipe vérifie chaque nzonzi
 // avant de valider son profil dans l'admin (pas d'étape supplémentaire).
@@ -874,7 +896,7 @@ function card(profile, query) {
     <span class="more" aria-hidden="true">Voir le profil ${icon('arrow')}</span></div></div>
   </article>`;
 }
-function directoryPage(filters, regions, profiles, payments = false) {
+function directoryPage(filters, regions, profiles, payments = false, country = '') {
   const { q, region, ethnie } = filters;
   const words = normalize(q).split(/\s+/).filter(Boolean);
   const filtered = profiles.filter(profile => {
@@ -926,7 +948,7 @@ function directoryPage(filters, regions, profiles, payments = false) {
   <div class="section-heading"><p class="kicker">L’annuaire</p><h2 id="directory-title">Les <strong>nzonzi</strong></h2><p>Chaque profil est vérifié par notre équipe avant d’être publié.</p></div>
   <form class="filters" role="search" action="/#nzonzi" method="get" aria-label="Rechercher un nzonzi">
     <label class="field">Recherche<span class="searchbox">${icon('search')}<input name="q" type="search" maxlength="100" placeholder="Nom, ville ou langue" value="${escapeHtml(q)}"></span></label>
-    <label class="field">Pays ou région<select name="region"><option value="">Tous</option>${regionOptions(region, true)}</select></label>
+    <label class="field">Pays ou région<select name="region"><option value="">Tous</option>${regionOptions(region, true, country)}</select></label>
     <label class="field">Ethnie<select name="ethnie"><option value="">Toutes</option>${options(ethnies, ethnie)}</select></label>
     <button type="submit" class="btn">Rechercher</button>
   </form>
@@ -2270,7 +2292,7 @@ export async function catalog(request, env, regions) {
   const filters = filterState(url.searchParams, regions);
   if (pathname === '/' || pathname === '/index.html') {
     if (!isRead) return new Response(null, { status: 405, headers: catalogHeaders });
-    return catalogResponse(request.method === 'HEAD' ? null : directoryPage(filters, regions, profiles, paymentsPublic(env)));
+    return catalogResponse(request.method === 'HEAD' ? null : directoryPage(filters, regions, profiles, paymentsPublic(env), visitorCountry(request)));
   }
   const profile = profiles.find(entry => pathname === '/nzonzi/' + entry.slug);
   if (!profile) return catalogResponse(request.method === 'HEAD' ? null : layout('Profil introuvable', '<main class="profile" id="main"><div class="shell"><h1>Profil introuvable</h1><a class="back" href="/#nzonzi">Retour aux profils</a></div></main>'), 404);
@@ -3106,7 +3128,7 @@ function visitsPanel(profile, visits) {
 }
 
 // Page dédiée à la modification du profil.
-export function partnerProfilePage({ account = null, regions, photo = false, payments = false, unread = 0 }) {
+export function partnerProfilePage({ account = null, regions, photo = false, payments = false, unread = 0, country = '' }) {
   const field = (label, name, attrs = '', extra = '') => `<label class="field${extra}"><span>${label}</span><input name="${name}" ${attrs}></label>`;
   const req = ' <span aria-hidden="true">*</span>';
   const opt = ' <span class="optional">(facultatif)</span>';
@@ -3133,7 +3155,7 @@ export function partnerProfilePage({ account = null, regions, photo = false, pay
         ${field('Téléphone' + opt, 'phone', 'type="tel" maxlength="40" autocomplete="tel"')}
         <p class="note full">Votre email et votre téléphone ne sont jamais affichés sur le site.</p>
         ${field('Ville' + req, 'city', 'maxlength="100" autocomplete="address-level2" required')}
-        <label class="field"><span>Région${req}</span><select name="region" required><option value="">Choisir</option>${regionOptions('')}</select></label>
+        <label class="field"><span>Région${req}</span><select name="region" required><option value="">Choisir</option>${regionOptions('', false, country)}</select></label>
         ${field('Langues parlées' + req, 'languages', 'maxlength="250" placeholder="Ex. français, lingala, kikongo" required', ' full')}
       </fieldset>
       <fieldset><legend><span>2</span>Votre accompagnement</legend>

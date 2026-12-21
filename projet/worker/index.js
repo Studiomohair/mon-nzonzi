@@ -1,4 +1,4 @@
-import { adminEmails, adminPage, layout, catalog, ceremonyDates, comingSoonResponse, consentSnippet, cookiesLink, siteClosed, partnerDashboard, partnerProfilePage, regions, rememberLanguage, reviewsAdminApi, sendMail, sendReviewInvitations, spaceGatePage, trackedPath, trackingConfig, trackingCsp } from './catalog.js';
+import { adminEmails, adminPage, layout, catalog, ceremonyDates, comingSoonResponse, consentSnippet, cookiesLink, siteClosed, partnerDashboard, partnerProfilePage, regions, rememberLanguage, reviewsAdminApi, sendMail, sendReviewInvitations, spaceGatePage, trackedPath, trackingConfig, trackingCsp, visitorCountry } from './catalog.js';
 import { familyRoute, familySha256 } from './family.js';
 import { familyFollowupCron, familyReadMail, nzonziEmailsRoute, nzonziFollowupCron, nzonziReceivedMail, nzonziRejectMail, nzonziRemovedMail, profileReason, profileReasons } from './followup.js';
 import { NZONZI_AUTH_PATHS, nzonziAuthRoute, nzonziLoginPath, nzonziSession } from './nzonzi-account.js';
@@ -722,7 +722,7 @@ async route(request,env,ctx){
   // Langue des emails : gardée pour l'adresse de connexion et l'adresse de contact du profil.
   if(env.DB){let contact='';try{contact=JSON.parse(mine?.profile_json||'{}').contactEmail||'';}catch{}await rememberLanguage(env,request,email,contact);}
   // Page dédiée « Modifier mon profil » : formulaire seul, chargé et enregistré via /api/profil.
-  if(profileView)return page(partnerProfilePage({account:{email},regions,photo:Boolean(env.BUCKET),payments:paymentsEnabledFor(env,email),unread:(requests||[]).filter(r=>!r.read_at).length}),200,true);
+  if(profileView)return page(partnerProfilePage({account:{email},country:visitorCountry(request),regions,photo:Boolean(env.BUCKET),payments:paymentsEnabledFor(env,email),unread:(requests||[]).filter(r=>!r.read_at).length}),200,true);
   // Réservations payantes (si activées pour ce nzonzi) : bouton Accepter/Refuser sous chaque demande.
   const bookings=await partnerBookings(env,url,id,email,requests);
   // Coordonnées de la famille masquées jusqu'au paiement de l'acompte.
