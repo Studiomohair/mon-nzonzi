@@ -1,6 +1,6 @@
 import { blogArticles } from './blog.js';
 import { familyLoginPath, familySession } from './family.js';
-import { languageSwitch } from './i18n.js';
+import { languageSwitch, chosenLanguage, translateMail } from './i18n.js';
 
 // Adresse publique (liens canoniques, sitemap, données structurées).
 const SITE_ORIGIN = 'https://mon-nzonzi.fr';
@@ -1130,12 +1130,39 @@ function mailLayout(inner) {
 function textToHtml(text) {
   return text.split(/\n{2,}/).map(block => `<p style="margin:0 0 14px">${escapeHtml(block).replace(/\n/g, '<br>')}</p>`).join('');
 }
-export async function sendMail(env, { to, subject, text, html: inner, replyTo, bcc = [], headers }) {
+// Langue des emails : le choix fait sur le site (cookie mnz_langue) est gardé avec l'adresse email (table mail_languages),
+// car beaucoup d'emails partent sans que le destinataire soit sur le site. Le français, langue par défaut, n'est pas enregistré.
+export async function rememberLanguage(env, request, ...emails) {
+  const lang = chosenLanguage(request);
+  if (!lang || !env?.DB) return;
+  for (const email of new Set(emails.map(value => String(value || '').trim().toLowerCase()).filter(Boolean))) {
+    try {
+      if (lang === 'fr') await env.DB.prepare('DELETE FROM mail_languages WHERE email = ?').bind(email).run();
+      else await env.DB.prepare('INSERT INTO mail_languages (email, lang, updated_at) VALUES (?, ?, ?) ON CONFLICT(email) DO UPDATE SET lang = excluded.lang, updated_at = excluded.updated_at WHERE lang != excluded.lang').bind(email, lang, new Date().toISOString()).run();
+    } catch { /* table absente : les emails restent en français */ }
+  }
+}
+async function mailLanguage(env, email) {
+  try { return (await env.DB.prepare('SELECT lang FROM mail_languages WHERE email = ?').bind(email).first())?.lang || 'fr'; } catch { return 'fr'; }
+}
+// team : email destiné à l'équipe, toujours en français. lang : langue imposée (celle de la page, pour un code demandé à l'instant).
+// keep : textes écrits par une personne, jamais traduits.
+export async function sendMail(env, { to, subject, text, html: inner, replyTo, bcc = [], headers, team = false, lang, keep = [] }) {
   if (!mailEnabled(env)) return false;
   const recipients = [...new Set(to.map(email => email.trim().toLowerCase()).filter(Boolean))];
   if (!recipients.length) return false;
   const hidden = [...new Set(bcc.map(email => email.trim().toLowerCase()))].filter(email => email && !recipients.includes(email));
   const html = mailLayout(inner || textToHtml(text));
+  const language = team || recipients.length !== 1 ? 'fr' : lang || await mailLanguage(env, recipients[0]);
+  if (language !== 'fr') {
+    const sent = await postMail(env, { recipients, ...translateMail({ subject, text, html }, language, keep), replyTo, headers });
+    // La copie de l'équipe part à part, en français.
+    if (sent && hidden.length) await postMail(env, { recipients: hidden, subject, text, html, replyTo });
+    return sent;
+  }
+  return postMail(env, { recipients, subject, text, html, replyTo, hidden, headers });
+}
+async function postMail(env, { recipients, subject, text, html, replyTo, hidden = [], headers }) {
   const body = {
     sender: { name: 'Mon Nzonzi', email: env.BREVO_SENDER_EMAIL },
     to: recipients.map(email => ({ email })),
@@ -1343,7 +1370,7 @@ async function helpRoute(request, env) {
   }
   const topicLabel = HELP_TOPICS[values.topic];
   const ok = await sendMail(env, {
-    to: adminEmails(env),
+    team: true, to: adminEmails(env),
     subject: `${values.topic === 'probleme' ? 'Difficulté signalée' : 'Demande d’informations'} : ${values.name}`,
     text: [
       'Bonjour,', '',
@@ -1429,6 +1456,7 @@ async function sendContactRequest(request, env, profile, query) {
       .bind(values.reference, profile.slug, values.name, values.email, values.phone, values.city, values.venue, values.address, values.date, values.type, values.engagementDate, values.message, ipHash, now.toISOString()).run();
     // Double clic ou rechargement : la demande est déjà partie.
     if (!changes(inserted)) return done();
+    await rememberLanguage(env, request, values.email);
     // Première demande de la famille : la confirmation lui souhaite aussi la bienvenue (F1, worker/followup.js).
     const firstRequest = !await env.DB.prepare("SELECT 1 AS found FROM contact_requests WHERE lower(family_email) = lower(?) AND reference != ? AND status != 'pending' LIMIT 1").bind(values.email, values.reference).first();
     const firstName = profile.name.split(' ')[0];
@@ -1473,7 +1501,7 @@ ${masked ? `<p style="margin:0 0 22px">${mailButton('Répondre à la famille', o
     const sent = await sendMail(env, {
       to: [to], bcc: adminEmails(env),
       subject: `Nouvelle demande de ${values.name} · ${CEREMONY_TYPES[values.type]} · ${values.city}`,
-      text, html, ...(masked ? {} : { replyTo: { email: values.email, name: values.name } }),
+      text, html, keep: [values.message], ...(masked ? {} : { replyTo: { email: values.email, name: values.name } }),
     });
     await env.DB.prepare('UPDATE contact_requests SET status = ? WHERE reference = ?').bind(sent ? 'sent' : 'failed', values.reference).run();
     if (!sent) {
@@ -1482,7 +1510,7 @@ ${masked ? `<p style="margin:0 0 22px">${mailButton('Répondre à la famille', o
     }
     // Confirmation à la famille, avec le récapitulatif (un échec n'annule pas la demande).
     await sendMail(env, {
-      to: [values.email],
+      to: [values.email], keep: [values.message],
       subject: `Votre demande a bien été transmise à ${firstName}`,
       html: `<h1 style="margin:0 0 14px;font-size:26px;line-height:1.2;font-weight:normal">Merci ${escapeHtml(values.name)}, <strong>votre demande est bien partie.</strong></h1>
 ${firstRequest ? `<p style="margin:0 0 14px">${escapeHtml(FAMILY_WELCOME_LINE)}</p>` : ''}<p style="margin:0 0 6px">${masked ? `${escapeHtml(firstName)} l’a reçue et vous répondra sur Mon Nzonzi : vous recevrez un email dès qu’il ou elle aura accepté (avec la date et le prix) ou décliné votre demande. Vos coordonnées ne lui sont transmises qu’après votre réservation.` : `${escapeHtml(firstName)} l’a reçue par email et vous répondra directement${values.phone ? ' par email ou par téléphone' : ' par email'}. Vous recevrez aussi un message dès qu’il ou elle aura confirmé la réception.`}</p>
@@ -1690,7 +1718,7 @@ async function reviewRoute(request, env, token) {
       .bind(values.rating, values.comment, values.author, now, row.reference).run();
     if (changes(saved)) {
       await sendMail(env, {
-        to: adminEmails(env),
+        team: true, to: adminEmails(env),
         subject: `Nouvel avis à valider : ${values.rating}/5 pour ${name}`,
         text: `Bonjour,\n\n${values.author} a laissé un avis (${values.rating}/5) sur ${name} :\n\n${values.comment}\n\nPour le publier ou le refuser : ${url.origin}/partenaire/admin#avis\n\nMon Nzonzi`,
       });
@@ -1915,7 +1943,7 @@ const legalInfo = {
   siret: '882 137 425 00022', // Numéro SIRET (14 chiffres)
   email: 'contact@mon-nzonzi.fr', // Email de contact public, ex. contact@mon-nzonzi.fr
   director: 'MiAgency', // Directeur ou directrice de la publication
-  updated: '14 décembre 2026',
+  updated: '21 décembre 2026',
 };
 function info(key, label) {
   return legalInfo[key] ? escapeHtml(legalInfo[key]) : `<mark class="todo">${label} à compléter</mark>`;
@@ -2065,6 +2093,7 @@ ${legalInfo.publisher ? `    <dt>Entrepreneur</dt><dd>${escapeHtml(legalInfo.pub
     <li><strong>Nzonzi</strong> : email de connexion, prénom, nom, email et téléphone de contact, ville, région, langues, présentation, prestations, tarif, conditions, ethnie (facultative) et photo (facultative). Elles servent à créer, vérifier et publier votre fiche.</li>
     <li><strong>Avis</strong> : si une famille donne son avis, nous conservons sa note, son commentaire, le nom affiché qu’elle a choisi, son email et la date de la cérémonie. L’email sert uniquement à l’inviter à donner son avis et à la prévenir si l’avis n’est pas publié ; il n’est jamais affiché.</li>
     <li><strong>Formulaire « Contactez-nous »</strong> : nom, email, téléphone (facultatif), motif et message. Ils nous sont envoyés par email pour vous répondre et ne sont pas enregistrés sur le site.</li>
+    <li><strong>Langue</strong> : si vous consultez le site dans une autre langue que le français, nous gardons ce choix avec votre adresse email pour vous écrire dans cette langue.</li>
     <li><strong>Données techniques</strong> : adresse IP et journaux techniques, utilisés pour la sécurité du site et contre les envois abusifs. L’adresse IP liée à une demande est conservée sous une forme non lisible (empreinte).</li>
   </ul>
   <h2>Pourquoi et sur quelle base</h2>

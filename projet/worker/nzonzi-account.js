@@ -1,4 +1,4 @@
-import { catalogHeaders, escapeHtml, icon, layout, mailEnabled, sendMail } from './catalog.js';
+import { catalogHeaders, escapeHtml, icon, layout, mailEnabled, rememberLanguage, sendMail } from './catalog.js';
 import { checkPassword, emailPattern, familySha256, hashPassword, passwordProblem, randomToken, sendCode, useCode } from './family.js';
 import { nzonziWelcomeMail } from './followup.js';
 
@@ -258,6 +258,7 @@ export async function nzonziAuthRoute(request, env, path) {
       const hash = await hashPassword(password);
       if (existing) await env.DB.prepare('UPDATE nzonzi_accounts SET name = ?, password_hash = ?, updated_at = ? WHERE id = ? AND verified_at IS NULL').bind(name, hash, now, id).run();
       else await env.DB.prepare('INSERT INTO nzonzi_accounts (id, email, name, password_hash, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(email) DO NOTHING').bind(id, values.email, name, hash, now, now).run();
+      await rememberLanguage(env, request, values.email);
       const result = await sendCode(env, request, { id, email: values.email, name: values.firstName }, 'verify', '', NZ_CODES);
       if (result === 'failed') return error('L’email n’a pas pu être envoyé. Réessayez dans quelques minutes.');
       if (result === 'limit') return error('Trop de codes demandés. Réessayez demain ou écrivez-nous.');
@@ -278,6 +279,7 @@ export async function nzonziAuthRoute(request, env, path) {
       await env.DB.prepare('UPDATE nzonzi_accounts SET verified_at = ?, failed_logins = 0, locked_until = NULL, updated_at = ? WHERE id = ?').bind(now, now, row.id).run();
       // Nouveau nzonzi : directement à la création de son profil. Ancien nzonzi (profil repris) : son tableau de bord.
       const hasProfile = await env.DB.prepare('SELECT 1 AS found FROM nzozi_profiles WHERE user_id = ?').bind(row.id).first();
+      await rememberLanguage(env, request, row.email);
       // Nouveau nzonzi : email de bienvenue (N1, worker/followup.js). Un échec d'envoi ne bloque pas la connexion.
       if (!hasProfile) await sendMail(env, nzonziWelcomeMail(url.origin, row));
       return nzRedirect(next || (hasProfile ? '/partenaire' : '/partenaire/profil'), await nzOpenSession(env, row.id));

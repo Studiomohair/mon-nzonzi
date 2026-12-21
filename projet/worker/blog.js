@@ -215,7 +215,7 @@ export const blogArticles = [
 <h2>Que contient la liste de la dot ?</h2>
 <p>C’est la famille de la future mariée qui établit et remet la <strong>liste de la dot</strong>. Son contenu change beaucoup d’une famille et d’une région à l’autre. On y trouve souvent :</p>
 <ul>
-  <li><strong>une somme d’argent</strong> ;</li>
+  <li><strong>une somme d’argent ;</strong></li>
   <li><strong>des tenues pour le père</strong> (costume, chemise, chaussures…) ;</li>
   <li><strong>des tenues pour la mère</strong> (pagnes, foulard, chaussures…) ;</li>
   <li><strong>des boissons</strong> à partager entre les familles ;</li>

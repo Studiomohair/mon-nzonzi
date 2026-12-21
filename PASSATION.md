@@ -102,7 +102,7 @@ Prochain objectif fonctionnel ; maintien ou changement d’hébergement ; authen
 - Un navigateur dont la première langue est le néerlandais voit, tant qu'aucun choix n'est fait, une proposition « Deze website is ook beschikbaar in het Nederlands » (jamais de bascule automatique). Le pays seul ne déclenche rien : en Belgique, la diaspora congolaise est surtout francophone.
 - Les pages restent écrites en français dans le code. En néerlandais, chaque page HTML (et les messages d'erreur JSON) est traduite à la sortie par `worker/i18n.js`, avec le dictionnaire `worker/neerlandais.js` (modèles `{n}`/`{x}`, dates, lignes « A · B » traduites morceau par morceau). Une phrase absente reste en français. Espace admin non traduit ; textes écrits par les nzonzi et les familles jamais modifiés.
 - Quand un texte français change dans le code, sa traduction doit être mise à jour dans `worker/neerlandais.js` (même texte exact). `node scripts/i18n-collecte.mjs` liste les phrases sans traduction dans `i18n-manquants.tsv`.
-- Pas encore traduits : blog, pages légales (CGU, confidentialité, mentions légales), emails.
+- Blog, pages légales et emails : traduits le 21/12/2026 (voir plus bas).
 - Approche reprise de la branche lingala (PR 45, en pause) : ajouter le lingala plus tard = un dictionnaire de plus dans `LANGUAGES`.
 - Traductions à faire relire par un locuteur natif (flamand de préférence) avant la mise en ligne.
 
@@ -111,4 +111,13 @@ Prochain objectif fonctionnel ; maintien ou changement d’hébergement ; authen
 - Le sélecteur propose Français / English / Deutsch / Nederlands (`/langue/en`, `/langue/de`). Dictionnaires : `worker/anglais.js` et `worker/allemand.js`, mêmes phrases que `worker/neerlandais.js` (contrôlé par `check-i18n.mjs`). Vocabulaire : dot = dowry / Brautpreis. Relecture par des locuteurs natifs à faire.
 - Un navigateur réglé en anglais, allemand ou néerlandais voit une proposition dans sa langue, jamais de bascule automatique.
 - Listes déroulantes : la valeur envoyée reste en français quand le texte affiché est traduit. Sans cela, en néerlandais, l'envoi d'une demande et le filtre par région échouaient.
-- Restent en français : blog, pages légales, emails, admin, et les textes écrits par les nzonzi et les familles.
+- Restent en français : admin, emails à l'équipe, et les textes écrits par les nzonzi et les familles.
+
+## Mise à jour du 21/12/2026 (blog, pages légales et emails traduits)
+
+- Blog, CGU, confidentialité et mentions légales traduits en anglais, allemand et néerlandais. Une mention sur les pages légales traduites précise que la version française fait foi.
+- Emails : écrits en français dans le code, traduits à l'envoi par `sendMail` (`worker/catalog.js`) avec `translateMail` (`worker/i18n.js`). Phrases propres aux emails : `anglaisEmails`, `allemandEmails`, `neerlandaisEmails`, à la fin des dictionnaires ; elles ne s'appliquent jamais aux pages. Toute phrase d'email ajoutée ou modifiée doit l'être aussi dans les trois.
+- Langue du destinataire : table `mail_languages` (migration `0023_mail_languages.sql`), remplie par `rememberLanguage` quand une personne s'inscrit, ouvre son espace, envoie une demande ou enregistre son profil avec une langue choisie. Sans ligne : français. Lignes sans compte, profil ni demande effacées chaque jour. Mentionné dans la page confidentialité.
+- `sendMail` : `team: true` pour un email à l'équipe (toujours en français), `keep` pour un texte écrit par une personne (jamais traduit). Quand l'email d'un nzonzi part traduit, la copie de l'équipe est envoyée à part, en français (un envoi Brevo de plus).
+- La page de paiement Stripe s'ouvre dans la langue choisie.
+- Relecture par des locuteurs natifs à faire. Les traductions gardent la même adresse de page (cookie) : Google n'indexe que le français.

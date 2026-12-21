@@ -1,4 +1,4 @@
-import { adminEmails, adminPage, layout, catalog, ceremonyDates, comingSoonResponse, consentSnippet, cookiesLink, siteClosed, partnerDashboard, partnerProfilePage, regions, reviewsAdminApi, sendMail, sendReviewInvitations, spaceGatePage, trackedPath, trackingConfig, trackingCsp } from './catalog.js';
+import { adminEmails, adminPage, layout, catalog, ceremonyDates, comingSoonResponse, consentSnippet, cookiesLink, siteClosed, partnerDashboard, partnerProfilePage, regions, rememberLanguage, reviewsAdminApi, sendMail, sendReviewInvitations, spaceGatePage, trackedPath, trackingConfig, trackingCsp } from './catalog.js';
 import { familyRoute, familySha256 } from './family.js';
 import { familyFollowupCron, familyReadMail, nzonziEmailsRoute, nzonziFollowupCron, nzonziReceivedMail, nzonziRejectMail, nzonziRemovedMail, profileReason, profileReasons } from './followup.js';
 import { NZONZI_AUTH_PATHS, nzonziAuthRoute, nzonziLoginPath, nzonziSession } from './nzonzi-account.js';
@@ -29,7 +29,7 @@ async function uniqueSlug(env,profile){
 }
 // Alertes email (Brevo) : envoyées après la réponse, sans jamais bloquer l'action.
 async function background(ctx,promise){const safe=Promise.resolve(promise).catch(()=>false);if(ctx?.waitUntil)ctx.waitUntil(safe);else await safe;}
-function alertAdmins(env,url,profile,update){const name=[profile.firstName,profile.lastName].join(' ');return sendMail(env,{to:adminEmails(env),subject:(update?'Profil modifié à valider : ':'Nouveau profil à valider : ')+name,text:'Bonjour,\n\n'+name+' ('+profile.city+', '+profile.region+') '+(update?'a modifié son profil.':'vient de créer son profil.')+'\n\nPour le vérifier et le publier : '+url.origin+'/partenaire/admin\n\nMon Nzonzi'});}
+function alertAdmins(env,url,profile,update){const name=[profile.firstName,profile.lastName].join(' ');return sendMail(env,{team:true,to:adminEmails(env),subject:(update?'Profil modifié à valider : ':'Nouveau profil à valider : ')+name,text:'Bonjour,\n\n'+name+' ('+profile.city+', '+profile.region+') '+(update?'a modifié son profil.':'vient de créer son profil.')+'\n\nPour le vérifier et le publier : '+url.origin+'/partenaire/admin\n\nMon Nzonzi'});}
 function notifyPublished(env,url,profile,slug){return sendMail(env,{to:[profile.contactEmail],subject:'Votre profil Mon Nzonzi est en ligne',text:'Bonjour '+profile.firstName+',\n\nVotre profil a été vérifié et il est maintenant visible dans l’annuaire :\n'+url.origin+'/nzonzi/'+slug+'\n\nLes familles peuvent vous contacter depuis votre fiche. Vous recevrez leurs demandes à cette adresse email.\n\nL’équipe Mon Nzonzi'});}
 // Validation des profils par l'équipe (NZOZI_ADMIN_EMAILS). Seule la version validée est publiée.
 // Photos des nzonzi (R2, binding BUCKET).
@@ -707,6 +707,7 @@ async route(request,env,ctx){
     let profile;try{profile=validateProfile(JSON.parse(body));}catch(e){return json({error:e.message},400);}
     const before=await env.DB.prepare('SELECT status, published_json IS NOT NULL AS published FROM nzozi_profiles WHERE user_id = ?').bind(id).first();
     const updatedAt=new Date().toISOString();await env.DB.prepare("INSERT INTO nzozi_profiles (user_id, profile_json, updated_at, email, status) VALUES (?, ?, ?, ?, 'pending') ON CONFLICT(user_id) DO UPDATE SET profile_json = excluded.profile_json, updated_at = excluded.updated_at, email = excluded.email, status = 'pending'").bind(id,JSON.stringify(profile),updatedAt,email).run();
+    await rememberLanguage(env,request,email,profile.contactEmail);
     // Une seule alerte tant que le profil attend la validation (pas à chaque enregistrement).
     if(before?.status!=='pending'){await background(ctx,alertAdmins(env,url,profile,Boolean(before?.published)));await background(ctx,sendMail(env,nzonziReceivedMail(url.origin,profile,Boolean(before?.published))));}
     return json({updatedAt,status:'pending'});
@@ -718,6 +719,8 @@ async route(request,env,ctx){
   // Demandes des familles reçues par ce nzonzi (via le slug de sa fiche), 12 derniers mois.
   let requests=null,mine=null;
   if(env.DB){try{mine=await env.DB.prepare('SELECT slug, status, profile_json, published_json IS NOT NULL AS published FROM nzozi_profiles WHERE user_id = ?').bind(id).first();if(mine?.slug){({results:requests}=await env.DB.prepare("SELECT reference, family_name, family_email, family_phone, ceremony_city, ceremony_venue, ceremony_address, ceremony_date, ceremony_type, engagement_date, message, created_at, read_at FROM contact_requests WHERE profile_slug = ? AND status != 'pending' ORDER BY created_at DESC LIMIT 50").bind(mine.slug).all());}}catch{requests=null;}}
+  // Langue des emails : gardée pour l'adresse de connexion et l'adresse de contact du profil.
+  if(env.DB){let contact='';try{contact=JSON.parse(mine?.profile_json||'{}').contactEmail||'';}catch{}await rememberLanguage(env,request,email,contact);}
   // Page dédiée « Modifier mon profil » : formulaire seul, chargé et enregistré via /api/profil.
   if(profileView)return page(partnerProfilePage({account:{email},regions,photo:Boolean(env.BUCKET),payments:paymentsEnabledFor(env,email),unread:(requests||[]).filter(r=>!r.read_at).length}),200,true);
   // Réservations payantes (si activées pour ce nzonzi) : bouton Accepter/Refuser sous chaque demande.

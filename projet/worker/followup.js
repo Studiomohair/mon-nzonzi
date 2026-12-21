@@ -32,7 +32,7 @@ const fuHello = name => name ? `Bonjour ${name},` : 'Bonjour,';
 const fuAgo = hours => hours >= 48 ? `${Math.floor(hours / 24)} jours` : `${Math.max(1, Math.floor(hours))} heures`;
 
 // Email simple à la charte : titre, paragraphes, un bouton. Les paragraphes sont du texte (échappé ici).
-function fuMail({ to, bcc, subject, name, title, paragraphs, items = [], after = [], button, link, note, unsubscribe, tag = '' }) {
+function fuMail({ to, bcc, subject, name, title, paragraphs, items = [], after = [], button, link, note, unsubscribe, tag = '', keep = [] }) {
   const html = `${tag ? `<p style="margin:0 0 14px;padding:10px 14px;border:1px dashed ${mailColors.bordeaux};border-radius:10px;font-size:13px"><strong>Mode test</strong> · aucun vrai paiement.</p>` : ''}<h1 style="margin:0 0 14px;font-size:26px;line-height:1.2;font-weight:normal">${escapeHtml(fuHello(name))} <strong>${escapeHtml(title)}</strong></h1>
 ${paragraphs.map(p => `<p style="margin:0 0 14px">${escapeHtml(p).replace(/\n/g, '<br>')}</p>`).join('\n')}
 ${items.length ? `<ul style="margin:0 0 14px;padding-left:20px">${items.map(i => `<li style="margin:0 0 6px"><a href="${escapeHtml(i.link)}" style="color:${mailColors.bordeaux}">${escapeHtml(i.label)}</a>${i.detail ? ' · ' + escapeHtml(i.detail) : ''}</li>`).join('')}</ul>` : ''}
@@ -40,7 +40,7 @@ ${after.map(p => `<p style="margin:0 0 14px">${escapeHtml(p)}</p>`).join('\n')}
 ${button ? `<p style="margin:8px 0 18px">${mailButton(button, link)}</p>` : ''}
 ${note ? `<p style="margin:0 0 14px;color:${mailColors.olive};font-size:13px">${escapeHtml(note)}</p>` : ''}<p style="margin:0">Chaleureusement,<br>${FU_SIGN}</p>${unsubscribe ? `<p style="margin:22px 0 0;color:${mailColors.olive};font-size:12px">Vous ne souhaitez plus recevoir le bilan du mois ni nos petits rappels ? <a href="${escapeHtml(unsubscribe)}" style="color:${mailColors.olive}">Se désinscrire en un clic</a>.</p>` : ''}`;
   const text = [fuHello(name), '', title.charAt(0).toUpperCase() + title.slice(1), '', ...paragraphs.flatMap(p => [p, '']), ...(items.length ? [...items.map(i => `- ${i.label}${i.detail ? ' · ' + i.detail : ''} : ${i.link}`), ''] : []), ...after.flatMap(p => [p, '']), ...(button ? [`${button} : ${link}`, ''] : []), ...(note ? [note, ''] : []), 'Chaleureusement,', FU_SIGN, ...(unsubscribe ? ['', `Se désinscrire du bilan du mois et des rappels : ${unsubscribe}`] : [])].join('\n');
-  return { to, bcc: bcc || [], subject, html, text, ...(unsubscribe ? { headers: { 'List-Unsubscribe': `<${unsubscribe}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' } } : {}) };
+  return { to, bcc: bcc || [], subject, html, text, keep, ...(unsubscribe ? { headers: { 'List-Unsubscribe': `<${unsubscribe}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' } } : {}) };
 }
 
 // Un email de suivi « réservé » avant l'envoi (jamais deux fois), libéré si l'envoi échoue.
@@ -79,7 +79,7 @@ export function nzonziWelcomeMail(origin, account) {
 export function nzonziRejectMail(origin, profile, { reason, comment, published }) {
   const motif = [reason, comment].filter(Boolean).join(' : ');
   return fuMail({
-    to: [profile.contactEmail],
+    to: [profile.contactEmail], keep: [comment],
     subject: published ? 'Vos modifications de profil : un petit ajustement' : 'Votre profil : un petit ajustement avant la mise en ligne',
     name: profile.firstName,
     title: published ? 'merci d’avoir mis à jour votre profil.' : 'merci pour le temps passé sur votre profil.',
@@ -230,7 +230,7 @@ async function fuMondayDigest(env, origin, now, today, done) {
 ${sections.map(([title, lines]) => `<p style="margin:18px 0 6px;font-weight:bold">${escapeHtml(title)} (${lines.length})</p><ul style="margin:0 0 10px;padding-left:20px">${lines.map(l => `<li style="margin:0 0 4px">${escapeHtml(l)}</li>`).join('')}</ul>`).join('\n')}
 <p style="margin:18px 0">${mailButton('Ouvrir le tableau de bord', origin + '/partenaire/admin')}</p><p style="margin:0">Mon Nzonzi</p>`;
   const text = ['Bonjour,', '', 'Voici le résumé de la semaine.', '', ...sections.flatMap(([title, lines]) => [`${title} (${lines.length})`, ...lines.map(l => '- ' + l), '']), `Tableau de bord : ${origin}/partenaire/admin`, '', 'Mon Nzonzi'].join('\n');
-  if (await fuSend(env, 'digest', today, now, { to: adminEmails(env), subject: `Résumé du lundi : ${count} point${count > 1 ? 's' : ''} à suivre`, html, text })) done.digest++;
+  if (await fuSend(env, 'digest', today, now, { team: true, to: adminEmails(env), subject: `Résumé du lundi : ${count} point${count > 1 ? 's' : ''} à suivre`, html, text })) done.digest++;
 }
 
 // ——— Lots 2 et 3 (09/12/2026) ———
@@ -272,7 +272,7 @@ export function nzonziReceivedMail(origin, profile, published) {
 // N5 · Profil retiré de l'annuaire par l'équipe, avec le motif.
 export function nzonziRemovedMail(origin, profile, { reason, comment }) {
   return fuMail({
-    to: [profile.contactEmail],
+    to: [profile.contactEmail], keep: [comment],
     subject: 'Votre profil n’est plus visible sur Mon Nzonzi',
     name: profile.firstName,
     title: 'votre profil a été retiré de l’annuaire.',
@@ -568,6 +568,11 @@ async function fuFamilyCodeReminders(env, origin, now, today, done) {
   await env.DB.prepare('DELETE FROM family_codes WHERE account_id IN (SELECT id FROM family_accounts WHERE verified_at IS NULL AND created_at < ?)').bind(old).run();
   const removed = await env.DB.prepare('DELETE FROM family_accounts WHERE verified_at IS NULL AND created_at < ?').bind(old).run();
   done.familyRemoved += Number(removed?.meta?.changes ?? removed?.changes ?? 0);
+  // Langue des emails (table mail_languages) : gardée seulement pour une adresse qui a un compte, un profil ou une demande.
+  await env.DB.prepare(`DELETE FROM mail_languages WHERE email NOT IN (SELECT lower(email) FROM family_accounts) AND email NOT IN (SELECT lower(email) FROM nzonzi_accounts)
+    AND email NOT IN (SELECT lower(family_email) FROM contact_requests)
+    AND email NOT IN (SELECT lower(json_extract(profile_json, '$.contactEmail')) FROM nzozi_profiles WHERE json_extract(profile_json, '$.contactEmail') IS NOT NULL)
+    AND email NOT IN (SELECT lower(json_extract(published_json, '$.contactEmail')) FROM nzozi_profiles WHERE json_extract(published_json, '$.contactEmail') IS NOT NULL)`).bind().run();
 }
 
 // F4 · Demande sans réponse du nzonzi après 4 jours : on rassure la famille et on propose 3 nzonzi de la même région.
@@ -633,7 +638,7 @@ async function fuFamilyPayReminders(env, origin, now, today, done) {
     // Alerte à l'équipe : à 7 jours ou moins, toujours pas réglé.
     if (days <= FU_PAY_ALERT_DAYS && adminEmails(env).length) {
       const lines = [`${row.family_name} n’a pas encore réglé ${what} du ${fuFmtDay(row.ceremony_date)}${row.ceremony_city ? ' à ' + row.ceremony_city : ''} avec ${fuWho(nz)} (${fuEuro(row.balance_cents)}).`, `Sans paiement, la réservation sera annulée automatiquement le lendemain de la cérémonie. Un appel peut tout débloquer : ${[row.family_email, row.family_phone].filter(Boolean).join(' · ')}.`];
-      if (await fuSend(env, 'pay-alert', row.id, now, { to: adminEmails(env), subject: `${tag}Réservation non réglée à J-${days} : ${row.family_name}`, text: ['Bonjour,', '', ...lines, '', `Admin : ${origin}/partenaire/admin#paiements`, '', 'Mon Nzonzi'].join('\n') })) done.payAlerts++;
+      if (await fuSend(env, 'pay-alert', row.id, now, { team: true, to: adminEmails(env), subject: `${tag}Réservation non réglée à J-${days} : ${row.family_name}`, text: ['Bonjour,', '', ...lines, '', `Admin : ${origin}/partenaire/admin#paiements`, '', 'Mon Nzonzi'].join('\n') })) done.payAlerts++;
     }
     const kind = days <= FU_PAY_SECOND_DAYS ? 'pay-21' : 'pay-45';
     const { results: sent } = await env.DB.prepare("SELECT kind, sent_at FROM followup_mails WHERE ref = ? AND kind IN ('pay-45', 'pay-21')").bind(row.id).all();
