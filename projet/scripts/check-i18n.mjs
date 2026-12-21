@@ -1,9 +1,11 @@
-// Langues : français par défaut, néerlandais au choix (bandeau en haut de page, cookie mnz_langue),
-// proposé (jamais imposé) aux navigateurs réglés en néerlandais.
+// Langues : français par défaut, anglais, allemand ou néerlandais au choix (bandeau en haut de page, cookie mnz_langue),
+// proposés (jamais imposés) aux navigateurs réglés dans ces langues.
 import assert from 'node:assert/strict';
 import worker from '../dist/server/index.js';
 import { createTestDb } from './d1-test-db.mjs';
 import { translateHtml as translate, browserLanguage } from '../worker/i18n.js';
+import { anglais } from '../worker/anglais.js';
+import { allemand } from '../worker/allemand.js';
 import { neerlandais } from '../worker/neerlandais.js';
 
 const { DB } = createTestDb();
@@ -12,8 +14,9 @@ globalThis.fetch = async () => new Response('{}', { status: 201 });
 const env = { DB, NZOZI_OPEN_SIGNUP: 'true', NZOZI_ADMIN_EMAILS: 'admin@example.test', BREVO_API_KEY: 'cle-test', BREVO_SENDER_EMAIL: 'contact@mon-nzonzi.fr' };
 const get = (path, headers = {}) => worker.fetch(new Request(origin + path, { headers }), env);
 const NL = { Cookie: 'mnz_langue=nl' };
-const SWITCH_FR = 'href="/langue/fr" lang="fr" hreflang="fr" aria-current="true">Français</a><a href="/langue/nl" lang="nl" hreflang="nl">Nederlands</a>';
-const SWITCH_NL = 'href="/langue/fr" lang="fr" hreflang="fr">Français</a><a href="/langue/nl" lang="nl" hreflang="nl" aria-current="true">Nederlands</a>';
+const switchFor = current => [['fr', 'Français'], ['en', 'English'], ['de', 'Deutsch'], ['nl', 'Nederlands']]
+  .map(([code, name]) => `<a href="/langue/${code}" lang="${code}" hreflang="${code}"${code === current ? ' aria-current="true"' : ''}>${name}</a>`).join('');
+const SWITCH_FR = switchFor('fr'), SWITCH_NL = switchFor('nl');
 
 // Français par défaut : page inchangée, bandeau de langue présent, français marqué comme langue actuelle.
 let r = await get('/partenaire/inscription');
@@ -100,8 +103,44 @@ assert.doesNotMatch(await (await get('/', { 'Accept-Language': 'fr-BE,fr;q=0.9,n
 assert.doesNotMatch(await (await get('/', { 'Accept-Language': 'nl-BE', Cookie: 'mnz_langue=fr' })).text(), /<aside class="lang-suggest"/);
 assert.doesNotMatch(await (await get('/', { 'Accept-Language': 'nl-BE', ...NL })).text(), /<aside class="lang-suggest"/);
 
+// Anglais et allemand : mêmes règles que le néerlandais.
+const EXPECTED = {
+  en: { home: /Find <strong>the right nzonzi<\/strong> for your family\./, legal: />Legal notice</, error: 'Please log in first.', suggest: />View in English<\/a>/, accept: 'en-GB,en;q=0.9,fr;q=0.8' },
+  de: { home: /Finden Sie <strong>den Nzonzi<\/strong> für Ihre Familie\./, legal: />Impressum</, error: 'Bitte melden Sie sich zuerst an.', suggest: />Auf Deutsch ansehen<\/a>/, accept: 'de-DE,de;q=0.9,en;q=0.8' },
+};
+for (const [lang, expected] of Object.entries(EXPECTED)) {
+  const headers = { Cookie: 'mnz_langue=' + lang };
+  assert.match((await get(`/langue/${lang}?retour=/faq`)).headers.get('Set-Cookie'), new RegExp(`^mnz_langue=${lang}; `));
+  r = await get('/', headers);
+  assert.equal(r.headers.get('Content-Language'), lang);
+  html = await r.text();
+  assert.ok(html.includes(`<html lang="${lang}">`) && html.includes(switchFor(lang)));
+  assert.match(html, expected.home);
+  assert.match(html, expected.legal);
+  assert.deepEqual(await (await get('/api/profil', headers)).json(), { error: expected.error });
+  html = await (await get('/', { 'Accept-Language': expected.accept })).text();
+  assert.match(html, /<html lang="fr">/);
+  assert.ok(html.includes(`<aside class="lang-suggest" lang="${lang}"`));
+  assert.match(html, expected.suggest);
+}
+assert.equal(translate('<p>Dot le 12 juin 2027</p>', anglais), '<p>Dowry on 12 June 2027</p>');
+assert.equal(translate('<p>Dot le 1er juin 2027</p>', anglais), '<p>Dowry on 1 June 2027</p>');
+assert.equal(translate('<p>Fiançailles le 1er mars 2027 · Dot le 12 juin 2027 · Paris</p>', allemand), '<p>Verlobung am 1. März 2027 · Brautpreis am 12. Juni 2027 · Paris</p>');
+assert.equal(translate('<p>Avis publié le 18 déc. 2026</p>', allemand), '<p>Bewertung veröffentlicht am 18. Dez. 2026</p>');
+// Listes déroulantes : le texte est traduit, la valeur envoyée reste en français (sinon la région ou le lieu seraient refusés).
+assert.equal(translate('<option value="">Choisir</option><option selected>Anvers</option><option>Salle de réception</option>', anglais),
+  '<option value="">Choose</option><option value="Anvers" selected>Antwerp</option><option value="Salle de réception">Reception hall</option>');
+assert.match(await (await get('/', NL)).text(), /<option value="Anvers">Antwerpen<\/option>/);
+assert.equal(translate("<script>if(v.value === 'Salle de réception')msg('Réessayer')</script>", anglais), "<script>if(v.value === 'Salle de réception')msg('Try again')</script>");
+// Les dictionnaires couvrent les mêmes phrases, avec les mêmes variables et la même mise en forme.
+const shape = text => (text.match(/<[^>]+>|\{[a-z]\}/g) || []).sort().join('');
+for (const [name, dictionary] of Object.entries({ anglais, allemand })) {
+  for (const key of Object.keys(neerlandais)) assert.ok(dictionary[key], `${name} : phrase manquante « ${key} »`);
+  for (const [key, value] of Object.entries(dictionary)) assert.equal(shape(value), shape(key), `${name} : mise en forme différente « ${key} »`);
+}
+
 // L'espace admin reste en français.
 html = await (await get('/partenaire/admin', { ...NL, 'oai-authenticated-user-id': 'admin', 'oai-authenticated-user-email': 'admin@example.test' })).text();
 assert.doesNotMatch(html, /<html lang="nl">/);
 
-console.log('Langues (français / néerlandais) : OK');
+console.log('Langues (français / anglais / allemand / néerlandais) : OK');

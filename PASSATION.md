@@ -105,3 +105,10 @@ Prochain objectif fonctionnel ; maintien ou changement d’hébergement ; authen
 - Pas encore traduits : blog, pages légales (CGU, confidentialité, mentions légales), emails.
 - Approche reprise de la branche lingala (PR 45, en pause) : ajouter le lingala plus tard = un dictionnaire de plus dans `LANGUAGES`.
 - Traductions à faire relire par un locuteur natif (flamand de préférence) avant la mise en ligne.
+
+## Mise à jour du 21/12/2026 (site en anglais et en allemand)
+
+- Le sélecteur propose Français / English / Deutsch / Nederlands (`/langue/en`, `/langue/de`). Dictionnaires : `worker/anglais.js` et `worker/allemand.js`, mêmes phrases que `worker/neerlandais.js` (contrôlé par `check-i18n.mjs`). Vocabulaire : dot = dowry / Brautpreis. Relecture par des locuteurs natifs à faire.
+- Un navigateur réglé en anglais, allemand ou néerlandais voit une proposition dans sa langue, jamais de bascule automatique.
+- Listes déroulantes : la valeur envoyée reste en français quand le texte affiché est traduit. Sans cela, en néerlandais, l'envoi d'une demande et le filtre par région échouaient.
+- Restent en français : blog, pages légales, emails, admin, et les textes écrits par les nzonzi et les familles.
