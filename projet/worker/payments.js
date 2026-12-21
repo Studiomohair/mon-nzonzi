@@ -1,5 +1,6 @@
 import { CEREMONY_TYPES, PAYMENT_RULES, SITE_ORIGIN, adminEmails, bookingsActiveFor, ceremonyDates, ceremonyPhrase, ceremonyType, conversationToken, mailColors, maskContacts, regionCountry, stripeKeyMode, catalogHeaders, escapeHtml, formatDate, icon, layout, mailButton, mailDetails, paymentRulesHtml, paymentStepsHtml, sendMail } from './catalog.js';
 import { chosenLanguage } from './i18n.js';
+import { RDV_ASSETS, rdvBlockForNzonzi } from './preparation.js';
 
 // ——— Réservation et paiement sur la plateforme (Stripe Connect, comptes Express) ———
 // 1. La famille envoie une demande depuis la fiche (formulaire existant).
@@ -214,7 +215,7 @@ export async function partnerBookings(env, url, userId, email, requests) {
     const list = (latest.get(r.reference) || []).sort((x, y) => (x.ceremony_date || '').localeCompare(y.ceremony_date || ''));
     const b = list[0];
     const paidAny = list.some(payPaidSomething);
-    talks.set(r.reference, await talkBlockForNzonzi(env, r.reference, r.family_name, paidAny));
+    talks.set(r.reference, (paidAny ? await rdvBlockForNzonzi(env, r.reference, r.family_name, r.family_phone) : '') + await talkBlockForNzonzi(env, r.reference, r.family_name, paidAny));
     if (paidAny) unmasked.add(r.reference);
     const live = list.filter(x => x.status !== 'cancelled' && x.status !== 'declined');
     if (live.length) { extras.set(r.reference, live.map(x => payBookingState(x, list.length > 1)).join('')); continue; }
@@ -322,7 +323,7 @@ export async function partnerBookings(env, url, userId, email, requests) {
   })();
   </script>`;
   for (const [reference, html] of talks) extras.set(reference, (extras.get(reference) || '') + html);
-  return { section: section + `<style>${TALK_CSS}</style>${TALK_SCRIPT}`, extras, masked: reference => !unmasked.has(reference) };
+  return { section: section + `<style>${TALK_CSS}</style>${TALK_SCRIPT}${unmasked.size ? RDV_ASSETS : ''}`, extras, masked: reference => !unmasked.has(reference) };
 }
 function payBookingState(b, labelled = false) {
   const day = v => formatDate.format(new Date(v));
