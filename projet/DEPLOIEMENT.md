@@ -345,7 +345,7 @@ Ajouter (type Texte), puis Déployer :
 | `META_PIXEL_ID` | Meta Gestionnaire d'événements → Sources de données | 10 à 20 chiffres |
 | `TIKTOK_PIXEL_ID` | TikTok Ads Manager → Outils → Événements → Web | ~20 lettres/chiffres, ex. `C1A2B3...` |
 | `GOOGLE_TAG_ID` | Google Analytics (Flux de données, `G-...`) et/ou Google Ads (Balise Google, `AW-...`) | `G-XXXX`, plusieurs séparés par des virgules |
-| `GOOGLE_TAG_MANAGER_ID` | Google Tag Manager → Espace de travail (`GTM-...`). **Déjà actif sans variable** : `GTM-TZT7Z3NV` est le conteneur par défaut ; la variable le remplace, `non` le désactive | `GTM-XXXXXXX` |
+| `GOOGLE_TAG_MANAGER_ID` | Google Tag Manager → Espace de travail (`GTM-...`). **Déjà actif sans variable** : `GTM-NHZX5KBW` est le conteneur par défaut ; la variable le remplace, `non` le désactive | `GTM-XXXXXXX` |
 | `PINTEREST_TAG_ID` | Pinterest Ads → Conversions → Balise Pinterest | 13 chiffres environ |
 
 Fonctionnement : aucun pixel avant « Accepter » ; choix gardé 6 mois (cookie `mnz_cookies`) ; lien « Gérer mes cookies »
