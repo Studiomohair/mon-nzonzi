@@ -17,9 +17,9 @@ const PLANS = {
 };
 // Offres en vente : prix de chaque planner en centimes.
 const PLAN_OFFERS = {
-  homme: { name: 'Planner homme', plans: { homme: 1900 } },
-  couple: { name: 'Planner couple', plans: { couple: 2900 } },
-  deux: { name: 'Les deux planners', plans: { homme: 1600, couple: 2300 } },
+  homme: { name: 'Planner homme', plans: { homme: 900 } },
+  couple: { name: 'Planner couple', plans: { couple: 1500 } },
+  deux: { name: 'Les deux planners', plans: { homme: 700, couple: 1200 } },
 };
 const planOfferCents = key => Object.values(PLAN_OFFERS[key].plans).reduce((total, cents) => total + cents, 0);
 const PLAN_KEEP_DAYS = 365;         // gardé au moins un an après la dernière cérémonie et la dernière visite

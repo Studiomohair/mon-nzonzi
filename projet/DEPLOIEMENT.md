@@ -364,8 +364,8 @@ Dans Meta, laisser désactivée la « correspondance avancée automatique ». La
 
 ## Boutique : planners homme et couple (22/12/2026)
 
-Deux produits numériques : planner homme (fiançailles et dot, 19 €), planner couple (mairie, église, soirée, 29 €), et les deux
-ensemble (39 €). Prix dans `PLAN_OFFERS`, contenu de chaque planner dans `PLANS` (`worker/planner.js`). Migration `0025_planner.sql` (`planners`,
+Deux produits numériques : planner homme (fiançailles et dot, 9 €), planner couple (mairie, église, soirée, 15 €), et les deux
+ensemble (19 €). Prix dans `PLAN_OFFERS`, contenu de chaque planner dans `PLANS` (`worker/planner.js`). Migration `0025_planner.sql` (`planners`,
 `planner_items`), appliquée au déploiement. **La vente est fermée par défaut** : `/boutique` répond 404 et rien ne l'annonce.
 
 | Variable (type Secret) | Effet |
