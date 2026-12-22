@@ -367,6 +367,9 @@ svg{width:20px;height:20px;flex:none}
 .nav-links{display:flex;gap:28px;align-items:center;margin-left:auto;font-size:15px}
 .nav-links>a{text-decoration:none;color:var(--muted)}
 .nav-links>a:hover{color:var(--ink)}
+.nav-links>a,.nav-login summary{white-space:nowrap}
+.nav-links>.nav-shop{min-height:44px;padding:8px 20px;font-size:15px;color:var(--ink)}
+.nav-links>.nav-shop:hover{color:var(--paper)}
 .nav-login{position:relative}
 .nav-login summary{list-style:none;min-height:44px;padding:8px 20px;font-size:15px}
 .nav-login summary::-webkit-details-marker{display:none}
@@ -486,6 +489,21 @@ input::placeholder,textarea::placeholder{color:#8A8472}
 .about-page a.btn.secondary:hover{color:var(--paper)}
 .method{padding:0 0 80px}
 .about{padding:0 0 80px}
+/* Encart boutique de l'accueil (shopTeaser, planner.js). */
+.shop-teaser{padding:0 0 80px}
+.shop-teaser-box{display:grid;grid-template-columns:1.2fr 1fr;gap:clamp(28px,5vw,72px);align-items:center;background:#F5E6DC;border-radius:32px;padding:0 clamp(20px,4vw,56px);overflow:hidden}
+.shop-teaser-box>div:first-child{padding:clamp(28px,4vw,56px) 0}
+.shop-teaser .kicker{color:var(--bordeaux)}
+.shop-teaser h2{margin:10px 0 14px}
+.shop-teaser p:not(.kicker){color:var(--muted);font-weight:300;max-width:52ch}
+.shop-teaser ul{list-style:none;margin:22px 0 26px;padding:0}
+.shop-teaser li{display:flex;align-items:center;justify-content:space-between;gap:20px;padding:14px 0;border-top:1px solid #382D2020}
+.shop-teaser li h3{font-size:19px}
+.shop-teaser li>strong{font-size:28px;font-weight:400;white-space:nowrap}
+.shop-teaser-actions{display:flex;flex-wrap:wrap;gap:12px}
+.shop-teaser-phones{display:flex;gap:16px;align-self:end;justify-content:center;max-height:440px}
+.shop-teaser-phones img{flex:0 1 220px;min-width:0;width:50%;height:auto;align-self:flex-start;background:#fff;border:1px solid #E6D3C7;border-radius:28px;padding:7px;box-shadow:0 18px 40px #8C3D2018}
+.shop-teaser-phones img+img{margin-top:44px}
 .about-grid>div{max-width:820px}
 .about h2{margin:4px 0 16px}
 .about p{font-weight:300}
@@ -758,6 +776,10 @@ legend span{display:grid;place-items:center;width:34px;height:34px;border-radius
 .help-page .star-label{margin-bottom:8px}
 .help-page .note a,.help-page .lead a{color:var(--bordeaux)}
 .help-sent{display:grid;gap:14px;justify-items:start}
+/* En-tête : la place des deux boutons est gardée ; les liens aussi présents sur l'accueil ou en bas de page partent en premier. */
+@media(max-width:1240px){.site-header .nav-links{gap:16px}.site-header .nav-links .btn{padding-inline:16px}}
+@media(max-width:1140px){.nav-links>a[href$="#comment"],.nav-links>a[href$="/a-propos"]{display:none}}
+@media(max-width:860px){.nav-links>a[href$="#nzonzi"],.nav-links>a[href="/blog"]{display:none}}
 @media(max-width:960px){
   .shell{width:calc(100% - 48px)}
   .filters{grid-template-columns:1fr 1fr}
@@ -775,8 +797,10 @@ legend span{display:grid;place-items:center;width:34px;height:34px;border-radius
   .space-tabs a{flex:1 1 auto;justify-content:center;padding:8px 12px}
   .shell{width:calc(100% - 32px)}
   .site-header nav{min-height:66px;gap:12px}
-  .nav-links>a{display:none}
-  .nav-links .btn{min-height:42px;padding:8px 14px;font-size:14px}
+  .site-header .nav-links{gap:8px}
+  .nav-login summary svg{display:none}
+  .nav-links>a:not(.nav-shop){display:none}
+  .site-header .nav-links .btn{min-height:42px;padding:8px 13px;font-size:14px}
   .nav-login-menu{width:min(300px,calc(100vw - 32px))}
   .hero{width:calc(100% - 16px);border-radius:26px;padding:28px 0 12px}
   .hero .shell{grid-template-columns:1fr;gap:26px}
@@ -786,7 +810,10 @@ legend span{display:grid;place-items:center;width:34px;height:34px;border-radius
   .method,.join{padding-bottom:48px}
   .trust{padding-bottom:48px}
   .filters,.profile-head,.profile-layout,.cards,.trust-list,.steps,fieldset{grid-template-columns:1fr}
-  .about{padding-bottom:48px}
+  .about,.shop-teaser{padding-bottom:48px}
+  .shop-teaser-box{grid-template-columns:1fr;gap:0;border-radius:26px}
+  .shop-teaser-phones{max-height:260px}
+  .shop-teaser .btn{width:100%}
   .filters{padding:12px}
   .filters .btn{width:100%}
   .profile-head>div:first-child{min-height:0;aspect-ratio:1.7}
@@ -796,7 +823,7 @@ legend span{display:grid;place-items:center;width:34px;height:34px;border-radius
   .join .btn,.recruit .btn{width:100%}
 }
 @media(max-width:480px){.venue-row{grid-template-columns:1fr}}
-@media(max-width:375px){.two-fields{grid-template-columns:1fr}.hero h1{font-size:38px}}
+@media(max-width:375px){.site-header .nav-links{gap:6px}.site-header .nav-links .btn{padding:8px 10px;font-size:13px}.two-fields{grid-template-columns:1fr}.hero h1{font-size:38px}}
 `;
 
 // options.space : navigation de l'espace nzonzi.

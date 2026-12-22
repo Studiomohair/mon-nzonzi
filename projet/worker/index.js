@@ -4,7 +4,7 @@ import { familyFollowupCron, familyReadMail, nzonziEmailsRoute, nzonziFollowupCr
 import { NZONZI_AUTH_PATHS, nzonziAuthRoute, nzonziLoginPath, nzonziSession } from './nzonzi-account.js';
 import { languageRoute, localize } from './i18n.js';
 import { adminPaymentsApi, adminPaymentsSection, bookingRoute, bookingsCron, conversationRoute, partnerBookings, partnerMessagesApi, partnerPaymentsApi, paymentsEnabledFor, stripeWebhook } from './payments.js';
-import { adminPlannerApi, adminPlannerSection, planCron, plannerRoute, shopMedia, shopRoute } from './planner.js';
+import { adminPlannerApi, adminPlannerSection, planCron, plannerRoute, shopMedia, shopRoute, shopTeaser } from './planner.js';
 
 function page(html,status=200,privatePage=false){return new Response(html,{status,headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':privatePage?'private, no-store':'no-cache','X-Content-Type-Options':'nosniff','Referrer-Policy':'same-origin','X-Robots-Tag':privatePage?'noindex, nofollow':'all'}});}
 
@@ -603,11 +603,15 @@ async function withWebAnalytics(request,env,response){
  if(end<0)return new Response(page,response);
  return new Response(page.slice(0,end)+beacon+page.slice(end),response);
 }
-// Lien « Boutique » en bas de page, seulement quand la vente du planner est ouverte.
-async function withShopLink(env,response){
+// Boutique, seulement quand la vente des planners est ouverte : bouton à côté de « Se connecter », lien en bas de page,
+// et encart sur la page d'accueil (shopTeaser, planner.js).
+async function withShopLink(request,env,response){
  if(!plannerOpen(env)||!(response.headers.get('Content-Type')||'').startsWith('text/html'))return response;
  const html=await response.text();
- return new Response(html.replace('<a href="/blog">Blog</a><a href="/famille">','<a href="/boutique">Boutique</a><a href="/blog">Blog</a><a href="/famille">'),response);
+ return new Response(html
+  .replace('<details class="nav-login">','<a class="btn secondary nav-shop" href="/boutique">Boutique</a><details class="nav-login">')
+  .replace('<section class="about" aria-labelledby="about-title">',match=>shopTeaser(request)+match)
+  .replace('<a href="/blog">Blog</a><a href="/famille">','<a href="/boutique">Boutique</a><a href="/blog">Blog</a><a href="/famille">'),response);
 }
 // Bandeau cookies et pixels publicitaires (catalog.js, TRACKING_PLATFORMS) : seulement si au moins un identifiant est
 // défini, sur les pages HTML publiques réussies. Aucun pixel n'est chargé avant « Accepter » ; la CSP de la page
@@ -634,7 +638,7 @@ const app = {
 // Réservations payantes : versements, emails de solde et de confirmation (sans effet si Stripe n'est pas configuré).
 async scheduled(event,env,ctx){await background(ctx,sendReviewInvitations(env));if(env.DB)await background(ctx,forgetOldViews(env,parisDay()));await background(ctx,bookingsCron(env,undefined,Date.now(),ctx));await background(ctx,nzonziFollowupCron(env));await background(ctx,familyFollowupCron(env));await background(ctx,planCron(env));},
 // Langue : /langue/nl ou /langue/fr mémorise le choix ; les pages sont traduites à la sortie (worker/i18n.js).
-async fetch(request,env,ctx){const choice=languageRoute(request);if(choice)return withSecurityHeaders(choice);const response=await app.route(request,env,ctx);await background(ctx,recordSiteVisit(request,env,response));{const action=siteActionOf(request,response);if(action)await background(ctx,recordSiteAction(request,env,action));}await background(ctx,recordSignupPage(request,env,response));return withSecurityHeaders(await withWebAnalytics(request,env,await localize(request,await withShopLink(env,await withTracking(request,env,response)))));},
+async fetch(request,env,ctx){const choice=languageRoute(request);if(choice)return withSecurityHeaders(choice);const response=await app.route(request,env,ctx);await background(ctx,recordSiteVisit(request,env,response));{const action=siteActionOf(request,response);if(action)await background(ctx,recordSiteAction(request,env,action));}await background(ctx,recordSignupPage(request,env,response));return withSecurityHeaders(await withWebAnalytics(request,env,await localize(request,await withShopLink(request,env,await withTracking(request,env,response)))));},
 async route(request,env,ctx){
  const url=new URL(request.url);
  if(url.pathname==='/favicon.ico')return new Response(null,{status:301,headers:{Location:'/assets/favicon.png','Cache-Control':'public, max-age=86400'}});const readApi=url.pathname==='/api/demandes';const photo=url.pathname==='/api/photo';const api=url.pathname==='/api/profil';const profileView=url.pathname==='/partenaire/profil'||url.pathname==='/partenaire/profil/';const partner=url.pathname==='/partenaire'||url.pathname==='/partenaire/'||profileView;
