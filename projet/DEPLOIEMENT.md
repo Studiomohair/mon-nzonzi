@@ -381,6 +381,10 @@ Pour essayer sans payer, même vente fermée : admin → Boutique → « Offrir 
   retour `/boutique/merci` → planner ouvert une seule fois, lien `/planner/<32 caractères>` par email. Aucun compte, aucun cookie.
 - « Les deux planners » : un paiement, un email, deux lignes `planners` avec le même `order_id` et deux liens séparés. La liste de la dot
   n'apparaît jamais dans le planner couple. Un remboursement partiel les laisse ouverts, un remboursement total ferme les deux.
+- Planner homme offert avec un nzonzi réservé sur le site (demande du propriétaire, 22/12/2026) : dès que le nzonzi accepte la demande (`planBookingGift`), la famille
+  reçoit le planner homme (fiançailles et dot) par email et le retrouve dans son espace famille. Une seule fois par famille, gardé si la réservation
+  est annulée, jamais en double d'un planner homme déjà ouvert à la même adresse. Le planner couple reste payant (15 €). Offre visible et active seulement si `PLANNER_ENABLED` et `PAYMENTS_ENABLED` valent
+  `true` (`plannerGift`). La tâche quotidienne rattrape les réservations en cours sans cadeau. Colonne `booking_ref`, migration `0027_planner_booking.sql`.
 - Documents des prestataires (planner couple) : devis, contrats et factures, PDF ou photo, 10 Mo par document, 200 Mo et 150 documents par
   planner. Gardés sans modification dans le bucket R2 privé des photos (`planner-files/<planner>/<id>`), liste dans `planner_files`. Lus
   seulement par `/planner/<lien>/fichiers/<id>`. Type vérifié sur le contenu du fichier. Retirés : 30 jours dans la corbeille, puis effacés

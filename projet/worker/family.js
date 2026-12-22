@@ -1,4 +1,4 @@
-import { CEREMONY_TYPES, PAYMENT_RULES, catalogHeaders, ceremonyDates, escapeHtml, formatDate, icon, layout, mailButton, mailColors, mailEnabled, paymentsPublic, rememberLanguage, sendMail } from './catalog.js';
+import { CEREMONY_TYPES, PAYMENT_RULES, catalogHeaders, ceremonyDates, escapeHtml, formatDate, icon, layout, mailButton, mailColors, mailEnabled, paymentsPublic, plannerGift, rememberLanguage, sendMail } from './catalog.js';
 import { chosenLanguage } from './i18n.js';
 
 // ——— Compte famille (29/11/2026) ———
@@ -342,6 +342,18 @@ function familySpacePage(title, body) {
 }
 
 // Tableau de bord : profil, demandes (et ce qui reste à faire), trouver un nzonzi, puis la liste des demandes.
+// Planner homme offert à cette adresse (vérifiée par un code) : son lien, ou '' (worker/planner.js, planBookingGift).
+async function giftedPlanner(env, email) {
+  const row = await env.DB.prepare("SELECT token FROM planners WHERE email = ? AND booking_ref != '' AND status = 'active' LIMIT 1").bind(email).first();
+  return row ? '/planner/' + row.token : '';
+}
+// Le lien du planner une fois le nzonzi d'accord, l'offre avant.
+function giftSection({ gift, planner = '' }) {
+  if (!planner && !gift) return '';
+  return `<section class="panel famille-box famille-gift" style="margin-top:18px" aria-labelledby="gift-title"><h2 id="gift-title">${planner ? 'Votre planner homme offert' : 'Planner homme offert avec votre nzonzi'}</h2>
+  <p>${planner ? 'Votre nzonzi a accepté votre demande : ce planner est à vous, pour préparer les fiançailles et la dot.' : 'Dès qu’un nzonzi accepte votre demande, vous recevez gratuitement un planner pour préparer les fiançailles et la dot.'}</p>
+  <div class="actions">${planner ? `<a class="btn secondary" href="${escapeHtml(planner)}">Ouvrir mon planner homme</a>` : '<a class="link" href="/boutique">Voir le planner</a>'}</div></section>`;
+}
 function dashboardPage(account, requests, state = {}) {
   const todo = requests.filter(familyTodo).length;
   const total = requests.length;
@@ -377,6 +389,7 @@ function dashboardPage(account, requests, state = {}) {
       <div class="actions"><a class="link" href="/#nzonzi">Voir les nzonzi</a></div>
     </section>
   </div>
+  ${giftSection(state)}
   <section id="demandes" class="famille-section" aria-labelledby="demandes-title">
     <h2 id="demandes-title">Mes demandes</h2>
     <p class="muted">Quand un nzonzi accepte votre demande, vous la payez ici à partir de 80 jours avant la cérémonie (l’argent reste bloqué jusqu’après la cérémonie). Vous recevez aussi chaque étape par email.</p>
@@ -490,7 +503,7 @@ export async function familyRoute(request, env, pathname, ctx) {
       const requests = await familyRequests(env, account.email);
       const todo = requests.filter(familyTodo).length;
       const ok = url.searchParams.get('ok');
-      if (isRead && path === '/famille') return show(dashboardPage(account, requests, { notice: { bienvenue: 'Votre compte est prêt.', mot_de_passe: 'Votre mot de passe a été changé.' }[ok] || '' }));
+      if (isRead && path === '/famille') return show(dashboardPage(account, requests, { gift: plannerGift(env), planner: await giftedPlanner(env, account.email).catch(() => ''), notice: { bienvenue: 'Votre compte est prêt.', mot_de_passe: 'Votre mot de passe a été changé.' }[ok] || '' }));
       if (isRead) {
         const notices = { infos: ['infos', 'Vos informations sont enregistrées.'], email: ['email', 'Votre nouvelle adresse email est confirmée.'], mot_de_passe: ['mot_de_passe', 'Votre mot de passe a été changé.'] };
         const [section, notice] = notices[ok] || ['', ''];
@@ -526,6 +539,7 @@ export async function familyRoute(request, env, pathname, ctx) {
         for (const table of ['contact_requests', 'bookings', 'reviews']) {
           try { await env.DB.prepare(`UPDATE ${table} SET family_email = ? WHERE lower(family_email) = ?`).bind(newEmail, account.email).run(); } catch { /* table absente : rien à déplacer */ }
         }
+        try { await env.DB.prepare("UPDATE planners SET email = ? WHERE email = ? AND booking_ref != ''").bind(newEmail, account.email).run(); } catch { /* table absente */ }
         await env.DB.prepare('DELETE FROM family_sessions WHERE account_id = ? AND token_hash != ?').bind(account.id, await familySha256(readCookie(request))).run();
         await rememberLanguage(env, request, newEmail);
         // L'ancienne adresse est prévenue (au cas où ce changement ne viendrait pas de la famille).

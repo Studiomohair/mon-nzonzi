@@ -495,6 +495,8 @@ input::placeholder,textarea::placeholder{color:#8A8472}
 .shop-teaser-box>div:first-child{padding:clamp(28px,4vw,56px) 0}
 .shop-teaser .kicker{color:var(--bordeaux)}
 .shop-teaser h2{margin:10px 0 14px}
+.contact .gift-note{margin:14px 0 0;padding:14px 16px;border-radius:16px;background:#F5E6DC;color:var(--ink)}.contact .gift-note strong,.contact .gift-note .link{color:var(--bordeaux-dark)}
+.shop-teaser p.shop-teaser-gift:not(.kicker){margin:0 0 20px;color:var(--ink)}
 .shop-teaser p:not(.kicker){color:var(--muted);font-weight:300;max-width:52ch}
 .shop-teaser ul{list-style:none;margin:22px 0 26px;padding:0}
 .shop-teaser li{display:flex;align-items:center;justify-content:space-between;gap:20px;padding:14px 0;border-top:1px solid #382D2020}
@@ -1194,7 +1196,7 @@ export async function rememberLanguage(env, request, ...emails) {
     } catch { /* table absente : les emails restent en français */ }
   }
 }
-async function mailLanguage(env, email) {
+export async function mailLanguage(env, email) {
   try { return (await env.DB.prepare('SELECT lang FROM mail_languages WHERE email = ?').bind(email).first())?.lang || 'fr'; } catch { return 'fr'; }
 }
 // team : email destiné à l'équipe, toujours en français. lang : langue imposée (celle de la page, pour un code demandé à l'instant).
@@ -1322,6 +1324,7 @@ function contactSection(profile, url, state, env) {
         <p class="kicker">Forfait fiançailles + dot</p><strong class="price">${profilePrice(profile)}</strong>
         <p>Commission incluse.${profile.duration ? ' Durée : ' + escapeHtml(profile.duration) + '.' : ''} Déplacements à convenir. Pour une seule des deux cérémonies, ${firstName} adapte son prix en répondant à votre demande.</p>
         ${paymentsPublic(env) ? `<details class="pay-how"><summary>Comment se passe le paiement ?</summary>${paymentStepsHtml()}</details>` : ''}
+        ${plannerGift(env) ? '<p class="gift-note"><strong>Offert avec votre réservation</strong> : notre planner homme, pour préparer les fiançailles et la dot. <a class="link" href="/boutique">Voir le planner</a></p>' : ''}
         ${body}
       </section>`;
 }
@@ -1983,12 +1986,15 @@ export function paymentsPublic(env) {
 // PLANNER_TEST_EMAILS rend la page visible par son adresse, sans lien ni référencement, et limite l'achat à ces adresses.
 export const plannerOpen = env => env?.PLANNER_ENABLED === 'true' && Boolean(stripeKeyMode(env));
 export const plannerVisible = env => plannerOpen(env) || Boolean(String(env?.PLANNER_TEST_EMAILS || '').trim());
+// Planner homme offert à la famille dont le nzonzi accepte la demande sur le site : boutique ouverte et réservations ouvertes à tous.
+export const plannerGift = env => plannerOpen(env) && paymentsPublic(env);
 function plannerTerms(env) {
   if (!plannerVisible(env)) return '';
   return `<h2 id="planner">Planners : conditions de vente</h2>
   <ul>
     <li><strong>Ce que vous achetez</strong> : l’accès à un planner en ligne pour préparer vos fiançailles et votre dot (planner homme) ou votre mariage (planner couple), vendu par ${publisherName()}. Il s’utilise avec un navigateur récent, sur téléphone ou ordinateur, avec une connexion internet.</li>
     <li><strong>Prix</strong> : le prix affiché sur la page Boutique, en euros ou en livres sterling, payé en une fois par carte, sur la page sécurisée de Stripe. Il n’y a pas d’abonnement.</li>
+    ${plannerGift(env) ? '<li><strong>Planner homme offert avec une réservation</strong> : la famille dont la demande est acceptée par un nzonzi sur Mon Nzonzi reçoit le planner homme gratuitement, une seule fois par famille, à l’adresse email de sa demande. Si la réservation est annulée ensuite, elle garde son planner. Un planner acheté avant la réservation n’est pas remboursé. Le planner couple reste payant.</li>' : ''}
     <li><strong>Livraison</strong> : le lien personnel arrive par email dès que le paiement est confirmé. Toute personne qui a ce lien peut lire et modifier le planner.</li>
     <li><strong>Droit de rétractation</strong> : vous avez en principe 14 jours pour changer d’avis. Comme le planner s’ouvre tout de suite, nous vous demandons avant le paiement d’accepter cet accès immédiat et de renoncer à ce droit.</li>
     <li><strong>Durée</strong> : le planner reste accessible au moins un an après votre dernière cérémonie et après votre dernière visite. Nous vous écrivons 30 jours avant de le supprimer.</li>
@@ -2194,7 +2200,7 @@ ${legalInfo.publisher ? `    <dt>Entrepreneur</dt><dd>${escapeHtml(legalInfo.pub
     <li><strong>Nzonzi</strong> : email de connexion, prénom, nom, email et téléphone de contact, ville, région, langues, présentation, prestations, tarif, conditions, ethnie (facultative) et photo (facultative). Elles servent à créer, vérifier et publier votre fiche.</li>
     <li><strong>Avis</strong> : si une famille donne son avis, nous conservons sa note, son commentaire, le nom affiché qu’elle a choisi, son email et la date de la cérémonie. L’email sert uniquement à l’inviter à donner son avis et à la prévenir si l’avis n’est pas publié ; il n’est jamais affiché.</li>
     <li><strong>Formulaire « Contactez-nous »</strong> : nom, email, téléphone (facultatif), motif et message. Ils nous sont envoyés par email pour vous répondre et ne sont pas enregistrés sur le site.</li>
-    ${plannerVisible(env) ? '<li><strong>Planners</strong> : votre email d’achat, et ce que vous écrivez dans votre planner (dates, listes, prénoms, tailles, téléphones, invités, budget, devis et contrats ajoutés, deuxième adresse pour les rappels). Ces informations servent uniquement à faire marcher votre planner et à envoyer vos rappels par email, que vous pouvez arrêter (exécution du contrat, article 6.1.b du RGPD). L’équipe Mon Nzonzi voit les ventes, pas le contenu des planners. Demandez l’accord de vos proches avant de noter leurs informations.</li>' : ''}
+    ${plannerVisible(env) ? '<li><strong>Planners</strong> : votre email d’achat ou de réservation, et ce que vous écrivez dans votre planner (dates, listes, prénoms, tailles, téléphones, invités, budget, devis et contrats ajoutés, deuxième adresse pour les rappels). Ces informations servent uniquement à faire marcher votre planner et à envoyer vos rappels par email, que vous pouvez arrêter (exécution du contrat, article 6.1.b du RGPD). L’équipe Mon Nzonzi voit les ventes, pas le contenu des planners. Demandez l’accord de vos proches avant de noter leurs informations.</li>' : ''}
     <li><strong>Langue</strong> : si vous consultez le site dans une autre langue que le français, nous gardons ce choix avec votre adresse email pour vous écrire dans cette langue.</li>
     <li><strong>Données techniques</strong> : adresse IP et journaux techniques, utilisés pour la sécurité du site et contre les envois abusifs. L’adresse IP liée à une demande est conservée sous une forme non lisible (empreinte).</li>
   </ul>
