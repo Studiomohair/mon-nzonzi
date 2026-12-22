@@ -114,16 +114,23 @@ function stripeForm(data, prefix = '', out = new URLSearchParams()) {
   }
   return out;
 }
-export async function stripeCall(env, method, path, params, idempotencyKey) {
+export async function stripeCall(env, method, path, params, idempotencyKey, version) {
   const body = stripeForm(params).toString();
   const headers = { Authorization: 'Bearer ' + env.STRIPE_SECRET_KEY };
   if (method === 'POST') headers['Content-Type'] = 'application/x-www-form-urlencoded';
   if (idempotencyKey) headers['Idempotency-Key'] = idempotencyKey;
+  if (version) headers['Stripe-Version'] = version;
   const response = await fetch('https://api.stripe.com/v1' + path + (method === 'GET' && body ? '?' + body : ''), { method, headers, ...(method === 'POST' ? { body } : {}) });
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(data?.error?.message || 'Stripe indisponible');
   return data;
 }
+
+// Ouvre une page de paiement Stripe, par carte seulement (Apple Pay et Google Pay compris).
+// Depuis la version 2026-09-30.endive, Stripe refuse « payment_method_types » (erreur 400) : « allowed_payment_method_types » le remplace.
+// La version est envoyée avec la demande : sans elle, Stripe prend celle du compte, qui n'est pas la même en test et en réel.
+const STRIPE_CHECKOUT_VERSION = '2026-09-30.endive';
+export const stripeCheckout = (env, params) => stripeCall(env, 'POST', '/checkout/sessions', { ...params, allowed_payment_method_types: ['card'] }, undefined, STRIPE_CHECKOUT_VERSION);
 
 // API Stripe v2 (JSON). Les nouvelles plateformes Connect ne peuvent plus créer de comptes avec POST /v1/accounts :
 // on essaie v1 (testé de bout en bout), puis Accounts v2 si Stripe le demande. Les comptes v2 restent utilisables
@@ -802,9 +809,8 @@ export async function bookingRoute(request, env, token, ctx) {
     }
     const nz = payNz(row);
     const self = url.origin + '/reservation/' + token;
-    const session = await stripeCall(env, 'POST', '/checkout/sessions', {
+    const session = await stripeCheckout(env, {
       mode: 'payment', locale: chosenLanguage(request) || 'fr', customer_email: row.family_email, client_reference_id: row.id,
-      payment_method_types: ['card'],
       expires_at: Math.floor(Date.now() / 1000) + 3600,
       success_url: self + '?retour=ok', cancel_url: self + '?retour=annule',
       line_items: [{ quantity: 1, price_data: { currency: 'eur', unit_amount: row[part + '_cents'], product_data: { name: `${partLabel(row, part)} · ${payWhat(row)} avec ${nz.firstName} ${nz.lastName}`, description: 'Réservation via Mon Nzonzi, commission incluse. Référence ' + payRef(row.id) } } }],
@@ -813,7 +819,8 @@ export async function bookingRoute(request, env, token, ctx) {
     });
     await env.DB.prepare(`UPDATE bookings SET ${part}_session = ? WHERE id = ?`).bind(session.id, row.id).run();
     return new Response(null, { status: 303, headers: { ...payHeaders, Location: session.url } });
-  } catch {
+  } catch (error) {
+    console.error('Réservation : action impossible.', String(error?.message || 'erreur inconnue').slice(0, 300));
     return payPage(payView(row, { error: 'L’action n’a pas pu aboutir. Réessayez dans quelques minutes.' }), 502);
   }
 }

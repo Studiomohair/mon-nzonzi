@@ -1,5 +1,5 @@
 import { SITE_ORIGIN, adminEmails, catalogHeaders, escapeHtml, layout, legalInfo, mailButton, mailEnabled, plannerOpen, plannerVisible, sendMail, sha256 } from './catalog.js';
-import { payChanges, payEuro, payHeaders, payJson, payLater, payLivemode, payPage, payReadJson, payRef, payToken, stripeCall, stripeMode } from './payments.js';
+import { payChanges, payEuro, payHeaders, payJson, payLater, payLivemode, payPage, payReadJson, payRef, payToken, stripeCall, stripeCheckout, stripeMode } from './payments.js';
 import { chosenLanguage, plannerDictionary } from './i18n.js';
 import { planCoupleDemo, planCoupleGuide, planCoupleTasks, planDemoItems, planGroups, planGuide, planGuidePhrases, planModel, planMoments, planRun, planTasks, planTrades } from './planner-content.js';
 
@@ -235,8 +235,8 @@ async function planOrder(request, env, url) {
         .bind(crypto.randomUUID(), id, kind, payToken(), email, lang, payLivemode(env), price[currency], currency, ipHash, now.toISOString(), now.toISOString()).run();
     }
     const metadata = { kind: 'planner', planner_id: id };
-    const session = await stripeCall(env, 'POST', '/checkout/sessions', {
-      mode: 'payment', locale: lang, customer_email: email, client_reference_id: id, payment_method_types: ['card'],
+    const session = await stripeCheckout(env, {
+      mode: 'payment', locale: lang, customer_email: email, client_reference_id: id,
       expires_at: Math.floor(now / 1000) + 3600,
       success_url: url.origin + '/boutique/merci?session={CHECKOUT_SESSION_ID}', cancel_url: url.origin + '/boutique?planner=' + offer + (currency === planHomeCurrency(request) ? '' : '&devise=' + currency) + '#acheter',
       line_items: [{ quantity: 1, price_data: { currency, unit_amount: planOfferCents(offer, currency), product_data: { name: planTr(lang)(name), description: 'Mon Nzonzi · ' + payRef(id) } } }],
@@ -245,9 +245,12 @@ async function planOrder(request, env, url) {
     });
     await env.DB.prepare('UPDATE planners SET stripe_session = ? WHERE order_id = ?').bind(session.id, id).run();
     return new Response(null, { status: 303, headers: { ...payHeaders, Location: session.url } });
-  } catch {
+  } catch (error) {
     await env.DB.prepare("DELETE FROM planners WHERE order_id = ? AND status = 'pending' AND stripe_session IS NULL").bind(id).run().catch(() => {});
-    return fail('Le paiement est momentanément indisponible. Réessayez dans quelques minutes.', 502);
+    // La raison donnée par Stripe va dans les journaux Cloudflare ; elle n'est affichée qu'aux adresses de test.
+    const reason = String(error?.message || 'erreur inconnue').slice(0, 300);
+    console.error('Boutique : paiement refusé avant la page Stripe.', reason);
+    return fail('Le paiement est momentanément indisponible. Réessayez dans quelques minutes.' + (planTestEmails(env).includes(email) ? '<br>Détail pour le test : ' + escapeHtml(reason) : ''), 502);
   }
 }
 // Lien perdu : même réponse que l'adresse soit connue ou non. Un email toutes les 10 minutes au plus.
