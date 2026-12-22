@@ -1,6 +1,6 @@
 import { CEREMONY_TYPES, PAYMENT_RULES, SITE_ORIGIN, adminEmails, bookingsActiveFor, ceremonyDates, ceremonyPhrase, ceremonyType, conversationToken, mailColors, maskContacts, regionCountry, stripeKeyMode, catalogHeaders, escapeHtml, formatDate, icon, layout, mailButton, mailDetails, paymentRulesHtml, paymentStepsHtml, sendMail } from './catalog.js';
 import { chosenLanguage } from './i18n.js';
-import { planMarkPaid, planRefunded } from './planner.js';
+import { planBookingGift, planGiftDue, planMarkPaid, planRefunded, PLAN_GIFT_LINE } from './planner.js';
 
 // ——— Réservation et paiement sur la plateforme (Stripe Connect, comptes Express) ———
 // 1. La famille envoie une demande depuis la fiche (formulaire existant).
@@ -501,7 +501,10 @@ export async function partnerPaymentsApi(request, env, url, ctx, userId, email) 
       // Paiement déjà ouvert : le lien est dans l'email d'acceptation, pas besoin de l'email « payable ».
       if (payWindowOpen(b.ceremony_date)) await env.DB.prepare('UPDATE bookings SET pay_mail_at = ? WHERE id = ?').bind(now, b.id).run();
     }
-    const sent = await sendMail(env, payFamilyMail(bookings[0], 'accepted', url.origin, bookings[1]));
+    // Planner homme offert avec la réservation : un souci ici ne bloque jamais l'acceptation (la tâche quotidienne réessaie).
+    const gift = await planGiftDue(env, reference, req.family_email).catch(() => false) ? PLAN_GIFT_LINE : '';
+    const sent = await sendMail(env, payFamilyMail(bookings[0], 'accepted', url.origin, bookings[1], gift));
+    if (gift) await payLater(ctx, planBookingGift(env, bookings, url.origin).catch(err => console.error('Planner offert :', err?.message || err)));
     return payJson({ id: bookings[0].id, ids: bookings.map(b => b.id), status: 'accepted', emailed: sent, link: url.origin + '/reservation/' + bookings[0].token });
   } catch (err) {
     // Message Stripe visible dans les journaux du Worker (Cloudflare → mon-nzonzi → Journaux) ; jamais la clé.
@@ -525,7 +528,8 @@ const testLine = test => test ? '<p style="margin:0 0 14px;padding:10px 14px;bor
 const payH1 = (lead, strong) => `<h1 style="margin:0 0 14px;font-size:26px;line-height:1.2;font-weight:normal">${lead} <strong>${strong}</strong></h1>`;
 
 // Emails envoyés à la famille, selon l'étape de la réservation.
-function payFamilyMail(row, step, origin, pair = null) {
+// gift : phrase sur le planner offert (étape « accepted »), ou ''.
+function payFamilyMail(row, step, origin, pair = null, gift = '') {
   const nz = payNz(row);
   const who = [nz.firstName, nz.lastName].filter(Boolean).join(' ');
   const link = origin + '/reservation/' + row.token;
@@ -535,6 +539,7 @@ function payFamilyMail(row, step, origin, pair = null) {
   const date = row.ceremony_date && !Number.isNaN(payDay(row.ceremony_date)) ? payFmtDay(row.ceremony_date) : '';
   const summary = () => mailDetails([['Nzonzi', who], ['Cérémonie', payCeremonyLine(row)], ['Prix', row.base_cents ? payEuro(row.base_cents) : ''], ['Frais', row.extra_cents ? payEuro(row.extra_cents) : ''], ['Total', payEuro(row.amount_cents)], ['Acompte', payEuro(row.deposit_cents) + ' à la réservation'], ['Solde', payEuro(row.balance_cents) + (date ? ' à partir du ' + payFmtDay(payOpensOn(row.ceremony_date)) : '')], ['Référence', payRef(row.id)]]);
   const note = row.note ? `<div style="margin:0 0 22px;padding:16px 18px;border-left:4px solid #8C3D20;background:#F6F4EF;border-radius:0 12px 12px 0;white-space:pre-wrap">${escapeHtml(row.note)}</div>` : '';
+  const giftHtml = gift ? `<p style="margin:0 0 18px">${escapeHtml(gift)}</p>` : '';
   const end = 'L’équipe Mon Nzonzi';
   // Sans acompte : « payez à partir du … » (ou tout de suite si la cérémonie est à moins de 80 jours).
   const when = b => payWindowOpen(b.ceremony_date) ? 'dès maintenant' : 'à partir du ' + payFmtDay(payOpensOn(b.ceremony_date));
@@ -548,15 +553,15 @@ function payFamilyMail(row, step, origin, pair = null) {
     const line = `Le forfait est partagé en deux : une moitié pour les fiançailles, une moitié pour la dot. ${protectLine}`;
     return {
       to: [row.family_email], keep: [row.note], subject: `${tag}${nz.firstName} a accepté votre demande`,
-      html: `${testLine(test)}${payH1(hi, `${escapeHtml(nz.firstName)} a accepté vos fiançailles et votre dot.`)}${mailDetails([['Nzonzi', who], ['Forfait', payEuro(total)], ...both.map(b => [CEREMONY_TYPES[b.ceremony_type], `${payFmtDay(b.ceremony_date)} · ${payEuro(b.amount_cents)} à payer ${when(b)}`]), ['Lieu', row.ceremony_city]])}${note}<p style="margin:0 0 18px">${escapeHtml(line)}</p><p style="margin:0">${both.map(payButton).join(' ')}</p>`,
-      text: payText([`Bonjour ${row.family_name},`, '', `${who} a accepté vos fiançailles et votre dot, pour un forfait de ${payEuro(total)}.`, '', ...lines, row.note ? `Message : ${row.note}` : '', '', line, ...both.map(b => `${CEREMONY_TYPES[b.ceremony_type]} : ${origin}/reservation/${b.token}`), '', end]),
+      html: `${testLine(test)}${payH1(hi, `${escapeHtml(nz.firstName)} a accepté vos fiançailles et votre dot.`)}${mailDetails([['Nzonzi', who], ['Forfait', payEuro(total)], ...both.map(b => [CEREMONY_TYPES[b.ceremony_type], `${payFmtDay(b.ceremony_date)} · ${payEuro(b.amount_cents)} à payer ${when(b)}`]), ['Lieu', row.ceremony_city]])}${note}<p style="margin:0 0 18px">${escapeHtml(line)}</p>${giftHtml}<p style="margin:0">${both.map(payButton).join(' ')}</p>`,
+      text: payText([`Bonjour ${row.family_name},`, '', `${who} a accepté vos fiançailles et votre dot, pour un forfait de ${payEuro(total)}.`, '', ...lines, row.note ? `Message : ${row.note}` : '', '', line, ...both.map(b => `${CEREMONY_TYPES[b.ceremony_type]} : ${origin}/reservation/${b.token}`), '', gift, '', end]),
     };
   }
   if (step === 'accepted' && payFull(row)) {
     return {
       to: [row.family_email], keep: [row.note], subject: `${tag}${nz.firstName} a accepté votre demande`,
-      html: `${testLine(test)}${payH1(hi, `${escapeHtml(nz.firstName)} a accepté votre demande.`)}${mailDetails([['Nzonzi', who], ['Cérémonie', payCeremonyLine(row)], ['Prix', row.base_cents ? payEuro(row.base_cents) : ''], ['Frais', row.extra_cents ? payEuro(row.extra_cents) : ''], ['Total', payEuro(row.amount_cents) + ' à payer ' + when(row)], ['Référence', payRef(row.id)]])}${note}<p style="margin:0 0 18px">${escapeHtml(protectLine)}</p><p style="margin:0">${payButton(row)}</p>`,
-      text: payText([`Bonjour ${row.family_name},`, '', `${who} a accepté votre demande.`, '', `Cérémonie : ${payCeremonyLine(row)}`, `Total : ${payEuro(row.amount_cents)}, à payer ${when(row)}`, row.note ? `Message : ${row.note}` : '', '', protectLine, link, '', end]),
+      html: `${testLine(test)}${payH1(hi, `${escapeHtml(nz.firstName)} a accepté votre demande.`)}${mailDetails([['Nzonzi', who], ['Cérémonie', payCeremonyLine(row)], ['Prix', row.base_cents ? payEuro(row.base_cents) : ''], ['Frais', row.extra_cents ? payEuro(row.extra_cents) : ''], ['Total', payEuro(row.amount_cents) + ' à payer ' + when(row)], ['Référence', payRef(row.id)]])}${note}<p style="margin:0 0 18px">${escapeHtml(protectLine)}</p>${giftHtml}<p style="margin:0">${payButton(row)}</p>`,
+      text: payText([`Bonjour ${row.family_name},`, '', `${who} a accepté votre demande.`, '', `Cérémonie : ${payCeremonyLine(row)}`, `Total : ${payEuro(row.amount_cents)}, à payer ${when(row)}`, row.note ? `Message : ${row.note}` : '', '', protectLine, link, '', gift, '', end]),
     };
   }
   if (step === 'accepted') {

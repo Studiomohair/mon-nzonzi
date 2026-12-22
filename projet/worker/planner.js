@@ -1,4 +1,4 @@
-import { SITE_ORIGIN, adminEmails, catalogHeaders, escapeHtml, layout, legalInfo, mailButton, mailEnabled, plannerOpen, plannerVisible, sendMail, sha256 } from './catalog.js';
+import { SITE_ORIGIN, adminEmails, catalogHeaders, escapeHtml, layout, legalInfo, mailButton, mailEnabled, mailLanguage, plannerGift, plannerOpen, plannerVisible, regionCountry, sendMail, sha256 } from './catalog.js';
 import { payChanges, payEuro, payHeaders, payJson, payLater, payLivemode, payPage, payReadJson, payRef, payToken, stripeCall, stripeCheckout, stripeMode } from './payments.js';
 import { chosenLanguage, plannerDictionary } from './i18n.js';
 import { planCoupleDemo, planCoupleGuide, planCoupleTasks, planDemoItems, planGroups, planGuide, planGuidePhrases, planModel, planMoments, planRun, planTasks, planTrades } from './planner-content.js';
@@ -9,6 +9,7 @@ import { planCoupleDemo, planCoupleGuide, planCoupleTasks, planDemoItems, planGr
 // 3. Stripe confirme (webhook, ou retour sur /boutique/merci) : le planner s'ouvre et son lien personnel part par email.
 //    « Les deux » : un seul paiement, deux planners (même order_id), chacun avec son lien : la liste de la dot reste privée.
 // 4. /planner/<lien> : le planner. Qui a le lien peut lire et modifier. Aucun compte, aucun cookie.
+// 5. Réservation d'un nzonzi sur le site : le planner homme est offert dès que le nzonzi accepte la demande (planBookingGift).
 // La vente reste fermée tant que PLANNER_ENABLED n'est pas "true" (voir DEPLOIEMENT.md) : /boutique répond 404,
 // ou n'est ouverte qu'aux adresses de PLANNER_TEST_EMAILS. Les planners déjà ouverts marchent toujours.
 const PLANS = {
@@ -127,10 +128,12 @@ const planReadyMail = (rows, origin) => {
   const [row] = rows, two = rows.length > 1;
   return planMail(row, two ? 'Vos deux planners sont prêts' : 'Votre planner est prêt', [
     'Bonjour,',
-    row.gift ? 'L’équipe Mon Nzonzi vous offre ce planner. Votre lien personnel l’ouvre sur votre téléphone et sur votre ordinateur, sans mot de passe.' : two ? 'Merci pour votre achat. Chaque planner a son lien personnel. Il s’ouvre sur votre téléphone et sur votre ordinateur, sans mot de passe.' : 'Merci pour votre achat. Ce lien personnel ouvre votre planner sur votre téléphone et sur votre ordinateur, sans mot de passe.',
+    row.booking_ref ? 'Votre nzonzi a accepté votre demande sur Mon Nzonzi : nous vous offrons le planner homme, pour préparer les fiançailles et la dot. Votre lien personnel l’ouvre sur votre téléphone et sur votre ordinateur, sans mot de passe.'
+      : row.gift ? 'L’équipe Mon Nzonzi vous offre ce planner. Votre lien personnel l’ouvre sur votre téléphone et sur votre ordinateur, sans mot de passe.' : two ? 'Merci pour votre achat. Chaque planner a son lien personnel. Il s’ouvre sur votre téléphone et sur votre ordinateur, sans mot de passe.' : 'Merci pour votre achat. Ce lien personnel ouvre votre planner sur votre téléphone et sur votre ordinateur, sans mot de passe.',
     ...rows.map(r => planLink(r, origin)),
     two ? 'Gardez cet email. Partagez à deux le lien du planner couple. Celui du planner homme contient la liste de la dot : gardez-le pour vous et votre famille.' : PLAN_MAIL_CARE,
     !row.gift && 'Lien perdu ? Écrivez-nous, ou redemandez-le sur mon-nzonzi.fr/boutique avec cette adresse email.',
+    row.booking_ref && 'Lien perdu ? Vous retrouvez votre planner dans votre espace famille, sur mon-nzonzi.fr/famille.',
     !row.gift && `Montant payé : ${planAmount(rows.reduce((total, r) => total + r.amount_cents, 0), row.currency)}`, !row.gift && `Référence : ${payRef(row.order_id)}`,
     !row.gift && `Vendeur : ${legalInfo.tradeName}, SIRET ${legalInfo.siret}, mon-nzonzi.fr`,
     !row.gift && 'Comme vous l’avez demandé en payant, l’accès est ouvert tout de suite et vous avez renoncé à votre droit de rétractation de 14 jours.',
@@ -203,6 +206,37 @@ async function planSendReady(env, rows, origin) {
   const sent = await sendMail(env, planReadyMail(rows, origin));
   if (sent) await env.DB.prepare("UPDATE planners SET mail_at = ? WHERE order_id = ? AND status = 'active'").bind(new Date().toISOString(), rows[0].order_id).run();
   return sent;
+}
+// ——— Planner homme offert avec une réservation ———
+// Dès que le nzonzi accepte : le planner homme (fiançailles + dot), sans paiement, une seule fois par famille (adresse email) et par réservation.
+// S'il est déjà ouvert à cette adresse (acheté ou offert), il n'est pas donné une deuxième fois. Si la réservation est annulée, la famille le garde.
+// Le planner couple reste payant.
+export async function planGiftDue(env, reference, familyEmail) {
+  if (!plannerGift(env) || !env.DB || !reference) return false;
+  return !await env.DB.prepare("SELECT 1 FROM planners WHERE booking_ref = ? OR (email = ? AND kind = 'homme' AND status = 'active' AND (gift = 1 OR livemode = ?))").bind(reference, planEmail(familyEmail), payLivemode(env)).first();
+}
+// Phrase ajoutée à l'email « … a accepté votre demande » ; le lien part dans un email à part, à garder.
+export const PLAN_GIFT_LINE = 'En réservant sur Mon Nzonzi, vous recevez gratuitement notre planner homme, pour préparer les fiançailles et la dot. Son lien arrive dans un autre email.';
+// bookings : les réservations de la demande (une, ou deux pour fiançailles + dot). Leurs dates sont déjà écrites dans le planner.
+export async function planBookingGift(env, bookings, origin = SITE_ORIGIN) {
+  const [booking] = bookings;
+  if (!await planGiftDue(env, booking.reference, booking.family_email)) return false;
+  const email = planEmail(booking.family_email), id = crypto.randomUUID(), dates = {};
+  let region = ''; try { region = JSON.parse(booking.published_json || booking.profile_json).region; } catch {}
+  for (const b of bookings) if (planDate(b.ceremony_date || '')) dates[b.ceremony_type === 'fiancailles' ? 'fian' : 'dot'] = b.ceremony_date;
+  await env.DB.prepare("INSERT INTO planners (id, order_id, kind, token, email, lang, gift, livemode, amount_cents, currency, booking_ref, dates, last_date, created_at) VALUES (?, ?, 'homme', ?, ?, ?, 1, ?, 0, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING")
+    .bind(id, id, payToken(), email, await mailLanguage(env, email), payLivemode(env), regionCountry(region) === 'Royaume-Uni' ? 'gbp' : 'eur', booking.reference, JSON.stringify(dates), Object.values(dates).sort().at(-1) || '', new Date().toISOString()).run();
+  const rows = await planOpen(env, id);
+  return Boolean(rows) && planSendReady(env, rows, origin);
+}
+// Réservations en cours dont le cadeau n'est pas parti (panne passagère, ou acceptées avant cette offre).
+async function planGiftMissing(env, origin, now) {
+  if (!plannerGift(env)) return 0;
+  const { results } = await env.DB.prepare(`SELECT b.reference, b.family_email, b.ceremony_date, b.ceremony_type, p.published_json, p.profile_json FROM bookings b LEFT JOIN nzozi_profiles p ON p.user_id = b.user_id
+    WHERE b.livemode = ? AND b.status IN ('accepted', 'reserved', 'paid') AND b.ceremony_date >= ? AND NOT EXISTS (SELECT 1 FROM planners WHERE booking_ref = b.reference) ORDER BY b.created_at LIMIT 200`).bind(payLivemode(env), new Date(now).toISOString().slice(0, 10)).all();
+  let count = 0;
+  for (const list of Map.groupBy(results, b => b.reference).values()) if (await planBookingGift(env, list, origin)) count++;
+  return count;
 }
 // Remboursement fait dans Stripe : achat entièrement remboursé = ses planners se ferment (contenu effacé 30 jours plus tard).
 export async function planRefunded(env, intent, refunded) {
@@ -318,7 +352,7 @@ const planShopCss = planBaseCss + `
 .shop h2{margin-bottom:24px}
 .shop-phones{display:flex;align-items:flex-start;gap:16px;justify-content:center}.shop-phones .shop-phone{margin:0;flex:0 1 250px;min-width:0}.shop-phones .second{margin-top:44px}
 .shop-two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}.shop-two article{display:flex;flex-direction:column}.shop-two h3,.shop-both h3{font-size:26px}.shop-two ul{margin:0 0 24px;padding:0;list-style:none}.shop-two li{border-top:1px solid #382D2020;padding:11px 0;font-weight:300}.shop-two li strong{font-weight:500}.shop-two .shop-price{margin:18px 0}.shop-two .shop-actions{margin-top:auto}.shop-two .homme{background:#F5E6DC;border-color:transparent}.shop-two .couple{background:var(--success);border-color:transparent}
-.shop-both{margin-top:18px;background:var(--card);border:1px solid var(--line);border-radius:24px;padding:clamp(20px,3vw,32px);display:flex;flex-wrap:wrap;gap:16px 32px;align-items:center;justify-content:space-between}.shop-both>div{flex:1 1 300px}.shop-both .shop-price{margin:0}.shop-money{margin-top:16px;color:var(--muted)}.shop-money a{display:inline-block;padding:10px 0;color:var(--bordeaux)}
+.shop-both{margin-top:18px;background:var(--card);border:1px solid var(--line);border-radius:24px;padding:clamp(20px,3vw,32px);display:flex;flex-wrap:wrap;gap:16px 32px;align-items:center;justify-content:space-between}.shop-both>div{flex:1 1 300px}.shop-both .shop-price{margin:0}.shop-free{margin:0 0 18px}.shop-money{margin-top:16px;color:var(--muted)}.shop-money a{display:inline-block;padding:10px 0;color:var(--bordeaux)}
 .shop .shop-pick{grid-template-columns:minmax(0,1fr);border:0;margin:0;padding:0;display:grid;gap:8px;min-width:0}.shop-pick legend{font-weight:500;font-size:15px;margin-bottom:8px;padding:0}.shop-pick label{display:flex;gap:12px;align-items:center;min-height:52px;padding:8px 16px;border:1px solid var(--field-border);border-radius:14px;cursor:pointer}.shop-pick label:has(:checked){border-color:var(--bordeaux);background:#F5E6DC}.shop-pick span{flex:1}.shop-pick b{font-weight:500}.shop-pick input{width:20px;height:20px;accent-color:var(--bordeaux);margin:0;flex:none}
 .shop-buy{display:grid;grid-template-columns:1.1fr 1fr;gap:clamp(24px,4vw,56px);align-items:start}.shop-buy form,.shop-lost{display:grid;gap:16px}.shop-box{background:var(--card);border:1px solid var(--line);border-radius:24px;padding:clamp(20px,3vw,32px)}.shop-box h2{font-size:clamp(26px,3vw,36px)}.shop .check a{color:var(--bordeaux)}
 .shop-steps{margin:0;padding:0;list-style:none;display:grid;gap:18px}.shop-steps p{color:var(--muted);font-weight:300;margin-top:4px}
@@ -330,7 +364,7 @@ const planShopCss = planBaseCss + `
 // Vidéos : un gros bouton de lecture, puis les commandes du navigateur (là dès le départ sans JavaScript).
 // Captures et vidéos : faites sur l'exemple, une version par langue (public/medias/boutique, voir DEPLOIEMENT.md).
 function planShop(request, env, { error = '', lostError = '', email = '', offer = '', currency = planCurrency(request) } = {}) {
-  const open = plannerOpen(env), usable = Boolean(stripeMode(env)) && mailEnabled(env), count = planModel.length, chosen = Object.hasOwn(PLAN_OFFERS, offer) ? offer : 'homme';
+  const open = plannerOpen(env), usable = Boolean(stripeMode(env)) && mailEnabled(env), count = planModel.length, chosen = Object.hasOwn(PLAN_OFFERS, offer) ? offer : 'homme', gift = plannerGift(env);
   const planPrice = key => planShort(planOfferCents(key, currency), currency), pounds = currency === 'gbp', home = currency === planHomeCurrency(request);
   const buy = key => `/boutique?planner=${key}${home ? '' : '&amp;devise=' + currency}#acheter`, demoLink = path => path + (home ? '' : '?devise=' + currency);
   const lang = chosenLanguage(request) || 'fr', media = (name, type) => `/medias/boutique/${name}-${lang}.${type}`;
@@ -369,7 +403,7 @@ function planShop(request, env, { error = '', lostError = '', email = '', offer 
   <div class="shell">${views.map(([key, title, text, label, demo, shots], i) => `<section class="shop-view ${key}" ${i ? '' : 'id="videos" '}aria-labelledby="vue-${key}"><div class="shop-film"><div class="shop-phone"><video controls playsinline preload="none" poster="${media(key + '-affiche', 'webp')}" width="720" height="1280" aria-label="${label}"><source src="${media(key, 'mp4')}" type="video/mp4"></video><button type="button" class="shop-play" aria-label="Lancer la vidéo" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5l12 7-12 7z" fill="#fff"/></svg></button></div>
   <div><h2 id="vue-${key}">${title}</h2><p class="lead">${text}</p><div class="shop-actions"><a class="btn" href="${buy(key)}">Acheter</a><a class="btn secondary" href="${demoLink(demo)}">Essayer gratuitement</a></div><p class="muted">Vidéo de 35 secondes, sans son. Exemple avec une famille fictive.</p></div></div>
   <ul class="shop-shots" tabindex="0" aria-label="Captures d’écran">${shots.map(([name, line]) => `<li><div class="shop-phone">${shot(key + '-' + name, '')}</div><p>${line}</p></li>`).join('')}</ul></section>`).join('')}
-  <section id="planners" aria-labelledby="shop-planners"><h2 id="shop-planners">Choisissez <strong>votre planner</strong></h2><div class="shop-two">${products.map(([key, text, demo, inside]) => `<article class="shop-box ${key}"><h3>${PLAN_OFFERS[key].name}</h3><p>${text}</p><p class="shop-price"><strong>${planPrice(key)}</strong><span>en une fois</span></p><ul>${inside.map(line => `<li>${line}</li>`).join('')}</ul><div class="shop-actions"><a class="btn" href="${buy(key)}">Acheter</a><a class="btn secondary" href="${demoLink(demo)}">Essayer gratuitement</a></div></article>`).join('')}</div>
+  <section id="planners" aria-labelledby="shop-planners"><h2 id="shop-planners">Choisissez <strong>votre planner</strong></h2>${gift ? `<div class="shop-both shop-free"><div><h3>Planner homme offert avec votre nzonzi</h3><p>Réservez votre nzonzi sur Mon Nzonzi : dès qu’il accepte votre demande, vous recevez le planner homme par email, sans rien payer.</p></div><a class="btn" href="/#nzonzi">Voir les nzonzi</a></div>` : ''}<div class="shop-two">${products.map(([key, text, demo, inside]) => `<article class="shop-box ${key}"><h3>${PLAN_OFFERS[key].name}</h3><p>${text}</p><p class="shop-price"><strong>${planPrice(key)}</strong><span>en une fois</span></p><ul>${inside.map(line => `<li>${line}</li>`).join('')}</ul><div class="shop-actions"><a class="btn" href="${buy(key)}">Acheter</a><a class="btn secondary" href="${demoLink(demo)}">Essayer gratuitement</a></div></article>`).join('')}</div>
   <div class="shop-both"><div><h3>Les deux planners</h3><p>Chacun garde son propre lien : la liste de la dot reste entre vous et votre famille.</p></div><p class="shop-price"><strong>${planPrice('deux')}</strong><span>au lieu de ${planShort(planOfferCents('homme', currency) + planOfferCents('couple', currency), currency)}</span></p><a class="btn" href="${buy('deux')}">Acheter les deux</a></div>
   ${pounds || planHomeCurrency(request) === 'gbp' || lang === 'en' ? `<p class="shop-money"><span>${pounds ? 'Prix en livres sterling.' : 'Prix en euros.'}</span> <a href="/boutique?devise=${pounds ? 'eur' : 'gbp'}#planners">${pounds ? 'Voir les prix en euros' : 'Voir les prix en livres'}</a></p>` : ''}</section>
   <section class="shop-buy" id="acheter" aria-labelledby="shop-buy"><div class="shop-box"><h2 id="shop-buy">Acheter</h2>
@@ -378,11 +412,11 @@ function planShop(request, env, { error = '', lostError = '', email = '', offer 
   <label class="field" for="shop-email"><span>Votre email, pour recevoir votre lien</span><input id="shop-email" name="email" type="email" autocomplete="email" required maxlength="200" placeholder="vous@exemple.fr" value="${escapeHtml(email)}"></label>
   <label class="shop-trap" aria-hidden="true">Site<input name="site" tabindex="-1" autocomplete="off"></label>
   <label class="check" for="shop-ok"><input type="checkbox" id="shop-ok" name="accord" value="oui" required><span>Je veux y accéder tout de suite et je renonce à mon droit de rétractation de 14 jours. J’accepte les <a href="/cgu#planner">conditions de vente</a>.</span></label>
-  <button class="btn" type="submit">Commander et payer</button>
+  ${gift ? '<p class="muted">Vous réservez un nzonzi sur Mon Nzonzi ? Ne payez pas le planner homme : il vous est offert.</p>' : ''}<button class="btn" type="submit">Commander et payer</button>
   <p class="muted">Paiement par carte sur la page sécurisée de Stripe. Mon Nzonzi ne voit jamais votre numéro de carte.</p></form>` : '<p>Le paiement est momentanément indisponible. Revenez un peu plus tard.</p>'}
   <form class="shop-lost" id="lien" method="post" action="/boutique/lien"><h3>Vous avez déjà un planner ?</h3>${lostError ? `<p class="shop-error" role="alert">${lostError}</p>` : ''}<label class="field" for="lost-email"><span>Votre email d’achat</span><input id="lost-email" name="email" type="email" autocomplete="email" required maxlength="200"></label><button class="btn secondary" type="submit">Recevoir mon lien</button></form></div>
   <div><h2>Comment <strong>ça marche</strong></h2><ol class="shop-steps">${steps.map(([t, p]) => `<li><h3>${t}</h3><p>${p}</p></li>`).join('')}</ol></div></section>
-  <section class="shop-box"><h3>Et gratuitement sur Mon Nzonzi</h3><p style="margin:8px 0 18px">Trouvez un nzonzi vérifié pour parler au nom de votre famille, et envoyez-lui votre demande.</p><a class="btn secondary" href="/#nzonzi">Voir les nzonzi</a></section></div></main>
+  ${gift ? '' : '<section class="shop-box"><h3>Et gratuitement sur Mon Nzonzi</h3><p style="margin:8px 0 18px">Trouvez un nzonzi vérifié pour parler au nom de votre famille, et envoyez-lui votre demande.</p><a class="btn secondary" href="/#nzonzi">Voir les nzonzi</a></section>'}</div></main>
   <script>
   for (const button of document.querySelectorAll('.shop-play')) {
     const film = button.previousElementSibling;
@@ -395,14 +429,14 @@ function planShop(request, env, { error = '', lostError = '', email = '', offer 
 }
 
 // Encart de la page d'accueil : les deux planners, leur prix dans la devise du visiteur, un lien vers la boutique.
-export function shopTeaser(request) {
+export function shopTeaser(request, env) {
   const currency = planHomeCurrency(request), lang = chosenLanguage(request) || 'fr';
   const offers = [['homme', 'Pour le futur marié, des fiançailles au jour de la dot.'], ['couple', 'Pour vous deux, de la mairie à la fin de la soirée.']];
   return `<section class="shop-teaser" aria-labelledby="shop-teaser-title"><div class="shell"><div class="shop-teaser-box">
   <div><p class="kicker">Boutique</p><h2 id="shop-teaser-title">Préparez votre mariage <strong>sans rien oublier</strong></h2>
   <p>Deux planners en ligne pensés pour les mariages congolais : un pour la dot, un pour la mairie, l’église et la soirée.</p>
   <ul>${offers.map(([key, text]) => `<li><div><h3>${PLAN_OFFERS[key].name}</h3><p>${text}</p></div><strong>${planShort(planOfferCents(key, currency), currency)}</strong></li>`).join('')}</ul>
-  <div class="shop-teaser-actions"><a class="btn" href="/boutique">Découvrir la boutique</a><a class="btn secondary" href="/boutique#videos">Voir les vidéos</a></div></div>
+  ${plannerGift(env) ? '<p class="shop-teaser-gift"><strong>Planner homme offert</strong> si vous réservez votre nzonzi sur Mon Nzonzi.</p>' : ''}<div class="shop-teaser-actions"><a class="btn" href="/boutique">Découvrir la boutique</a><a class="btn secondary" href="/boutique#videos">Voir les vidéos</a></div></div>
   <div class="shop-teaser-phones" aria-hidden="true">${['homme', 'couple'].map(key => `<img src="/medias/boutique/${key}-accueil-${lang}.webp" alt="" width="663" height="1190" loading="lazy" decoding="async">`).join('')}</div>
 </div></div></section>
 `;
@@ -624,11 +658,12 @@ async function planCopy(env, row, lang) {
 // ——— Tâche quotidienne ———
 // Rappels, emails de lien non partis, paniers abandonnés, corbeille de plus de 30 jours, planners sans visite depuis un an (après un email).
 export async function planCron(env, origin = SITE_ORIGIN, now = Date.now()) {
-  const done = { mails: 0, reminders: 0, bin: 0, warned: 0, erased: 0 };
+  const done = { gifts: 0, mails: 0, reminders: 0, bin: 0, warned: 0, erased: 0 };
   if (!env?.DB) return done;
   const ago = days => new Date(now - days * PLAN_DAY).toISOString();
   const { results: unsent } = await env.DB.prepare("SELECT * FROM planners WHERE status = 'active' AND mail_at IS NULL ORDER BY order_id, kind DESC LIMIT 50").bind().all();
   for (const id of new Set(unsent.map(r => r.order_id))) if (await planSendReady(env, unsent.filter(r => r.order_id === id), origin)) done.mails++;
+  done.gifts = await planGiftMissing(env, origin, now);
   await env.DB.prepare("DELETE FROM planners WHERE status = 'pending' AND created_at < ?").bind(ago(7)).run();
   done.bin = payChanges(await env.DB.prepare('DELETE FROM planner_items WHERE deleted_at < ?').bind(ago(PLAN_BIN_DAYS)).run());
   // Documents retirés depuis 30 jours, ou dont le prestataire a quitté la corbeille.
@@ -683,7 +718,7 @@ export async function adminPlannerApi(request, env, url) {
       const { results: totals } = await env.DB.prepare("SELECT substr(paid_at, 1, 7) AS month, currency, COUNT(DISTINCT order_id) AS sales, SUM(amount_cents - refunded_cents) AS cents FROM planners WHERE status != 'pending' AND gift = 0 AND livemode = ? GROUP BY month, currency ORDER BY month DESC, currency").bind(payLivemode(env)).all();
       return payJson({
         open: plannerOpen(env), test: !plannerOpen(env) && plannerVisible(env), live: stripeMode(env) === 'live', months: totals.map(m => ({ month: m.month, currency: m.currency, sales: Number(m.sales), cents: Number(m.cents) })),
-        planners: results.map(r => ({ id: r.id, name: PLANS[r.kind].name, ref: payRef(r.order_id), email: r.email, gift: Boolean(r.gift), status: r.status, amount: r.amount_cents, currency: r.currency, refunded: r.refunded_cents, intent: r.stripe_intent, paidAt: r.paid_at, mailed: Boolean(r.mail_at), seenAt: r.seen_at })),
+        planners: results.map(r => ({ id: r.id, name: PLANS[r.kind].name, ref: payRef(r.order_id), email: r.email, gift: Boolean(r.gift), booking: Boolean(r.booking_ref), status: r.status, amount: r.amount_cents, currency: r.currency, refunded: r.refunded_cents, intent: r.stripe_intent, paidAt: r.paid_at, mailed: Boolean(r.mail_at), seenAt: r.seen_at })),
       });
     }
     const { input, error } = await payReadJson(request, url);
@@ -730,7 +765,7 @@ export function adminPlannerSection() {
       document.getElementById('planner-kpis').replaceChildren(...[[String(month.reduce((t, m) => t + m.sales, 0)), 'ventes ce mois-ci'], [cash(month), 'encaissés ce mois-ci, avant frais Stripe'], [String(sales), 'ventes en tout'], [cash(d.months), 'encaissés en tout, avant frais Stripe']].map(([v, l]) => { const k = mk('div', '', 'kpi'); k.append(mk('strong', v), mk('span', l)); return k; }));
       document.getElementById('list-planners').replaceChildren(...(d.planners.length ? d.planners.map(p => {
         const a = mk('article', '', 'panel admin-card'), dl = document.createElement('dl'), actions = mk('div', '', 'admin-actions');
-        a.append(mk('span', (states[p.status] || p.status) + (p.gift ? ' · offert' : ''), 'admin-state'), mk('h3', p.email || 'Adresse effacée'));
+        a.append(mk('span', (states[p.status] || p.status) + (p.booking ? ' · offert avec une réservation' : p.gift ? ' · offert' : ''), 'admin-state'), mk('h3', p.email || 'Adresse effacée'));
         for (const [k, v] of [['Planner', p.name], ['Référence', p.ref], ['Montant', p.gift ? 'Offert' : money(p.amount, p.currency) + (p.refunded ? ' · ' + money(p.refunded, p.currency) + ' remboursé' : '')], ['Date', date(p.paidAt)], ['Email du lien', p.mailed ? 'Envoyé' : 'Pas encore parti'], ['Dernière visite', date(p.seenAt) || 'Pas encore ouvert']]) dl.append(mk('dt', k), mk('dd', v));
         if (p.status === 'active') { const b = mk('button', 'Renvoyer le lien', 'btn secondary'); b.type = 'button'; b.onclick = async () => { b.disabled = true; try { mode.textContent = (await post({ action: 'renvoyer', id: p.id })).sent ? 'Lien renvoyé à ' + p.email + '.' : 'L’email n’a pas pu partir.'; } catch (e) { mode.textContent = e.message; } b.disabled = false; }; actions.append(b); }
         if (p.intent) { const l = mk('a', 'Voir ou rembourser dans Stripe', 'btn secondary'); l.href = 'https://dashboard.stripe.com/' + (d.live ? '' : 'test/') + 'payments/' + encodeURIComponent(p.intent); l.target = '_blank'; l.rel = 'noopener'; actions.append(l); }

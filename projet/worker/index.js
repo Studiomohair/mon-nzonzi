@@ -610,7 +610,7 @@ async function withShopLink(request,env,response){
  const html=await response.text();
  return new Response(html
   .replace('<details class="nav-login">','<a class="btn secondary nav-shop" href="/boutique">Boutique</a><details class="nav-login">')
-  .replace('<section class="about" aria-labelledby="about-title">',match=>shopTeaser(request)+match)
+  .replace('<section class="about" aria-labelledby="about-title">',match=>shopTeaser(request,env)+match)
   .replace('<a href="/blog">Blog</a><a href="/famille">','<a href="/boutique">Boutique</a><a href="/blog">Blog</a><a href="/famille">'),response);
 }
 // Bandeau cookies et pixels publicitaires (catalog.js, TRACKING_PLATFORMS) : seulement si au moins un identifiant est
