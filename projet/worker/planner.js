@@ -210,7 +210,7 @@ export async function planRefunded(env, intent, refunded) {
 async function planOrder(request, env, url) {
   const form = new URLSearchParams(await request.text());
   const email = planEmail(form.get('email')), offer = form.get('planner') || '';
-  const fail = (error, status = 400) => payPage(planShop(env, { error, email, offer }), status);
+  const fail = (error, status = 400) => payPage(planShop(request, env, { error, email, offer }), status);
   if (form.get('site')) return fail('Votre commande n’a pas pu partir. Réessayez.');
   if (!Object.hasOwn(PLAN_OFFERS, offer)) return fail('Choisissez votre planner.');
   if (!planEmailOk(email)) return fail('Indiquez une adresse email valide.');
@@ -245,7 +245,7 @@ async function planOrder(request, env, url) {
 // Lien perdu : même réponse que l'adresse soit connue ou non. Un email toutes les 10 minutes au plus.
 async function planLost(request, env, url, ctx) {
   const email = planEmail(new URLSearchParams(await request.text()).get('email'));
-  if (!planEmailOk(email)) return payPage(planShop(env, { lostError: 'Indiquez une adresse email valide.' }), 400);
+  if (!planEmailOk(email)) return payPage(planShop(request, env, { lostError: 'Indiquez une adresse email valide.' }), 400);
   const now = Date.now();
   const { results } = await env.DB.prepare("SELECT * FROM planners WHERE email = ? AND status = 'active' AND (resent_at IS NULL OR resent_at < ?) ORDER BY paid_at DESC LIMIT 5").bind(email, new Date(now - 6e5).toISOString()).all();
   await payLater(ctx, (async () => {
@@ -299,9 +299,13 @@ const planShopCss = planBaseCss + `
 .shop-hero h1{max-width:13ch;margin-top:12px}.shop-hero .kicker{color:var(--bordeaux)}.shop-hero .lead{color:var(--muted);margin:18px 0 26px}
 .shop-price{display:flex;align-items:baseline;gap:12px;margin-bottom:22px}.shop-price strong{font-size:56px;font-weight:300;line-height:1}
 .shop-actions{display:flex;flex-wrap:wrap;gap:12px}
-.shop-phone{background:#fff;border:1px solid #E6D3C7;box-shadow:0 18px 40px #8C3D2018;border-radius:36px;padding:11px;width:min(320px,100%);margin-inline:auto;color:var(--ink)}.shop-phone>div{border-radius:26px;background:var(--card);overflow:hidden}.shop-phone header{background:var(--success);color:var(--ink);padding:20px 18px}.shop-phone header b{display:block;font-size:40px;font-weight:300;line-height:1}.shop-phone ul{padding:0 12px 14px}
+.shop-phone{background:#fff;border:1px solid #E6D3C7;box-shadow:0 18px 40px #8C3D2018;border-radius:32px;padding:9px;width:min(300px,100%);margin-inline:auto}.shop-phone img,.shop-phone video{display:block;width:100%;height:auto;border-radius:24px;background:var(--paper)}
+.shop-film .shop-phone{position:relative}.shop-play{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:84px;height:84px;border-radius:50%;border:4px solid #fff;background:var(--bordeaux);box-shadow:0 10px 30px #382D2040;cursor:pointer;display:grid;place-items:center;padding:0}.shop-play[hidden]{display:none}.shop-play svg{width:40px;height:40px}.shop-play:hover{background:var(--bordeaux-dark)}.shop-play:focus-visible{outline:3px solid var(--bordeaux);outline-offset:3px}
+.shop-view{border-radius:32px;padding:clamp(24px,4vw,56px) 0 0;overflow:hidden}.shop-view.homme{background:#F5E6DC}.shop-view.couple{background:var(--success)}
+.shop-film{display:grid;grid-template-columns:300px minmax(0,1fr);gap:clamp(24px,5vw,72px);align-items:center;padding:0 clamp(20px,4vw,56px)}.shop-view.couple .shop-film{grid-template-columns:minmax(0,1fr) 300px}.shop-view.couple .shop-film>.shop-phone{order:2}.shop-film h2{margin:0}.shop-film .lead{margin:16px 0 24px;max-width:46ch}.shop-film .muted{margin-top:16px;font-size:15px}
+.shop-shots{list-style:none;margin:0;padding:clamp(28px,4vw,48px) clamp(20px,4vw,56px) clamp(28px,4vw,56px);display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:20px}.shop-shots .shop-phone{width:100%;border-radius:26px;padding:7px;box-shadow:0 10px 26px #382D2014}.shop-shots img{border-radius:20px}.shop-shots p{margin-top:14px;line-height:1.4}
 .shop h2{margin-bottom:24px}
-.shop-phones{display:flex;align-items:flex-start;gap:16px;justify-content:center}.shop-phones .shop-phone{margin:0;flex:0 1 250px;min-width:0}.shop-phones .second{margin-top:44px}.shop-phone.second header{background:#F5E6DC}
+.shop-phones{display:flex;align-items:flex-start;gap:16px;justify-content:center}.shop-phones .shop-phone{margin:0;flex:0 1 250px;min-width:0}.shop-phones .second{margin-top:44px}
 .shop-two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}.shop-two article{display:flex;flex-direction:column}.shop-two h3,.shop-both h3{font-size:26px}.shop-two ul{margin:0 0 24px;padding:0;list-style:none}.shop-two li{border-top:1px solid #382D2020;padding:11px 0;font-weight:300}.shop-two li strong{font-weight:500}.shop-two .shop-price{margin:18px 0}.shop-two .shop-actions{margin-top:auto}.shop-two .homme{background:#F5E6DC;border-color:transparent}.shop-two .couple{background:var(--success);border-color:transparent}
 .shop-both{margin-top:18px;background:var(--card);border:1px solid var(--line);border-radius:24px;padding:clamp(20px,3vw,32px);display:flex;flex-wrap:wrap;gap:16px 32px;align-items:center;justify-content:space-between}.shop-both>div{flex:1 1 300px}.shop-both .shop-price{margin:0}
 .shop .shop-pick{grid-template-columns:minmax(0,1fr);border:0;margin:0;padding:0;display:grid;gap:8px;min-width:0}.shop-pick legend{font-weight:500;font-size:15px;margin-bottom:8px;padding:0}.shop-pick label{display:flex;gap:12px;align-items:center;min-height:52px;padding:8px 16px;border:1px solid var(--field-border);border-radius:14px;cursor:pointer}.shop-pick label:has(:checked){border-color:var(--bordeaux);background:#F5E6DC}.shop-pick span{flex:1}.shop-pick b{font-weight:500}.shop-pick input{width:20px;height:20px;accent-color:var(--bordeaux);margin:0;flex:none}
@@ -310,11 +314,22 @@ const planShopCss = planBaseCss + `
 .shop-lost{margin-top:28px;padding-top:22px;border-top:1px solid var(--line)}
 .shop-error{background:#F3E1D9;border-radius:12px;padding:12px 16px;font-weight:500}.shop-test{background:var(--blanc);padding:10px 0;font-size:14px;margin-bottom:16px}
 .shop-trap{position:absolute;left:-9999px}
-@media(max-width:820px){.shop-hero{width:100%;border-radius:0 0 28px 28px}.shop-hero .shell,.shop-buy{grid-template-columns:minmax(0,1fr)}.shop-two{grid-template-columns:minmax(0,1fr)}.shop-phones .second{display:none}.shop-phones .shop-phone{flex:0 1 320px}.shop .btn{width:100%}}
+@media(max-width:820px){.shop-hero{width:100%;border-radius:0 0 28px 28px}.shop-hero .shell,.shop-buy{grid-template-columns:minmax(0,1fr)}.shop-two{grid-template-columns:minmax(0,1fr)}.shop-phones .second{display:none}.shop-phones .shop-phone{flex:0 1 260px}.shop-film,.shop-view.couple .shop-film{grid-template-columns:minmax(0,1fr)}.shop-view.couple .shop-film>.shop-phone{order:0}.shop-shots{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;scroll-padding-left:20px;gap:14px}.shop-shots li{flex:0 0 min(68vw,270px);scroll-snap-align:start}.shop .btn{width:100%}}
 `;
-function planShop(env, { error = '', lostError = '', email = '', offer = '' } = {}) {
+// Vidéos : un gros bouton de lecture, puis les commandes du navigateur (là dès le départ sans JavaScript).
+// Captures et vidéos : faites sur l'exemple, une version par langue (public/medias/boutique, voir DEPLOIEMENT.md).
+function planShop(request, env, { error = '', lostError = '', email = '', offer = '' } = {}) {
   const open = plannerOpen(env), usable = Boolean(stripeMode(env)) && mailEnabled(env), count = planModel.length, chosen = Object.hasOwn(PLAN_OFFERS, offer) ? offer : 'homme';
-  const phone = (head, label, rows, extra = '') => `<div class="shop-phone${extra}"><div><header><b>${head}</b>${label}</header><ul class="pl-list">${rows.map(([n, d, on]) => `<li><span class="pl-tick" aria-pressed="${on}"><i><svg viewBox="0 0 16 16" fill="none" stroke-width="2.6"><path d="M2 8.5l4 4 8-9"/></svg></i></span><div><b>${n}</b><small>${d}</small></div></li>`).join('')}</ul></div></div>`;
+  const lang = chosenLanguage(request) || 'fr', media = (name, type) => `/medias/boutique/${name}-${lang}.${type}`;
+  const shot = (name, alt, loading = 'lazy') => `<img src="${media(name, 'webp')}" alt="${alt}" width="663" height="1190" loading="${loading}" decoding="async">`;
+  const views = [
+    ['homme', 'Le planner homme <strong>en action</strong>', 'La famille vous remet sa liste. Vous la suivez jusqu’au jour de la dot, sans rien oublier et sans vous perdre dans les messages.', 'Vidéo : le planner homme', '/boutique/essai', [
+      ['liste', 'Vous savez ce qui est prêt et ce qui reste à acheter.'], ['fiche', 'Chaque article a sa taille, son prix et la personne qui s’en charge.'],
+      ['taches', 'Les tâches se placent toutes seules, avec leurs dates.'], ['budget', 'Vous voyez ce que la dot coûte et ce que la famille apporte.']]],
+    ['couple', 'Le planner couple <strong>en action</strong>', 'La mairie, l’église, la salle, le traiteur, les invités : tout est au même endroit, et vous le remplissez à deux.', 'Vidéo : le planner couple', '/boutique/essai/couple', [
+      ['prestataires', 'Vous voyez les paiements qui approchent.'], ['fiche', 'Téléphone, devis et contrat signé se retrouvent tout de suite.'],
+      ['jour', 'Chacun sait quoi faire, et à quelle heure.'], ['invites', 'Vous savez combien de personnes viennent, famille par famille.']]],
+  ];
   const products = [
     ['homme', 'Pour le futur marié, des fiançailles au jour de la dot.', '/boutique/essai', [
       `<strong>La liste de la dot</strong> : ${count} articles courants déjà écrits, côté papa et côté maman. Vous suivez qui achète, la taille, le prix, et ce qui se donne en argent.`,
@@ -336,9 +351,12 @@ function planShop(env, { error = '', lostError = '', email = '', offer = '' } = 
   ${open ? '' : '<div class="shop-test"><div class="shell">Page en test : la vente n’est pas ouverte au public.</div></div>'}
   <div class="shop-hero">${PLAN_PATTERN}<div class="shell"><div><p class="kicker">Boutique</p><h1>Préparez votre mariage <strong>sans rien oublier</strong></h1>
   <p class="lead">Deux planners en ligne pensés pour les mariages congolais : un pour la dot, un pour la mairie, l’église et la soirée.</p>
-  <div class="shop-actions"><a class="btn" href="#planners">Choisir mon planner</a></div></div>
-  <div class="shop-phones" aria-hidden="true">${phone('J-62', 'La liste de la dot', [['Costumes homme', 'taille 52 · par Jonathan', true], ['Super wax hollandais', '3 pièces · par Tante Bibiche', true], ['Vin de palme (nsamba)', '1 bidon de 5 L', false], ['Chèvre (ntaba)', 'En argent', false]])}${phone('J-200', 'Les prestataires', [['Salle', 'Contrat signé', true], ['Traiteur', 'Contrat signé', true], ['DJ', '2 à comparer', false], ['Photo', 'Devis demandé', false]], ' second')}</div></div></div>
-  <div class="shell"><section id="planners" aria-labelledby="shop-planners"><h2 id="shop-planners">Choisissez <strong>votre planner</strong></h2><div class="shop-two">${products.map(([key, text, demo, inside]) => `<article class="shop-box ${key}"><h3>${PLAN_OFFERS[key].name}</h3><p>${text}</p><p class="shop-price"><strong>${planPrice(key)}</strong><span>en une fois</span></p><ul>${inside.map(line => `<li>${line}</li>`).join('')}</ul><div class="shop-actions"><a class="btn" href="/boutique?planner=${key}#acheter">Acheter</a><a class="btn secondary" href="${demo}">Essayer gratuitement</a></div></article>`).join('')}</div>
+  <div class="shop-actions"><a class="btn" href="#planners">Choisir mon planner</a><a class="btn secondary" href="#videos">Voir les vidéos</a></div></div>
+  <div class="shop-phones" aria-hidden="true">${['homme', 'couple'].map((key, i) => `<div class="shop-phone${i ? ' second' : ''}">${shot(key + '-accueil', '', 'eager')}</div>`).join('')}</div></div></div>
+  <div class="shell">${views.map(([key, title, text, label, demo, shots], i) => `<section class="shop-view ${key}" ${i ? '' : 'id="videos" '}aria-labelledby="vue-${key}"><div class="shop-film"><div class="shop-phone"><video controls playsinline preload="none" poster="${media(key + '-affiche', 'webp')}" width="720" height="1280" aria-label="${label}"><source src="${media(key, 'mp4')}" type="video/mp4"></video><button type="button" class="shop-play" aria-label="Lancer la vidéo" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5l12 7-12 7z" fill="#fff"/></svg></button></div>
+  <div><h2 id="vue-${key}">${title}</h2><p class="lead">${text}</p><div class="shop-actions"><a class="btn" href="/boutique?planner=${key}#acheter">Acheter</a><a class="btn secondary" href="${demo}">Essayer gratuitement</a></div><p class="muted">Vidéo de 35 secondes, sans son. Exemple avec une famille fictive.</p></div></div>
+  <ul class="shop-shots" tabindex="0" aria-label="Captures d’écran">${shots.map(([name, line]) => `<li><div class="shop-phone">${shot(key + '-' + name, '')}</div><p>${line}</p></li>`).join('')}</ul></section>`).join('')}
+  <section id="planners" aria-labelledby="shop-planners"><h2 id="shop-planners">Choisissez <strong>votre planner</strong></h2><div class="shop-two">${products.map(([key, text, demo, inside]) => `<article class="shop-box ${key}"><h3>${PLAN_OFFERS[key].name}</h3><p>${text}</p><p class="shop-price"><strong>${planPrice(key)}</strong><span>en une fois</span></p><ul>${inside.map(line => `<li>${line}</li>`).join('')}</ul><div class="shop-actions"><a class="btn" href="/boutique?planner=${key}#acheter">Acheter</a><a class="btn secondary" href="${demo}">Essayer gratuitement</a></div></article>`).join('')}</div>
   <div class="shop-both"><div><h3>Les deux planners</h3><p>Chacun garde son propre lien : la liste de la dot reste entre vous et votre famille.</p></div><p class="shop-price"><strong>${planPrice('deux')}</strong><span>au lieu de ${payEuro(planOfferCents('homme') + planOfferCents('couple')).replace(/[,.]00/, '')}</span></p><a class="btn" href="/boutique?planner=deux#acheter">Acheter les deux</a></div></section>
   <section class="shop-buy" id="acheter" aria-labelledby="shop-buy"><div class="shop-box"><h2 id="shop-buy">Acheter</h2>
   ${error ? `<p class="shop-error" role="alert" style="margin-bottom:16px">${error}</p>` : ''}${usable ? `<form method="post" action="/boutique#acheter">
@@ -350,7 +368,15 @@ function planShop(env, { error = '', lostError = '', email = '', offer = '' } = 
   <p class="muted">Paiement par carte sur la page sécurisée de Stripe. Mon Nzonzi ne voit jamais votre numéro de carte.</p></form>` : '<p>Le paiement est momentanément indisponible. Revenez un peu plus tard.</p>'}
   <form class="shop-lost" id="lien" method="post" action="/boutique/lien"><h3>Vous avez déjà un planner ?</h3>${lostError ? `<p class="shop-error" role="alert">${lostError}</p>` : ''}<label class="field" for="lost-email"><span>Votre email d’achat</span><input id="lost-email" name="email" type="email" autocomplete="email" required maxlength="200"></label><button class="btn secondary" type="submit">Recevoir mon lien</button></form></div>
   <div><h2>Comment <strong>ça marche</strong></h2><ol class="shop-steps">${steps.map(([t, p]) => `<li><h3>${t}</h3><p>${p}</p></li>`).join('')}</ol></div></section>
-  <section class="shop-box"><h3>Et gratuitement sur Mon Nzonzi</h3><p style="margin:8px 0 18px">Trouvez un nzonzi vérifié pour parler au nom de votre famille, et envoyez-lui votre demande.</p><a class="btn secondary" href="/#nzonzi">Voir les nzonzi</a></section></div></main>`,
+  <section class="shop-box"><h3>Et gratuitement sur Mon Nzonzi</h3><p style="margin:8px 0 18px">Trouvez un nzonzi vérifié pour parler au nom de votre famille, et envoyez-lui votre demande.</p><a class="btn secondary" href="/#nzonzi">Voir les nzonzi</a></section></div></main>
+  <script>
+  for (const button of document.querySelectorAll('.shop-play')) {
+    const film = button.previousElementSibling;
+    film.controls = false; button.hidden = false;
+    button.onclick = () => { for (const other of document.querySelectorAll('.shop-film video')) if (other !== film) other.pause(); button.hidden = true; film.controls = true; film.play().catch(() => {}); film.focus(); };
+    film.onended = () => { film.controls = false; button.hidden = false; film.load(); };
+  }
+  </script>`,
   { seo: open ? { fullTitle: 'Planner de mariage congolais : dot, église, soirée · Mon Nzonzi', path: '/boutique', description: 'Préparez votre dot et votre mariage congolais : liste de la dot, prestataires, déroulé du jour J, invités, budget et guide. Essai gratuit, paiement unique.' } : null });
 }
 
@@ -417,12 +443,12 @@ export async function shopRoute(request, env, url, ctx) {
   if (!plannerVisible(env) && path !== '/boutique/lien') return null;
   if (read) {
     if (path === '/boutique/lien') return new Response(null, { status: 303, headers: { ...payHeaders, Location: '/boutique#lien' } });
-    const response = path.startsWith('/boutique/essai') ? planDemo(request, path.endsWith('/couple') ? 'couple' : 'homme') : payPage(planShop(env, { offer: url.searchParams.get('planner') || '' }));
+    const response = path.startsWith('/boutique/essai') ? planDemo(request, path.endsWith('/couple') ? 'couple' : 'homme') : payPage(planShop(request, env, { offer: url.searchParams.get('planner') || '' }));
     if (path === '/boutique' && plannerOpen(env)) response.headers.set('X-Robots-Tag', catalogHeaders['X-Robots-Tag']);
     return request.method === 'HEAD' ? new Response(null, response) : response;
   }
   if (request.method !== 'POST' || !['/boutique', '/boutique/lien'].includes(path)) return new Response(null, { status: 405, headers: payHeaders });
-  if (request.headers.get('Origin') !== url.origin) return payPage(planShop(env, { error: 'Origine de la demande non autorisée.' }), 403);
+  if (request.headers.get('Origin') !== url.origin) return payPage(planShop(request, env, { error: 'Origine de la demande non autorisée.' }), 403);
   if (!(request.headers.get('Content-Type') || '').startsWith('application/x-www-form-urlencoded')) return new Response(null, { status: 415, headers: payHeaders });
   if (Number(request.headers.get('Content-Length')) > 4000) return new Response(null, { status: 413, headers: payHeaders });
   return path === '/boutique' ? planOrder(request, env, url) : planLost(request, env, url, ctx);
@@ -685,4 +711,20 @@ export function adminPlannerSection() {
     load();
   })();
   </script>`;
+}
+
+// ——— Captures et vidéos de la boutique ———
+// Fichiers de public/ (Workers Static Assets, binding ASSETS). Les morceaux (en-tête Range) sont servis ici : Safari en a besoin pour lire une vidéo.
+export async function shopMedia(request, env, url) {
+  const match = /^\/medias\/boutique\/[a-z]+(?:-[a-z]+)?-(?:fr|en|de|nl)\.(webp|mp4)$/.exec(url.pathname);
+  if (!['GET', 'HEAD'].includes(request.method)) return new Response(null, { status: 405, headers: payHeaders });
+  const file = match && env.ASSETS ? await env.ASSETS.fetch(new Request(url.origin + url.pathname)) : null;
+  if (!file || file.status !== 200) return new Response(null, { status: 404, headers: payHeaders });
+  const body = await file.arrayBuffer(), size = body.byteLength, headers = { ...payHeaders, 'Content-Type': match[1] === 'mp4' ? 'video/mp4' : 'image/webp', 'Cache-Control': 'public, max-age=86400', 'Accept-Ranges': 'bytes' };
+  const send = (part, status, extra) => new Response(request.method === 'HEAD' ? null : part, { status, headers: { ...headers, 'Content-Length': String(part.byteLength), ...extra } });
+  const range = /^bytes=(\d*)-(\d*)$/.exec(request.headers.get('Range') || '');
+  if (!range || (!range[1] && !range[2])) return send(body, 200);
+  const from = range[1] ? Number(range[1]) : Math.max(0, size - Number(range[2])), to = range[1] && range[2] ? Math.min(Number(range[2]), size - 1) : size - 1;
+  if (from > to || from >= size) return new Response(null, { status: 416, headers: { ...payHeaders, 'Content-Range': `bytes */${size}` } });
+  return send(body.slice(from, to + 1), 206, { 'Content-Range': `bytes ${from}-${to}/${size}` });
 }

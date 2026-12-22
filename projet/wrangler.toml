@@ -14,6 +14,12 @@ command = "bash scripts/build.sh"
 [triggers]
 crons = ["0 8 * * *"]
 
+# Captures et vidéos de la boutique (public/medias/boutique). Le Worker répond toujours en premier (worker/planner.js, shopMedia).
+[assets]
+directory = "public"
+binding = "ASSETS"
+run_worker_first = true
+
 [observability]
 enabled = true
 

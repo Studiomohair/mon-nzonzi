@@ -373,6 +373,22 @@ assert.equal(sent.length, 2);
   sent.length = 0; await cron(at(13)); assert.match(mine()[0].subject, /in 7 Tagen/); assert.match(mine()[0].textContent, /Guten Tag[\s\S]*Brautpreis: 1[\s\S]*Meinen Bräutigam-Planer öffnen/); assert.doesNotMatch(mine()[0].textContent, /avant le|Vous recevez|jours/);
 }
 
+// ——— Captures et vidéos de la boutique ———
+{
+  const ASSETS = { async fetch(req) { try { return new Response(readFileSync(new URL('../public' + new URL(req.url).pathname, import.meta.url))); } catch { return new Response(null, { status: 404 }); } } }, media = { ...env, ASSETS };
+  for (const lang of ['fr', 'en', 'de', 'nl']) {
+    const page = await (await get('/boutique', media, { Cookie: 'mnz_langue=' + lang })).text(), links = new Set(page.match(/\/medias\/boutique\/[a-z0-9.-]+/g));
+    assert.equal(links.size, 14, lang);
+    for (const link of links) { assert.ok(link.includes(`-${lang}.`), link); assert.equal((await get(link, media)).status, 200, link); }
+  }
+  const film = '/medias/boutique/homme-fr.mp4', whole = new Uint8Array(await (await get(film, media)).arrayBuffer());
+  r = await get(film, media, { Range: 'bytes=0-1' }); assert.equal(r.status, 206); assert.equal(r.headers.get('Content-Range'), `bytes 0-1/${whole.length}`); assert.equal(r.headers.get('Content-Type'), 'video/mp4'); assert.equal((await r.arrayBuffer()).byteLength, 2);
+  r = await get(film, media, { Range: 'bytes=1000-' }); assert.deepEqual(new Uint8Array(await r.arrayBuffer()).slice(0, 9), whole.slice(1000, 1009));
+  assert.equal((await get(film, media, { Range: 'bytes=999999999-' })).status, 416);
+  for (const path of ['/medias/boutique/x-fr.mp4', '/medias/boutique/..%2f..%2fwrangler.toml', '/medias/']) assert.equal((await get(path, media)).status, 404, path);
+  assert.equal((await get(film)).status, 404, 'sans stockage, pas d’erreur');
+}
+
 // ——— Langues : toutes les phrases du planner existent dans les trois dictionnaires ———
 const phrases = new Set([...Object.values(content.planGroups), ...content.planModel.flatMap(m => [m.n, m.q]), ...content.planTasks.map(x => x[2]), ...content.planGuidePhrases(content.planGuide), ...content.planGuidePhrases(content.planCoupleGuide), ...content.planCoupleTasks.map(x => x.n), ...content.planTrades, ...Object.values(content.planMoments), ...content.planRun.flatMap(x => [x.n, x.w])]);
 content.planDemoItems(text => { phrases.add(text); return text; });
@@ -400,6 +416,7 @@ for (const [name, words] of [['anglais', anglaisPlanner], ['allemand', allemandP
 // Boutique et exemple couple traduits, sans reste de français.
 for (const [lang, words] of [['en', anglais], ['de', allemand], ['nl', neerlandais]]) {
   html = await (await get('/boutique', env, { Cookie: 'mnz_langue=' + lang })).text();
+  html = html.replace(/\/medias\/[a-z0-9./-]+/g, '');
   assert.ok(html.includes(words['Acheter les deux']), lang);
   assert.doesNotMatch(html, /Préparez|Acheter|Votre email|Vous (?:essayez|achetez|recevez)|Rien ne se perd|renonce|Pour vous|prestataires|à comparer|au lieu|Traiteur<\/b>.*Contrat/, lang);
   html = await (await get('/boutique/essai/couple', env, { Cookie: 'mnz_langue=' + lang })).text();

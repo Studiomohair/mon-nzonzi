@@ -395,6 +395,8 @@ Pour essayer sans payer, même vente fermée : admin → Boutique → « Offrir 
   garde les changements et les renvoie. Relecture toutes les 30 secondes pour voir les changements d'un proche.
 - Tâche quotidienne (`planCron`) : lien non parti réessayé, corbeille vidée après 30 jours, email puis suppression quand la dernière cérémonie et la
   dernière visite datent de plus d'un an. Remboursement : dans Stripe ; un remboursement total ferme le planner.
+- Captures et vidéos de la boutique : `public/medias/boutique/` (une version par langue), publiées avec le Worker (`[assets]` dans
+  `wrangler.toml`) et servies par `shopMedia`. Elles sont filmées sur l'exemple du site : à refaire si l'écran du planner change nettement.
 - Avant d'ouvrir : faire relire par un nzonzi `worker/planner-content.js` (articles, guides, déroulé type) ; voir avec un comptable la TVA des
   produits numériques vendus à l'étranger (surtout Royaume-Uni) ; indiquer le médiateur de la consommation dans les CGU.
 

@@ -4,7 +4,7 @@ import { familyFollowupCron, familyReadMail, nzonziEmailsRoute, nzonziFollowupCr
 import { NZONZI_AUTH_PATHS, nzonziAuthRoute, nzonziLoginPath, nzonziSession } from './nzonzi-account.js';
 import { languageRoute, localize } from './i18n.js';
 import { adminPaymentsApi, adminPaymentsSection, bookingRoute, bookingsCron, conversationRoute, partnerBookings, partnerMessagesApi, partnerPaymentsApi, paymentsEnabledFor, stripeWebhook } from './payments.js';
-import { adminPlannerApi, adminPlannerSection, planCron, plannerRoute, shopRoute } from './planner.js';
+import { adminPlannerApi, adminPlannerSection, planCron, plannerRoute, shopMedia, shopRoute } from './planner.js';
 
 function page(html,status=200,privatePage=false){return new Response(html,{status,headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':privatePage?'private, no-store':'no-cache','X-Content-Type-Options':'nosniff','Referrer-Policy':'same-origin','X-Robots-Tag':privatePage?'noindex, nofollow':'all'}});}
 
@@ -305,7 +305,7 @@ const humanPageView=request=>{
 // Compteur de visiteurs du site en temps réel (migration 0017), pour l'onglet Visites de l'admin. Pages publiques
 // seulement (pas l'admin, l'espace nzonzi, l'API ni les paiements), sans robots ni préchargements, et pas l'admin
 // connectée (cookie Cloudflare Access). Une personne = une empreinte du jour (sel + IP + navigateur), jamais l'IP.
-const SITE_VISIT_SKIP=/^\/(partenaire|api|stripe|assets|cdn-cgi|planner|boutique\/merci)(\/|$)/;
+const SITE_VISIT_SKIP=/^\/(partenaire|api|stripe|assets|medias|cdn-cgi|planner|boutique\/merci)(\/|$)/;
 // Pages dont l'adresse contient un secret (lien du planner, session de paiement) : jamais envoyée à un compteur extérieur.
 const SECRET_PATH=/^\/(planner|boutique\/merci)(\/|$)/;
 // Provenance d'un visiteur : ?utm_source=… (liens partagés), sinon le site d'où il vient (en-tête Referer), regroupé
@@ -650,6 +650,7 @@ async route(request,env,ctx){
  if(url.pathname==='/stripe/webhook')return stripeWebhook(request,env,ctx);
  if(url.pathname.startsWith('/reservation/'))return bookingRoute(request,env,url.pathname.slice(13),ctx);
  // Planners : boutique publique et liens personnels (worker/planner.js).
+ if(url.pathname.startsWith('/medias/'))return shopMedia(request,env,url);
  if(url.pathname.startsWith('/planner/'))return plannerRoute(request,env,url);
  if(url.pathname==='/boutique'||url.pathname.startsWith('/boutique/')){const shop=await shopRoute(request,env,url,ctx);if(shop)return shop;}
  if(url.pathname.startsWith('/echange/'))return conversationRoute(request,env,url.pathname.slice(9),ctx);
