@@ -152,4 +152,10 @@ assert.match((await (await call('/api/admin/visites','admin')).json()).error,/Ac
 globalThis.fetch=realFetch;
 Object.assign(env,{CF_ACCOUNT_ID:'pas-un-id'});
 assert.equal((await (await call('/api/admin/visites','admin')).json()).configured,false);
+// Estimation des commissions : tarif en ligne seulement, une modification pas encore validée ne compte pas.
+{const before=(await (await call('/api/admin/profils','admin')).json()).profiles.find(p=>p.published);assert.ok(before.publishedRate>0);
+db.prepare("UPDATE nzozi_profiles SET profile_json = json_set(profile_json, '$.rate', '999'), status = 'pending' WHERE user_id = ?").run(before.userId);
+const after=(await (await call('/api/admin/profils','admin')).json()).profiles.find(p=>p.userId===before.userId);
+assert.equal(after.profile.rate,'999');assert.equal(after.publishedRate,before.publishedRate);
+env.STRIPE_SECRET_KEY='sk_test_x';const html=await (await call('/partenaire/admin','admin')).text();delete env.STRIPE_SECRET_KEY;assert.match(html,/Estimation de mes commissions/);}
 console.log('Validation admin : accès réservé, publication, masquage des coordonnées, modifications, refus, retrait, échappement et tableau de bord (familles, visiteurs) : OK.');
