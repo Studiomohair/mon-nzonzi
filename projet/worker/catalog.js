@@ -1961,7 +1961,7 @@ function plannerTerms(env) {
   return `<h2 id="planner">Planners : conditions de vente</h2>
   <ul>
     <li><strong>Ce que vous achetez</strong> : l’accès à un planner en ligne pour préparer vos fiançailles et votre dot (planner homme) ou votre mariage (planner couple), vendu par ${publisherName()}. Il s’utilise avec un navigateur récent, sur téléphone ou ordinateur, avec une connexion internet.</li>
-    <li><strong>Prix</strong> : le prix affiché sur la page Boutique, payé en une fois par carte, sur la page sécurisée de Stripe. Il n’y a pas d’abonnement.</li>
+    <li><strong>Prix</strong> : le prix affiché sur la page Boutique, en euros ou en livres sterling, payé en une fois par carte, sur la page sécurisée de Stripe. Il n’y a pas d’abonnement.</li>
     <li><strong>Livraison</strong> : le lien personnel arrive par email dès que le paiement est confirmé. Toute personne qui a ce lien peut lire et modifier le planner.</li>
     <li><strong>Droit de rétractation</strong> : vous avez en principe 14 jours pour changer d’avis. Comme le planner s’ouvre tout de suite, nous vous demandons avant le paiement d’accepter cet accès immédiat et de renoncer à ce droit.</li>
     <li><strong>Durée</strong> : le planner reste accessible au moins un an après votre dernière cérémonie et après votre dernière visite. Nous vous écrivons 30 jours avant de le supprimer.</li>

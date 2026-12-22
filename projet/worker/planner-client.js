@@ -4,11 +4,11 @@
 // Enregistrement : chaque ligne part seule vers le serveur ; en cas de coupure elle reste dans ce navigateur puis repart.
 (() => {
   const boot = JSON.parse(document.getElementById('plan-data').textContent);
-  const DEMO = boot.demo, WORDS = boot.words, LOCALE = boot.locale;
+  const DEMO = boot.demo, WORDS = boot.words, LOCALE = boot.locale, CURRENCY = boot.currency === 'gbp' ? 'GBP' : 'EUR';
   const $ = id => document.getElementById(id);
-  const t = (text, vars = {}) => (WORDS[text] || text).replace(/\{([a-z])\}/g, (whole, name) => name in vars ? vars[name] : whole);
+  const t = (text, vars = {}) => (WORDS[text] || text).replace('(€)', CURRENCY === 'GBP' ? '(£)' : '(€)').replace(/\{([a-z])\}/g, (whole, name) => name in vars ? vars[name] : whole);
   const esc = value => String(value ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
-  const eur = value => new Intl.NumberFormat(LOCALE, { style: 'currency', currency: 'EUR', minimumFractionDigits: Number.isInteger(value) ? 0 : 2 }).format(value);
+  const eur = value => new Intl.NumberFormat(LOCALE, { style: 'currency', currency: CURRENCY, currencyDisplay: 'narrowSymbol', minimumFractionDigits: Number.isInteger(value) ? 0 : 2 }).format(value);
   // Montant saisi à la main : « 1 200 », « 1.200 », « 1,200.50 », « 20 € »… Trois chiffres après un point ou une virgule = des milliers.
   const num = value => {
     let v = String(value ?? '').replace(/[^\d.,-]/g, '');

@@ -373,6 +373,37 @@ assert.equal(sent.length, 2);
   sent.length = 0; await cron(at(13)); assert.match(mine()[0].subject, /in 7 Tagen/); assert.match(mine()[0].textContent, /Guten Tag[\s\S]*Brautpreis: 1[\s\S]*Meinen Bräutigam-Planer öffnen/); assert.doesNotMatch(mine()[0].textContent, /avant le|Vous recevez|jours/);
 }
 
+// ——— Livres sterling au Royaume-Uni ———
+{
+  const from = (country, path, headers = {}, init = {}) => { const q = new Request(origin + path, { redirect: 'manual', ...init, headers: { 'User-Agent': 'Mozilla/5.0 test', ...headers } }); Object.defineProperty(q, 'cf', { value: { country } }); return worker.fetch(q, env); };
+  const en = { Cookie: 'mnz_langue=en' }, boot = page => JSON.parse(page.match(/id="plan-data"[^>]*>([^<]*)</)[1]);
+  html = await (await from('GB', '/boutique', en)).text();
+  for (const price of [/>£8</, />£13</, />£16</, /£21</, /Prices in pounds sterling/, /name="devise" value="gbp"/, /devise=eur#planners/]) assert.match(html, price);
+  assert.doesNotMatch(html.replace(/<style[\s\S]*?<\/style>/g, ''), /\d\s?€/);
+  for (const country of ['FR', 'BE', 'DE', 'US', 'XX']) { html = await (await from(country, '/boutique')).text(); assert.match(html, />9\s€/); assert.doesNotMatch(html, /£|devise=gbp/); }
+  assert.match(await (await from('FR', '/boutique', en)).text(), /Prices in euros[\s\S]*devise=gbp#planners/);
+  // Choix du visiteur : gardé dans les liens de la page et de l'exemple. Une devise inconnue est ignorée.
+  html = await (await from('GB', '/boutique?devise=eur')).text(); assert.match(html, />9\s€/); assert.match(html, /planner=couple&amp;devise=eur#acheter/); assert.match(html, /essai\/couple\?devise=eur"/);
+  assert.match(await (await from('FR', '/boutique?devise=usd')).text(), />9\s€/);
+  html = await (await from('GB', '/boutique/essai/couple', en)).text(); assert.equal(boot(html).currency, 'gbp'); assert.equal(boot(await (await from('FR', '/boutique/essai')).text()).currency, 'eur');
+  // Paiement : la devise affichée est la devise payée, puis celle du planner, de l'email et de l'admin.
+  const pay = (country, data, headers) => from(country, '/boutique', { Origin: origin, 'Content-Type': 'application/x-www-form-urlencoded', 'CF-Connecting-IP': '192.0.2.77', ...headers }, { method: 'POST', body: new URLSearchParams({ accord: 'oui', ...data }) });
+  assert.equal((await pay('GB', { email: 'uk@example.test', planner: 'deux', devise: 'gbp' }, en)).status, 303);
+  const paid = [...sessions.values()].at(-1); assert.equal(paid.params['line_items[0][price_data][currency]'], 'gbp'); assert.equal(paid.params['line_items[0][price_data][unit_amount]'], '1600');
+  paid.payment_status = 'paid'; sent.length = 0; assert.equal((await webhook({ type: 'checkout.session.completed', data: { object: paid } })).status, 200);
+  const mail = to => sent.find(m => m.to[0].email === to); assert.match(mail('uk@example.test').textContent, /£16\.00/); assert.match(mail('admin@example.test').subject, /£16\.00/); assert.doesNotMatch(mail('uk@example.test').textContent, /€/);
+  const uk = db.prepare("SELECT * FROM planners WHERE email = 'uk@example.test' ORDER BY kind DESC").all(); assert.deepEqual(uk.map(p => [p.kind, p.currency, p.amount_cents]), [['homme', 'gbp', 600], ['couple', 'gbp', 1000]]);
+  const own = '/planner/' + uk[1].token; assert.equal(boot(await (await get(own, env, en)).text()).currency, 'gbp');
+  await pay('GB', { email: 'uk2@example.test', planner: 'homme', devise: 'eur' }); assert.equal([...sessions.values()].at(-1).params['line_items[0][price_data][currency]'], 'eur'); assert.match([...sessions.values()].at(-1).params.cancel_url, /devise=eur#acheter/);
+  const books = await (await get('/api/admin/boutique', env, admin)).json(); assert.ok(books.months.some(m => m.currency === 'gbp' && m.cents === 1600 && m.sales === 1)); assert.ok(books.months.some(m => m.currency === 'eur'));
+  // Lien ouvert sur un appareil sans choix de langue : langue de l'achat, sans boucle si les cookies sont refusés.
+  r = await get(own); assert.equal(r.status, 303); assert.equal(r.headers.get('Location'), `/langue/en?retour=${encodeURIComponent(own + '?langue=ok')}`);
+  r = await get(r.headers.get('Location')); assert.equal(r.headers.get('Location'), own + '?langue=ok'); assert.match(r.headers.get('Set-Cookie'), /mnz_langue=en/);
+  assert.equal((await get(own + '?langue=ok')).status, 200); assert.equal((await get(own, env, { Cookie: 'mnz_langue=fr' })).status, 200);
+  // Planner offert en anglais : langue et livres.
+  await post('/api/admin/boutique', { action: 'offrir', email: 'uk3@example.test', kind: 'homme', lang: 'en' }, admin); assert.deepEqual({ ...db.prepare("SELECT lang, currency FROM planners WHERE email = 'uk3@example.test'").get() }, { lang: 'en', currency: 'gbp' });
+}
+
 // ——— Captures et vidéos de la boutique ———
 {
   const ASSETS = { async fetch(req) { try { return new Response(readFileSync(new URL('../public' + new URL(req.url).pathname, import.meta.url))); } catch { return new Response(null, { status: 404 }); } } }, media = { ...env, ASSETS };
