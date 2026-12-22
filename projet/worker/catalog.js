@@ -525,6 +525,9 @@ footer a{text-underline-offset:3px}
 .legal ul{padding-left:22px;margin:10px 0}
 .legal li+li{margin-top:6px}
 .legal a{color:var(--bordeaux);font-weight:500}
+.legal a.btn{color:#fff}
+.legal a.btn.secondary{color:var(--ink)}
+.legal a.btn.secondary:hover{color:var(--paper)}
 .legal dl{display:grid;grid-template-columns:max-content 1fr;gap:6px 18px;margin:0}
 .legal dt{color:var(--muted)}
 .legal dd{margin:0}
