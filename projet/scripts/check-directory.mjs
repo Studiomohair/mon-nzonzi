@@ -83,6 +83,7 @@ assert.equal((await visit('/assets/favicon.png')).headers.get('Content-Type'), '
 assert.match(home, /rel="icon"/);
 assert.match(home, /Vous êtes nzonzi/);
 assert.match(home, /href="https:\/\/www\.instagram\.com\/monnzonzi\/"/);
+assert.match(home, /<meta name="p:domain_verify" content="[0-9a-f]{32}">[\s\S]*<\/head>/);
 
 // Pages légales, liées depuis le pied de page de chaque page.
 for (const [path, title] of [['/mentions-legales', 'Mentions légales'], ['/confidentialite', 'Politique de confidentialité'], ['/cgu', 'Conditions d’utilisation']]) {
