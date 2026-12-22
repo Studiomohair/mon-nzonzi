@@ -32,9 +32,11 @@ const PAY_NOTE_MAX = 500;
 const PAY_SIGNATURE_TOLERANCE_S = 300;
 const PAY_DAY_MS = 24 * 3600 * 1000;
 const BOOKING_STATES = {
-  accepted: 'Acceptée · en attente de l’acompte', reserved: 'Réservée · acompte payé', paid: 'Payée · solde bloqué jusqu’à la cérémonie',
+  accepted: 'Acceptée · en attente du paiement', reserved: 'Réservée · acompte payé', paid: 'Payée · bloquée jusqu’à la cérémonie',
   disputed: 'Problème signalé · en attente de l’équipe', released: 'Terminée · versée au nzonzi', refunded: 'Remboursée', cancelled: 'Annulée', declined: 'Refusée',
 };
+// Anciennes réservations avec acompte : libellés de l'espace nzonzi.
+const DEPOSIT_BOOKING_STATES = { ...BOOKING_STATES, accepted: 'Acceptée · en attente de l’acompte', paid: 'Payée · solde bloqué jusqu’à la cérémonie' };
 const PAY_REFUND_REASONS = ['Absence ou annulation du nzonzi', 'Annulation par la famille', 'Rétractation de la famille', 'Litige sur la prestation', 'Paiement en double', 'Autre'];
 const payEuroFormat = new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR' });
 const payEuro = cents => payEuroFormat.format(cents / 100);
@@ -262,7 +264,7 @@ export async function partnerBookings(env, url, userId, email, requests) {
     <h2 id="payments-title">Mes <strong>paiements</strong></h2>
     ${banner}
     <div class="panel pay-step">${step}${currencyNote ? `<p class="note">${currencyNote}</p>` : ''}<p id="stripe-status" class="note" role="status" aria-live="polite"></p>
-    ${bookings.some(b => b.deposit_paid_at) ? `<p>Payé par les familles, à recevoir : <strong>${payEuro(toCome)}</strong> · Déjà versé : <strong>${payEuro(received)}</strong></p>` : ''}</div>
+    ${bookings.some(b => b.deposit_paid_at || b.balance_paid_at) ? `<p>Payé par les familles, à recevoir : <strong>${payEuro(toCome)}</strong> · Déjà versé : <strong>${payEuro(received)}</strong></p>` : ''}</div>
   </section>
   <style>
   .pay-test{margin:12px 0;padding:12px 16px;border-radius:12px;background:#F3E1D9;border:1px dashed var(--bordeaux);font-size:15px}
@@ -348,7 +350,7 @@ function payBookingState(b, labelled = false) {
     refunded: `La famille a été remboursée (${payEuro(payRefundedAll(b))}).`,
   };
   const cancel = b.status === 'accepted' ? `<button type="button" class="btn secondary booking-cancel" data-id="${escapeHtml(b.id)}">Annuler la réservation</button>` : '';
-  return `<div class="booking-state" data-state="${escapeHtml(b.status)}"><strong>${labelled ? escapeHtml(CEREMONY_TYPES[ceremonyType(b.ceremony_type)]) + ' · ' : ''}${escapeHtml(BOOKING_STATES[b.status] || b.status)}</strong><span>${escapeHtml(lines[b.status] || '')}</span>${b.note ? `<span class="note">Votre message : ${escapeHtml(b.note)}</span>` : ''}${cancel}</div>`;
+  return `<div class="booking-state" data-state="${escapeHtml(b.status)}"><strong>${labelled ? escapeHtml(CEREMONY_TYPES[ceremonyType(b.ceremony_type)]) + ' · ' : ''}${escapeHtml(DEPOSIT_BOOKING_STATES[b.status] || b.status)}</strong><span>${escapeHtml(lines[b.status] || '')}</span>${b.note ? `<span class="note">Votre message : ${escapeHtml(b.note)}</span>` : ''}${cancel}</div>`;
 }
 
 async function payReadJson(request, url, max = 4000) {
@@ -816,6 +818,21 @@ export async function bookingRoute(request, env, token, ctx) {
 }
 
 // ——— Paiement confirmé (acompte ou solde) ———
+// Rembourse un paiement en trop, avec une seconde tentative. Renvoie '' si l'argent est rendu, sinon le message d'erreur.
+// Aucun risque de rembourser deux fois : sans montant, Stripe refuse un paiement déjà remboursé.
+async function payRefundDuplicate(env, id, intent) {
+  let failure = '';
+  for (const attempt of ['', '-2']) {
+    try {
+      await stripeCall(env, 'POST', '/refunds', { payment_intent: intent, reason: 'duplicate', metadata: { booking_id: id } }, 'duplicate-' + intent + attempt);
+      return '';
+    } catch (e) {
+      failure = e.message || 'erreur inconnue';
+      if (/already been refunded/i.test(failure)) return '';
+    }
+  }
+  return failure;
+}
 async function payMarkPaid(env, origin, session, ctx) {
   const id = session?.metadata?.booking_id || session?.client_reference_id;
   const part = session?.metadata?.part;
@@ -827,8 +844,9 @@ async function payMarkPaid(env, origin, session, ctx) {
   if (row[part + '_paid_at'] || !from.includes(row.status)) {
     if (!intent || intent === row[part + '_intent']) return false;
     // Paiement en trop (double paiement, réservation dans un autre état) : remboursé automatiquement, l'équipe est prévenue.
-    try { await stripeCall(env, 'POST', '/refunds', { payment_intent: intent, reason: 'duplicate', metadata: { booking_id: id } }, 'duplicate-' + intent); } catch {}
-    await sendMail(env, { team: true, to: adminEmails(env), subject: 'Paiement en double remboursé automatiquement', text: `Bonjour,\n\n${row.family_name} a payé une seconde fois (${partLabel(row, part).toLowerCase()}, référence ${payRef(id)}). Ce paiement (${intent}) a été remboursé automatiquement. Vérifiez dans Stripe.\n\nMon Nzonzi` });
+    const failure = await payRefundDuplicate(env, id, intent);
+    if (failure) await sendMail(env, { team: true, to: adminEmails(env), subject: 'À faire : paiement en double à rembourser', text: `Bonjour,\n\n${row.family_name} a payé une seconde fois (${partLabel(row, part).toLowerCase()}, référence ${payRef(id)}). Le remboursement automatique a échoué : ${failure}\n\nRemboursez ce paiement (${intent}) dans Stripe : https://dashboard.stripe.com/${row.livemode ? '' : 'test/'}payments/${encodeURIComponent(intent)}\n\nMon Nzonzi` });
+    else await sendMail(env, { team: true, to: adminEmails(env), subject: 'Paiement en double remboursé automatiquement', text: `Bonjour,\n\n${row.family_name} a payé une seconde fois (${partLabel(row, part).toLowerCase()}, référence ${payRef(id)}). Ce paiement (${intent}) a été remboursé automatiquement. Vérifiez dans Stripe.\n\nMon Nzonzi` });
     return false;
   }
   const paidAt = new Date().toISOString();
@@ -956,6 +974,9 @@ export async function stripeWebhook(request, env, ctx) {
       for (const part of PARTS) {
         await env.DB.prepare(`UPDATE bookings SET ${part}_refunded = ?, refunded_at = COALESCE(refunded_at, ?) WHERE ${part}_intent = ? AND ${part}_refunded < ?`).bind(refunded, new Date().toISOString(), intent, refunded).run();
       }
+      // Tout l'argent payé est rendu (remboursement fait dans Stripe) : la réservation est close, plus d'email à la famille.
+      await env.DB.prepare(`UPDATE bookings SET status = 'refunded' WHERE (deposit_intent = ? OR balance_intent = ?) AND status IN ('reserved', 'paid', 'disputed')
+        AND deposit_refunded + balance_refunded >= (CASE WHEN deposit_paid_at IS NULL THEN 0 ELSE deposit_cents END) + (CASE WHEN balance_paid_at IS NULL THEN 0 ELSE balance_cents END)`).bind(intent, intent).run();
     }
   } catch {
     return new Response('Erreur temporaire', { status: 500 });   // Stripe réessaiera
@@ -987,7 +1008,8 @@ async function payRefund(env, row, amount, reason) {
       payment_intent: row[part + '_intent'], amount: take,
       reason: reason === 'Paiement en double' ? 'duplicate' : 'requested_by_customer', metadata: { booking_id: row.id, part, motif: reason },
     }, 'refund-' + row.id + '-' + part + '-' + row[part + '_refunded'] + '-' + take);
-    await env.DB.prepare(`UPDATE bookings SET ${part}_refunded = ${part}_refunded + ?, refunded_at = ?, refund_reason = ? WHERE id = ?`).bind(take, new Date().toISOString(), reason, row.id).run();
+    // Total (et non ajout) : le webhook charge.refunded a pu enregistrer ce même remboursement juste avant.
+    await env.DB.prepare(`UPDATE bookings SET ${part}_refunded = MAX(${part}_refunded, ?), refunded_at = ?, refund_reason = ? WHERE id = ?`).bind(row[part + '_refunded'] + take, new Date().toISOString(), reason, row.id).run();
     row = { ...row, [part + '_refunded']: row[part + '_refunded'] + take };
   }
   return row;

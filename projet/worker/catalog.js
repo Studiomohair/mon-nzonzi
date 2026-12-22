@@ -581,7 +581,7 @@ footer a{text-underline-offset:3px}
 .profile-head .pills li,.profile-head .badge{background:var(--card)}
 .contact .optional{color:var(--sage)}
 #address-field[hidden]{display:none}
-.family-who{font-size:14px;margin:0}.family-who a{white-space:nowrap}
+.family-who{font-size:14px;margin:0}.family-who a{white-space:nowrap;color:inherit}
 .profile-layout{display:grid;grid-template-columns:1.15fr 1fr;gap:20px;align-items:start}
 .profile-layout .panel{padding:clamp(20px,3vw,32px)}
 .profile-layout h2{font-size:clamp(26px,3vw,34px)}
@@ -1238,8 +1238,8 @@ function contactForm(profile, url, state) {
             <div class="choice-row">${Object.entries(CEREMONY_TYPES).map(([value, label]) => `<label class="choice"><input type="radio" name="ceremonie" value="${value}" required${values.type === value ? ' checked' : ''}><span>${label}</span></label>`).join('')}</div>
           </fieldset>
           <div class="two-fields ceremony-dates">
-            <label class="field" id="engagement-date"${values.type === 'fiancailles' || values.type === 'both' ? '' : ' hidden'}><span>Date des fiançailles <span class="optional">(facultatif)</span></span><input type="date" name="date_fiancailles" value="${escapeHtml((values.type === 'fiancailles' ? values.date : values.engagementDate) || '')}"></label>
-            <label class="field" id="dot-date"${values.type === 'fiancailles' ? ' hidden' : ''}><span>Date de la dot <span class="optional">(facultatif)</span></span><input type="date" name="date" value="${escapeHtml((values.type === 'fiancailles' ? '' : values.date) || '')}"></label>
+            <label class="field" id="engagement-date"${values.type === 'fiancailles' || values.type === 'both' ? '' : ' hidden'}><span>Date des fiançailles <span class="optional">(facultatif)</span></span><input type="date" name="date_fiancailles" min="${todayInParis()}" value="${escapeHtml((values.type === 'fiancailles' ? values.date : values.engagementDate) || '')}"></label>
+            <label class="field" id="dot-date"${values.type === 'fiancailles' ? ' hidden' : ''}><span>Date de la dot <span class="optional">(facultatif)</span></span><input type="date" name="date" min="${todayInParis()}" value="${escapeHtml((values.type === 'fiancailles' ? '' : values.date) || '')}"></label>
           </div>
           <label class="field">Votre message<textarea name="message" maxlength="2000" required placeholder="Présentez votre famille et votre projet de cérémonie.">${escapeHtml(values.message || '')}</textarea></label>
           ${state.masked ? `<p class="muted">Pour votre sécurité, votre email et votre téléphone ne sont transmis à ${firstName} qu’après la réservation (paiement sur Mon Nzonzi). Inutile de les écrire dans le message.</p>` : ''}
@@ -1408,7 +1408,8 @@ async function helpRoute(request, env) {
   return done();
 }
 
-// Demandes des familles : conservées 12 mois (voir la politique de confidentialité).
+// Demandes des familles : conservées 12 mois, ou plus tant qu'une réservation est en cours (voir la politique de confidentialité).
+const todayInParis = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
 const CONTACT_RETENTION_MS = 365 * 24 * 3600 * 1000;
 const CONTACT_LIMIT_PER_HOUR = 5;
 export async function sha256(value) {
@@ -1456,6 +1457,7 @@ async function sendContactRequest(request, env, profile, query) {
   else if (!values.address) return error(values.venue === 'Domicile familial' ? 'Indiquez l’adresse du domicile.' : 'Indiquez l’adresse de la salle.');
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(values.email)) return error('Vérifiez votre adresse email.');
   if (!validDate) return error('Vérifiez la date de la cérémonie.');
+  if ([values.date, values.engagementDate].some(date => date && date < todayInParis())) return error('La date de la cérémonie est déjà passée. Choisissez une date à venir.');
   if (values.type === 'both' && values.date && values.engagementDate && values.engagementDate > values.date) return error('Les fiançailles ont lieu avant la dot : vérifiez les dates.');
   if (!values.consent) return error('Cochez la case pour accepter la transmission de votre demande.');
   const now = new Date();
@@ -1471,7 +1473,7 @@ async function sendContactRequest(request, env, profile, query) {
     const recent = await env.DB.prepare('SELECT COUNT(*) AS count FROM contact_requests WHERE ip_hash = ? AND created_at > ?')
       .bind(ipHash, new Date(now - 3600 * 1000).toISOString()).first();
     if (Number(recent?.count || 0) >= CONTACT_LIMIT_PER_HOUR) return show({ values, error: 'Trop de demandes envoyées. Réessayez dans une heure.' }, 429);
-    await env.DB.prepare('DELETE FROM contact_requests WHERE created_at < ?').bind(new Date(now - CONTACT_RETENTION_MS).toISOString()).run();
+    await env.DB.prepare("DELETE FROM contact_requests WHERE created_at < ? AND NOT EXISTS (SELECT 1 FROM bookings b WHERE b.reference = contact_requests.reference AND b.status IN ('accepted', 'reserved', 'paid', 'disputed'))").bind(new Date(now - CONTACT_RETENTION_MS).toISOString()).run();
     // Hors de France, le pays est ajouté à la ville (« Bruxelles (Belgique) ») : emails, espaces et admin l'affichent sans changement de base.
     if (values.country !== 'France' && !values.city.includes(values.country)) values.city = `${values.city} (${values.country})`;
     const inserted = await env.DB.prepare("INSERT INTO contact_requests (reference, profile_slug, family_name, family_email, family_phone, ceremony_city, ceremony_venue, ceremony_address, ceremony_date, ceremony_type, engagement_date, message, ip_hash, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?) ON CONFLICT(reference) DO NOTHING")
@@ -1752,7 +1754,13 @@ async function reviewRoute(request, env, token) {
 }
 
 // Date à partir de laquelle la famille est invitée à donner son avis.
-function reviewDueAt(request) {
+// Réservation sur le site : après la cérémonie réservée (la dernière pour fiançailles + dot), jamais si elle a été
+// refusée, annulée ou remboursée, ni tant qu'elle n'est pas payée ou qu'un problème est signalé.
+function reviewDueAt(request, bookings = []) {
+  if (bookings.length) {
+    const live = bookings.filter(b => !['declined', 'cancelled', 'refunded'].includes(b.status));
+    if (!live.length || live.some(b => !['paid', 'released'].includes(b.status) || !b.ceremony_date)) return NaN;
+  }
   if (/^\d{4}-\d{2}-\d{2}$/.test(request.ceremony_date || '')) return new Date(request.ceremony_date + 'T09:00:00Z').getTime() + REVIEW_DAYS_AFTER_CEREMONY * DAY_MS;
   return new Date(request.created_at).getTime() + REVIEW_DAYS_WITHOUT_DATE * DAY_MS;
 }
@@ -1791,10 +1799,21 @@ export async function sendReviewInvitations(env, origin = SITE_ORIGIN, now = Dat
     FROM contact_requests c JOIN nzozi_profiles p ON p.slug = c.profile_slug AND p.published_json IS NOT NULL
     WHERE c.status = 'sent' AND NOT EXISTS (SELECT 1 FROM reviews r WHERE r.reference = c.reference OR (r.profile_slug = c.profile_slug AND r.family_email = lower(c.family_email)))
     ORDER BY c.created_at LIMIT 500`).bind().all();
+  const { results: booked } = await env.DB.prepare('SELECT reference, status, ceremony_date, created_at FROM bookings WHERE reference IN (SELECT reference FROM contact_requests) ORDER BY created_at DESC').bind().all();
+  // Dernière réservation de chaque demande (deux lignes créées ensemble pour fiançailles + dot).
+  const latest = new Map();
+  for (const b of booked) {
+    const list = latest.get(b.reference);
+    if (!list) latest.set(b.reference, [b]);
+    else if (list[0].created_at === b.created_at) list.push(b);
+  }
   const seen = new Set();
   let sent = 0, failed = 0;
-  for (const request of results) {
-    const due = reviewDueAt(request);
+  for (const row of results) {
+    const bookings = latest.get(row.reference) || [];
+    const dates = bookings.filter(b => ['paid', 'released'].includes(b.status)).map(b => b.ceremony_date).sort();
+    const request = { ...row, ceremony_date: dates.at(-1) || row.ceremony_date };
+    const due = reviewDueAt(request, bookings);
     const pair = request.profile_slug + '|' + request.family_email.toLowerCase();
     if (!(due <= now) || now - due > REVIEW_MAX_LATE_DAYS * DAY_MS || seen.has(pair)) continue;
     if (sent + failed >= REVIEW_BATCH) break;
@@ -1898,10 +1917,21 @@ export function bookingsActiveFor(env, loginEmail) {
 }
 // Coordonnées tapées dans un message (email, téléphone, lien, pseudo) : masquées avant la réservation.
 export const CONTACT_MASK = '[coordonnées masquées]';
+// Numéro écrit avec n'importe quels séparateurs, en commençant par 0, 00 ou + (France, Belgique, Suisse, Allemagne,
+// Royaume-Uni, Pays-Bas, RDC…). Les dates (05/12/2026) et listes de dates (05/12, 06/12, 07/12) restent lisibles.
+const PHONE_LIKE = /(?<![\d+])(?<!\d[\s.,])(?:\+|\(?0)[\d\s./,()·–-]*\d/g;
+const DATE_IN_TEXT = /(?<!\d)(?:0?[1-9]|[12]\d|3[01])[/.-](?:0?[1-9]|1[0-2])[/.-](?:19|20)\d{2}(?!\d)/g;
+const SHORT_DATES = /^(?:0?[1-9]|[12]\d|3[01])\/(?:0?[1-9]|1[0-2])(?:[\s,–-]+(?:0?[1-9]|[12]\d|3[01])\/(?:0?[1-9]|1[0-2]))*$/;
+const maskPhone = found => {
+  const digits = found.replace(DATE_IN_TEXT, ' ').replace(/\D/g, '').length;
+  return digits < (found.startsWith('+') ? 8 : 9) || SHORT_DATES.test(found) ? found : CONTACT_MASK;
+};
 export function maskContacts(text) {
   return String(text || '')
     .replace(/\b(?:https?:\/\/|www\.)\S+|\b(?:wa\.me|t\.me|m\.me|instagram\.com|facebook\.com|fb\.com|snapchat\.com|tiktok\.com)\/\S*/gi, CONTACT_MASK)
     .replace(/[\w.+-]+\s*(?:@|\(at\)|\[at\]|\barobase\b)\s*[\w-]+(?:\s*(?:\.|\(dot\)|\[dot\]|\bpoint\b)\s*[\w-]+)+/gi, CONTACT_MASK)
+    .replace(PHONE_LIKE, maskPhone)
+    .replace(/\b6[25679][18][\s.-]?\d{3}[\s.-]?\d{3}\b/g, CONTACT_MASK)   // mobile du Luxembourg, sans indicatif
     .replace(/(?:\+|\b00)\s?\d{2,3}[\s.-]?\(?0?\)?\s?\d(?:[\s.-]?\d{2}){4}\b|\b0\d(?:[\s.-]?\d{2}){4}\b|\b\d{9,}\b/g, CONTACT_MASK)
     .replace(/(^|[\s(])@[\w.]{3,}/g, '$1' + CONTACT_MASK);
 }
@@ -2138,7 +2168,7 @@ ${legalInfo.publisher ? `    <dt>Entrepreneur</dt><dd>${escapeHtml(legalInfo.pub
   <p>Vos données ne sont jamais vendues ni utilisées pour de la publicité.</p>
   <h2>Combien de temps</h2>
   <ul>
-    <li>Demandes des familles : 12 mois après l’envoi, puis supprimées.</li>
+    <li>Demandes des familles : 12 mois après l’envoi (ou jusqu’à la fin de la réservation, si elle est plus tardive), puis supprimées.</li>
     <li>Compte famille : tant que vous l’utilisez. Vous pouvez le supprimer à tout moment depuis votre espace famille (« Supprimer mon compte »).</li>
     <li>Avis : tant que la fiche du nzonzi est en ligne, ou jusqu’à ce que la famille demande leur retrait. Une invitation restée sans réponse expire au bout de 90 jours.</li>
     <li>Profils des nzonzi : tant que le compte est actif. Sur demande, le profil est retiré puis supprimé sous 30 jours.</li>
@@ -2246,10 +2276,19 @@ export function comingSoonPage(now = Date.now()) {
 </main>`, { closed: true });
 }
 
+// Adresse finissant par « / » (/faq/, /nzonzi/miguel-teka/) ou /nzonzi : renvoyée vers la bonne page.
+function tidyPath(url) {
+  if (/^\/nzonzi\/?$/.test(url.pathname)) return '/' + url.search + '#nzonzi';
+  const path = url.pathname.slice(0, -1);
+  if (!url.pathname.endsWith('/') || !(['/faq', '/a-propos', '/contact'].includes(path) || Object.hasOwn(legalPages, path) || /^\/(?:nzonzi|blog)\/[a-z0-9-]+$/.test(path))) return '';
+  return path + url.search;
+}
 export async function catalog(request, env, regions) {
   const url = new URL(request.url);
   const { pathname } = url;
   const isRead = request.method === 'GET' || request.method === 'HEAD';
+  const tidy = isRead ? tidyPath(url) : '';
+  if (tidy) return new Response(null, { status: 301, headers: { ...catalogHeaders, Location: tidy } });
   const asset = siteAssetRoutes.get(pathname);
   if (asset) {
     const [file, type] = asset;
@@ -3077,7 +3116,7 @@ export function partnerDashboard({ profile = null, requests = null, payments = '
   const paymentsCard = payments ? `<section class="panel dash-card" aria-labelledby="dash-payments-title">
       <p class="kicker">Paiements</p>
       <h2 id="dash-payments-title">${icon('lock')} Mes paiements</h2>
-      <p class="note">Acomptes, soldes et virements des réservations faites sur Mon Nzonzi.</p>
+      <p class="note">Paiements et virements des réservations faites sur Mon Nzonzi.</p>
       <div class="actions"><a class="link" href="#paiements">Voir mes paiements</a></div>
     </section>` : '';
   const visitsCard = p ? visitsPanel(profile, visits) : '';
