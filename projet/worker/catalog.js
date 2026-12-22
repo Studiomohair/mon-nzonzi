@@ -838,6 +838,8 @@ function shortText(text, max = 155) {
   const clean = text.replace(/\s+/g, ' ').trim();
   return clean.length <= max ? clean : clean.slice(0, max).replace(/\s+\S*$/, '').replace(/[\s,;:.]+$/, '') + '…';
 }
+// Code public qui prouve à Pinterest que mon-nzonzi.fr appartient au compte Mon Nzonzi (page d'accueil seulement).
+const PINTEREST_VERIFY = '0de797742e7efd3dc4009a605a411cda';
 function seoTags(title, seo) {
   if (!seo) return '';
   const url = SITE_ORIGIN + seo.path;
@@ -853,7 +855,7 @@ function seoTags(title, seo) {
 <meta property="og:image" content="${SITE_ORIGIN}/assets/partage.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:card" content="summary_large_image">${seo.path === '/' ? `\n<meta name="p:domain_verify" content="${PINTEREST_VERIFY}">` : ''}
 ${(seo.jsonLd || []).map(jsonLdScript).join('\n')}`;
 }
 // Menu « Se connecter » : un choix entre l'espace famille et l'espace nzonzi (sans JavaScript : <details>).
