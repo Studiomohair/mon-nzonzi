@@ -15,7 +15,7 @@ if (!catalogSource.includes(blogImport)) throw new Error('Worker assembly marker
 const blog = await readFile(fromRoot('worker/blog.js'), 'utf8');
 const catalog = catalogSource.replace(blogImport, () => blog);
 const entry = await readFile(fromRoot('worker/index.js'), 'utf8');
-const catalogImport = "import { adminEmails, adminPage, layout, catalog, ceremonyDates, comingSoonResponse, consentSnippet, cookiesLink, siteClosed, partnerDashboard, partnerProfilePage, regions, rememberLanguage, reviewsAdminApi, sendMail, sendReviewInvitations, spaceGatePage, trackedPath, trackingConfig, trackingCsp, visitorCountry } from './catalog.js';";
+const catalogImport = "import { adminEmails, adminPage, layout, catalog, ceremonyDates, comingSoonResponse, consentSnippet, cookiesLink, siteClosed, partnerDashboard, partnerProfilePage, plannerOpen, regions, rememberLanguage, reviewsAdminApi, sendMail, sendReviewInvitations, spaceGatePage, trackedPath, trackingConfig, trackingCsp, visitorCountry } from './catalog.js';";
 const assetMarker = '/* SITE_ASSETS */ {}';
 if (!entry.includes(catalogImport) || !catalog.includes(assetMarker)) throw new Error('Worker assembly marker missing.');
 // Les modules partagent une seule portée : on retire import/export entre eux.
@@ -26,7 +26,14 @@ const paymentsImport = /^import \{[^}]*\} from '\.\/payments\.js';\n/m;
 const paymentsSource = await readFile(fromRoot('worker/payments.js'), 'utf8');
 const catalogFromPayments = /^import \{[^}]*\} from '\.\/catalog\.js';\n/m;
 if (!paymentsImport.test(entry) || !catalogFromPayments.test(paymentsSource)) throw new Error('Worker assembly marker missing.');
-const bundledPayments = unexport(paymentsSource.replace(catalogFromPayments, ''));
+// Planner de la dot (worker/planner.js, planner-content.js) : placé après les paiements. planner-client.js est inséré dans la page.
+const plannerImport = /^import \{[^}]*\} from '\.\/planner\.js';\n/m;
+const plannerSource = await readFile(fromRoot('worker/planner.js'), 'utf8');
+const clientMarker = "/* PLANNER_CLIENT */ ''";
+const plannerClient = await readFile(fromRoot('worker/planner-client.js'), 'utf8');
+if (!plannerImport.test(entry) || !plannerImport.test(paymentsSource) || !plannerSource.includes(clientMarker) || plannerClient.includes('</script')) throw new Error('Worker assembly marker missing.');
+const bundledPlanner = unexport(await readFile(fromRoot('worker/planner-content.js'), 'utf8')) + '\n' + unexport(plannerSource.replace(/^import \{[^}]*\} from '\.\/[a-z0-9-]+\.js';\n/gm, '')).replace(clientMarker, () => JSON.stringify(plannerClient));
+const bundledPayments = unexport(paymentsSource.replace(catalogFromPayments, '').replace(plannerImport, '')) + '\n' + bundledPlanner;
 // Comptes famille (worker/family.js) : placés après les paiements.
 const familyImport = /^import \{[^}]*\} from '\.\/family\.js';\n/m;
 const familySource = await readFile(fromRoot('worker/family.js'), 'utf8');
@@ -47,5 +54,5 @@ const bundledFollowup = unexport(followupSource.replace(/^import \{[^}]*\} from 
 const i18nImport = /^import \{[^}]*\} from '\.\/(?:i18n|anglais|allemand|neerlandais)\.js';\n/gm;
 const i18nSources = unexport((await Promise.all(['anglais', 'allemand', 'neerlandais'].map(name => readFile(fromRoot(`worker/${name}.js`), 'utf8')))).join('\n') + '\n' + (await readFile(fromRoot('worker/i18n.js'), 'utf8')).replace(i18nImport, ''));
 if (!/^import \{[^}]*\} from '\.\/i18n\.js';$/m.test(entry) || !/^import \{[^}]*\} from '\.\/i18n\.js';$/m.test(catalogSource)) throw new Error('Worker assembly marker missing.');
-const bundled = withoutFamilyImport(entry).replace(followupImport, '').replace(accountImport, '').replace(catalogImport, () => withoutFamilyImport(bundledCatalog)).replace(paymentsImport, () => bundledPayments + '\n' + bundledFamily + '\n' + bundledAccount.replace(followupImport, '') + '\n' + bundledFollowup);
+const bundled = withoutFamilyImport(entry).replace(plannerImport, '').replace(followupImport, '').replace(accountImport, '').replace(catalogImport, () => withoutFamilyImport(bundledCatalog)).replace(paymentsImport, () => bundledPayments + '\n' + bundledFamily + '\n' + bundledAccount.replace(followupImport, '') + '\n' + bundledFollowup);
 await writeFile(fromRoot('dist/server/index.js'), i18nSources + '\n' + bundled.replace(i18nImport, ''));

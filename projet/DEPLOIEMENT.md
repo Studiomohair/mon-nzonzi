@@ -361,3 +361,43 @@ en pied de page ; après un refus, les cookies des pixels sont effacés. Pixels 
 (jamais `/partenaire`, `/famille`, `/reservation`, `/echange`, `/avis`, admin). Événement de conversion « Lead »
 (Meta `Lead`, TikTok `SubmitForm`, GA4 `generate_lead`, Pinterest `lead`) quand une famille vient d'envoyer une demande.
 Dans Meta, laisser désactivée la « correspondance avancée automatique ». La CSP est élargie aux seules plateformes actives.
+
+## Boutique : planners homme et couple (22/12/2026)
+
+Deux produits numériques : planner homme (fiançailles et dot, 9 €), planner couple (mairie, église, soirée, 15 €), et les deux
+ensemble (19 €). Prix dans `PLAN_OFFERS`, contenu de chaque planner dans `PLANS` (`worker/planner.js`). Migration `0025_planner.sql` (`planners`,
+`planner_items`), appliquée au déploiement. **La vente est fermée par défaut** : `/boutique` répond 404 et rien ne l'annonce.
+
+| Variable (type Secret) | Effet |
+| --- | --- |
+| `PLANNER_TEST_EMAILS` | Adresses séparées par des virgules : la page `/boutique` existe à son adresse (non référencée, sans lien), et seules ces adresses peuvent acheter |
+| `PLANNER_ENABLED` = `true` | Vente ouverte à tous : lien « Boutique » en bas de page, sitemap, référencement |
+
+`PLANNER_ENABLED` se règle uniquement avec l'accord du propriétaire. Stripe : même clé et même webhook que les réservations
+(`checkout.session.completed`, `charge.refunded`), rien à ajouter. Attention, avec la clé live un achat de test est un vrai paiement.
+Pour essayer sans payer, même vente fermée : admin → Boutique → « Offrir un planner ».
+
+- Achat : choix du planner, email + case (accès immédiat, renonciation aux 14 jours, date gardée dans `waiver_at`) → Stripe Checkout → webhook ou
+  retour `/boutique/merci` → planner ouvert une seule fois, lien `/planner/<32 caractères>` par email. Aucun compte, aucun cookie.
+- « Les deux planners » : un paiement, un email, deux lignes `planners` avec le même `order_id` et deux liens séparés. La liste de la dot
+  n'apparaît jamais dans le planner couple. Un remboursement partiel les laisse ouverts, un remboursement total ferme les deux.
+- Documents des prestataires (planner couple) : devis, contrats et factures, PDF ou photo, 10 Mo par document, 200 Mo et 150 documents par
+  planner. Gardés sans modification dans le bucket R2 privé des photos (`planner-files/<planner>/<id>`), liste dans `planner_files`. Lus
+  seulement par `/planner/<lien>/fichiers/<id>`. Type vérifié sur le contenu du fichier. Retirés : 30 jours dans la corbeille, puis effacés
+  par la tâche quotidienne ; « Supprimer mon planner » les efface tout de suite. L'admin n'y a pas accès.
+- Exemples publics : `/boutique/essai` (homme) et `/boutique/essai/couple`.
+- Le lien donne tous les droits : pages non indexées, sans pixel ni compteur extérieur, chemin jamais écrit dans les statistiques.
+  Changer le lien ou tout effacer demande l'adresse de l'achat. L'admin ne voit ni les liens ni le contenu.
+- Rappels par email (tâche quotidienne, `planReminder`) : activés par défaut, réglables dans « Mes données ». Une fois par semaine s'il y a
+  une tâche ou un paiement dans les 7 jours ; sans attendre la semaine, 30 jours, 7 jours et la veille d'une cérémonie, et 3 jours avant un
+  paiement à un prestataire. Planner couple : une deuxième adresse possible (`remind_to`), retirée quand le lien est changé.
+- Enregistrement : une ligne = une ligne en base (`POST /planner/<lien>/api`), validée champ par champ ; hors connexion, le navigateur
+  garde les changements et les renvoie. Relecture toutes les 30 secondes pour voir les changements d'un proche.
+- Tâche quotidienne (`planCron`) : lien non parti réessayé, corbeille vidée après 30 jours, email puis suppression quand la dernière cérémonie et la
+  dernière visite datent de plus d'un an. Remboursement : dans Stripe ; un remboursement total ferme le planner.
+- Captures et vidéos de la boutique : `public/medias/boutique/` (une version par langue), publiées avec le Worker (`[assets]` dans
+  `wrangler.toml`) et servies par `shopMedia`. Elles sont filmées sur l'exemple du site : à refaire si l'écran du planner change nettement.
+- Avant d'ouvrir : faire relire par un nzonzi `worker/planner-content.js` (articles, guides, déroulé type) ; voir avec un comptable la TVA des
+  produits numériques vendus à l'étranger (surtout Royaume-Uni) ; indiquer le médiateur de la consommation dans les CGU.
+
+Contrôle : `check-planner` (vérifie aussi que chaque phrase du planner existe dans les trois langues). Aperçus : `apercus/planner-homme/` et `apercus/planner-couple/`.
