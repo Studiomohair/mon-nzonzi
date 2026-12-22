@@ -781,7 +781,7 @@ legend span{display:grid;place-items:center;width:34px;height:34px;border-radius
 /* En-tête : la place des deux boutons est gardée ; les liens aussi présents sur l'accueil ou en bas de page partent en premier. */
 @media(max-width:1240px){.site-header .nav-links{gap:16px}.site-header .nav-links .btn{padding-inline:16px}}
 @media(max-width:1140px){.nav-links>a[href$="#comment"],.nav-links>a[href$="/a-propos"]{display:none}}
-@media(max-width:860px){.nav-links>a[href$="#nzonzi"],.nav-links>a[href="/blog"]{display:none}}
+@media(max-width:860px){.nav-links>a[href="/nzonzi"],.nav-links>a[href="/blog"]{display:none}}
 @media(max-width:960px){
   .shell{width:calc(100% - 48px)}
   .filters{grid-template-columns:1fr 1fr}
@@ -833,6 +833,11 @@ legend span{display:grid;place-items:center;width:34px;height:34px;border-radius
 function jsonLdScript(data) {
   return `<script type="application/ld+json">${JSON.stringify(data).replace(/</g, '\\u003c')}</script>`;
 }
+// Description pour Google : environ 155 signes, coupée entre deux mots.
+function shortText(text, max = 155) {
+  const clean = text.replace(/\s+/g, ' ').trim();
+  return clean.length <= max ? clean : clean.slice(0, max).replace(/\s+\S*$/, '').replace(/[\s,;:.]+$/, '') + '…';
+}
 function seoTags(title, seo) {
   if (!seo) return '';
   const url = SITE_ORIGIN + seo.path;
@@ -874,7 +879,7 @@ function layout(title, main, options = {}) {
     : closed
       // Site fermé avant l'ouverture : seulement ce qui reste accessible.
       ? `<a href="/blog">Blog</a>${loginMenu}<a class="btn secondary nav-partner" href="/partenaire/inscription">Vous êtes nzonzi ?</a>`
-      : `<a href="/#nzonzi">Les nzonzi</a><a href="/#comment">Comment ça marche</a><a href="/blog">Blog</a><a href="/a-propos">À propos</a>${loginMenu}<a class="btn secondary nav-partner" href="/partenaire/inscription">Vous êtes nzonzi ?</a>`;
+      : `<a href="/nzonzi">Les nzonzi</a><a href="/#comment">Comment ça marche</a><a href="/blog">Blog</a><a href="/a-propos">À propos</a>${loginMenu}<a class="btn secondary nav-partner" href="/partenaire/inscription">Vous êtes nzonzi ?</a>`;
   return `<!doctype html>
 <html lang="fr">
 <head>
@@ -897,7 +902,7 @@ ${languageSwitch}
   <div class="nav-links">${links}</div>
 </nav></header>
 ${main}
-<footer><div class="shell"><a class="brand" href="/" aria-label="Mon Nzonzi, accueil">${brandLogo(true)}</a><span>Une parole qui rassemble.</span><span class="footer-links"><a class="social" href="https://www.instagram.com/monnzonzi/" target="_blank" rel="noopener" aria-label="Mon Nzonzi sur Instagram">${icon('instagram')}<span>@monnzonzi</span></a>${closed ? '' : '<a href="/a-propos">À propos</a><a href="/faq">FAQ</a>'}<a href="/blog">Blog</a><a href="/famille">Espace famille</a><a href="/partenaire">Espace nzonzi</a><a class="footer-contact" href="/contact">Contactez-nous</a></span>
+<footer><div class="shell"><a class="brand" href="/" aria-label="Mon Nzonzi, accueil">${brandLogo(true)}</a><span>Une parole qui rassemble.</span><span class="footer-links"><a class="social" href="https://www.instagram.com/monnzonzi/" target="_blank" rel="noopener" aria-label="Mon Nzonzi sur Instagram">${icon('instagram')}<span>@monnzonzi</span></a>${closed ? '' : '<a href="/nzonzi">Les nzonzi</a><a href="/a-propos">À propos</a><a href="/faq">FAQ</a>'}<a href="/blog">Blog</a><a href="/famille">Espace famille</a><a href="/partenaire">Espace nzonzi</a><a class="footer-contact" href="/contact">Contactez-nous</a></span>
 <nav class="legal-links" aria-label="Informations légales"><a href="/mentions-legales">Mentions légales</a><a href="/confidentialite">Confidentialité</a><a href="/cgu">Conditions d’utilisation</a></nav></div></footer>
 </body></html>`;
 }
@@ -928,7 +933,9 @@ function card(profile, query) {
     <span class="more" aria-hidden="true">Voir le profil ${icon('arrow')}</span></div></div>
   </article>`;
 }
-function directoryPage(filters, regions, profiles, payments = false, country = '') {
+// Annuaire : recherche et cartes, affichés sur l'accueil et sur sa propre page /nzonzi (home = false).
+function directorySection(filters, regions, profiles, country = '', home = true) {
+  const base = home ? '/#nzonzi' : '/nzonzi';
   const { q, region, ethnie } = filters;
   const words = normalize(q).split(/\s+/).filter(Boolean);
   const filtered = profiles.filter(profile => {
@@ -952,7 +959,28 @@ function directoryPage(filters, regions, profiles, payments = false, country = '
     </div>`
     : filtered.length
       ? `<div class="cards">${filtered.map(profile => card(profile, query)).join('')}${query ? '' : `<a class="card invite-card" href="/partenaire/profil"><span class="kicker">Vous êtes nzonzi ?</span><h3>Rejoignez l’annuaire</h3><p>Fiançailles, dot : créez votre profil gratuitement et recevez les demandes des familles.</p><span class="more">Créer mon profil ${icon('arrow')}</span></a>`}</div>`
-      : '<div class="panel empty"><h3>Aucun profil pour ces critères</h3><p>Essayez une autre ville, une autre langue ou une autre région.</p><a class="btn secondary" href="/#nzonzi">Voir tous les nzonzi</a></div>';
+      : '<div class="panel empty"><h3>Aucun profil pour ces critères</h3><p>Essayez une autre ville, une autre langue ou une autre région.</p><a class="btn secondary" href="' + base + '">Voir tous les nzonzi</a></div>';
+  return `<section class="directory" id="nzonzi" aria-labelledby="directory-title"><div class="shell">
+  <div class="section-heading"><p class="kicker">L’annuaire</p>${home ? '<h2 id="directory-title">Les <strong>nzonzi</strong></h2>' : '<h1 id="directory-title">Les <strong>nzonzi</strong></h1>'}<p>Chaque profil est vérifié par notre équipe avant d’être publié.</p></div>
+  <form class="filters" role="search" action="${base}" method="get" aria-label="Rechercher un nzonzi">
+    <label class="field">Recherche<span class="searchbox">${icon('search')}<input name="q" type="search" maxlength="100" placeholder="Nom, ville ou langue" value="${escapeHtml(q)}"></span></label>
+    <label class="field">Pays ou région<select name="region"><option value="">Tous</option>${regionOptions(region, true, country)}</select></label>
+    <label class="field">Ethnie<select name="ethnie"><option value="">Toutes</option>${options(ethnies, ethnie)}</select></label>
+    <button type="submit" class="btn">Rechercher</button>
+  </form>
+  <div class="result-bar" role="status"><span>${filtered.length} profil${filtered.length === 1 ? '' : 's'} ${filtered.length === 1 ? 'trouvé' : 'trouvés'}</span>${query ? '<a class="link" href="' + base + '">Effacer les filtres</a>' : ''}</div>
+  ${results}
+</div></section>`;
+}
+// Page /nzonzi : l'annuaire seul, avec sa propre adresse (Google ne peut pas proposer une ancre comme /#nzonzi).
+function nzonziListPage(filters, regions, profiles, country = '') {
+  return layout('Les nzonzi', `<main id="main">
+${directorySection(filters, regions, profiles, country, false)}
+</main>`, { seo: { path: '/nzonzi', fullTitle: 'Les nzonzi : trouver un porte-parole près de chez vous · Mon Nzonzi', description: 'Tous les nzonzi vérifiés, par ville, langue et ethnie. Comparez les profils et les prix, puis envoyez votre demande pour vos fiançailles ou votre dot.', jsonLd: [
+    breadcrumbs([['Accueil', '/'], ['Les nzonzi', '/nzonzi']]),
+  ] } });
+}
+function directoryPage(filters, regions, profiles, payments = false, country = '') {
   return layout('Trouver un nzonzi pour vos fiançailles et votre dot', `<main id="main">
 <section class="hero" aria-labelledby="hero-title"><div class="shell">
   <div class="hero-copy"><p class="kicker">Fiançailles et dot</p>
@@ -976,17 +1004,7 @@ function directoryPage(filters, regions, profiles, payments = false, country = '
     });
   </script>
 </div></section>
-<section class="directory" id="nzonzi" aria-labelledby="directory-title"><div class="shell">
-  <div class="section-heading"><p class="kicker">L’annuaire</p><h2 id="directory-title">Les <strong>nzonzi</strong></h2><p>Chaque profil est vérifié par notre équipe avant d’être publié.</p></div>
-  <form class="filters" role="search" action="/#nzonzi" method="get" aria-label="Rechercher un nzonzi">
-    <label class="field">Recherche<span class="searchbox">${icon('search')}<input name="q" type="search" maxlength="100" placeholder="Nom, ville ou langue" value="${escapeHtml(q)}"></span></label>
-    <label class="field">Pays ou région<select name="region"><option value="">Tous</option>${regionOptions(region, true, country)}</select></label>
-    <label class="field">Ethnie<select name="ethnie"><option value="">Toutes</option>${options(ethnies, ethnie)}</select></label>
-    <button type="submit" class="btn">Rechercher</button>
-  </form>
-  <div class="result-bar" role="status"><span>${filtered.length} profil${filtered.length === 1 ? '' : 's'} ${filtered.length === 1 ? 'trouvé' : 'trouvés'}</span>${query ? '<a class="link" href="/#nzonzi">Effacer les filtres</a>' : ''}</div>
-  ${results}
-</div></section>
+${directorySection(filters, regions, profiles, country)}
 <section class="method" id="comment" aria-labelledby="method-title"><div class="shell">
   <div class="section-heading"><p class="kicker">Simple et sans engagement</p><h2 id="method-title">Comment <strong>ça marche ?</strong></h2></div>
   <ol class="steps">
@@ -1007,8 +1025,8 @@ ${profiles.length ? `<section class="join" aria-labelledby="join-title"><div cla
   <div><h2 id="join-title">Vous êtes <strong>nzonzi ?</strong></h2><p>Vous accompagnez les familles aux fiançailles et à la dot ? Créez votre profil gratuitement. Il apparaît dans l’annuaire après notre validation.</p></div>
   <a class="btn light" href="/partenaire/profil">Créer mon profil ${icon('arrow')}</a>
 </div></section>` : ''}
-</main>`, { seo: { path: '/', fullTitle: 'Mon Nzonzi · Trouver un nzonzi pour vos fiançailles et votre dot', description: 'Trouvez un nzonzi, porte-parole de votre famille pour les fiançailles et la cérémonie de dot : profils vérifiés, langues, coutumes et prix affichés, près de chez vous.', jsonLd: [
-    { '@context': 'https://schema.org', '@type': 'WebSite', name: 'Mon Nzonzi', url: SITE_ORIGIN + '/', inLanguage: 'fr-FR', publisher },
+</main>`, { seo: { path: '/', fullTitle: 'Mon Nzonzi · Trouver un nzonzi pour vos fiançailles et votre dot', description: 'Trouvez un nzonzi, porte-parole de votre famille pour les fiançailles et la dot : profils vérifiés, langues et prix affichés, près de chez vous.', jsonLd: [
+    { '@context': 'https://schema.org', '@type': 'WebSite', name: 'Mon Nzonzi', alternateName: ['MonNzonzi', 'mon-nzonzi.fr'], url: SITE_ORIGIN + '/', inLanguage: 'fr-FR', publisher },
   ] } });
 }
 
@@ -1035,7 +1053,7 @@ function aboutPage() {
   <p class="lead">${description}</p>
   <p>Elle est née d’une volonté simple : perpétuer nos traditions auprès de la nouvelle génération, pour que rien ne se perde.</p>
   <p>Loin du pays, il n’est pas toujours facile de trouver la bonne personne pour porter la parole de sa famille. Sur Mon Nzonzi, vous trouvez un nzonzi vérifié, vous consultez les avis d’autres familles et vous lui écrivez directement.</p>
-  <div class="hero-actions about-actions"><a class="btn" href="/#nzonzi">Trouver un nzonzi ${icon('arrow')}</a><a class="btn secondary" href="/partenaire/inscription">Devenir nzonzi</a></div>
+  <div class="hero-actions about-actions"><a class="btn" href="/nzonzi">Trouver un nzonzi ${icon('arrow')}</a><a class="btn secondary" href="/partenaire/inscription">Devenir nzonzi</a></div>
 </div></main>`, { seo: { path: '/a-propos', description, jsonLd: [
     { '@context': 'https://schema.org', '@type': 'AboutPage', name: 'À propos de Mon Nzonzi', url: SITE_ORIGIN + '/a-propos', inLanguage: 'fr-FR', description, publisher },
     breadcrumbs([['Accueil', '/'], ['À propos', '/a-propos']]),
@@ -1050,7 +1068,7 @@ function faqPage() {
   <h1>Questions <strong>fréquentes</strong></h1>
   <div class="faq">${homeFaq.map(item => `<h2${item.id ? ` id="${item.id}"` : ''}>${escapeHtml(item.q)}</h2><p>${escapeHtml(item.a)}</p>`).join('')}</div>
   <p class="faq-more">Une autre question ? Écrivez-nous à <a href="mailto:contact@mon-nzonzi.fr">contact@mon-nzonzi.fr</a>.</p>
-  <div class="about-actions"><a class="btn" href="/#nzonzi">Trouver un nzonzi ${icon('arrow')}</a></div>
+  <div class="about-actions"><a class="btn" href="/nzonzi">Trouver un nzonzi ${icon('arrow')}</a></div>
 </div></main>`, { seo: { path: '/faq', description, jsonLd: [
     { '@context': 'https://schema.org', '@type': 'FAQPage', mainEntity: homeFaq.map(item => ({ '@type': 'Question', name: item.q, acceptedAnswer: { '@type': 'Answer', text: item.a } })) },
     breadcrumbs([['Accueil', '/'], ['Questions fréquentes', '/faq']]),
@@ -1086,7 +1104,7 @@ function articleCard(article, headingLevel = 'h3') {
   </article>`;
 }
 const publisher = { '@type': 'Organization', name: 'Mon Nzonzi', url: SITE_ORIGIN + '/', logo: SITE_ORIGIN + '/assets/favicon.png', sameAs: ['https://www.instagram.com/monnzonzi/'] };
-function breadcrumbs(items) {
+export function breadcrumbs(items) {
   return { '@context': 'https://schema.org', '@type': 'BreadcrumbList', itemListElement: items.map(([name, path], index) => ({ '@type': 'ListItem', position: index + 1, name, item: SITE_ORIGIN + path })) };
 }
 function blogIndexPage() {
@@ -1118,7 +1136,7 @@ function articlePage(article) {
     <p class="article-note">Les coutumes varient d’une famille, d’une région et d’une communauté à l’autre. Cet article donne des repères généraux : en cas de doute, la parole des aînés de votre famille passe avant tout.</p>
   </article>
   <section class="article-cta"><div><h2>Besoin d’un <strong>nzonzi ?</strong></h2><p>Trouvez un porte-parole qui parle vos langues et connaît vos coutumes, près de chez vous.</p></div>
-    <a class="btn light" href="/#nzonzi">Voir les nzonzi ${icon('arrow')}</a></section>
+    <a class="btn light" href="/nzonzi">Voir les nzonzi ${icon('arrow')}</a></section>
   <section class="related" aria-labelledby="related-title"><h2 id="related-title">À lire aussi</h2><div class="cards">${related.map(entry => articleCard(entry)).join('')}</div></section>
 </div></main>`, { seo: { path, description: article.description, fullTitle: article.seoTitle, type: 'article', jsonLd: [
     { '@context': 'https://schema.org', '@type': 'Article', headline: article.title, description: article.description, inLanguage: 'fr-FR',
@@ -1138,7 +1156,7 @@ function blogTeaser() {
 // Plan du site pour les moteurs de recherche (pages publiques seulement).
 function sitemap(profiles, env) {
   const latest = blogArticles.map(article => article.updated || article.published).sort().at(-1);
-  const entries = [['/', null], ['/a-propos', null], ['/faq', null], ['/contact', null], ...(plannerOpen(env) ? [['/boutique', null]] : []), ['/blog', latest], ...blogArticles.map(article => ['/blog/' + article.slug, article.updated || article.published]), ...profiles.map(profile => ['/nzonzi/' + profile.slug, null])];
+  const entries = [['/', null], ['/nzonzi', null], ['/partenaire/inscription', null], ['/a-propos', null], ['/faq', null], ['/contact', null], ...(plannerOpen(env) ? [['/boutique', null]] : []), ['/blog', latest], ...blogArticles.map(article => ['/blog/' + article.slug, article.updated || article.published]), ...profiles.map(profile => ['/nzonzi/' + profile.slug, null])];
   return `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
 ${entries.map(([path, date]) => `  <url><loc>${SITE_ORIGIN}${escapeHtml(path)}</loc>${date ? `<lastmod>${date}</lastmod>` : ''}</url>`).join('\n')}
@@ -1147,7 +1165,7 @@ ${entries.map(([path, date]) => `  <url><loc>${SITE_ORIGIN}${escapeHtml(path)}</
 }
 function robotsTxt() {
   return SEARCH_INDEXING
-    ? `User-agent: *\nDisallow: /partenaire\nDisallow: /api/\nDisallow: /cdn-cgi/\n\nSitemap: ${SITE_ORIGIN}/sitemap.xml\n`
+    ? `User-agent: *\nAllow: /partenaire/inscription\nDisallow: /partenaire\nDisallow: /api/\nDisallow: /cdn-cgi/\n\nSitemap: ${SITE_ORIGIN}/sitemap.xml\n`
     : 'User-agent: *\nDisallow: /\n';
 }
 
@@ -1339,7 +1357,7 @@ function profileDetails(profile) {
 function profilePage(profile, query, state = {}, env = {}) {
   const url = '/nzonzi/' + profile.slug + query;
   return layout(profile.name, `<main class="profile" id="main"><div class="shell">
-    <a class="back" href="/${query}#nzonzi">${icon('back')} Tous les nzonzi</a>
+    <a class="back" href="/nzonzi${query}">${icon('back')} Tous les nzonzi</a>
     <section class="panel profile-head" aria-labelledby="profile-name">
       <div>${profileMotion(profile)}</div>
       <div class="profile-intro"><h1 id="profile-name">${escapeHtml(profile.name)}</h1>
@@ -1355,7 +1373,9 @@ function profilePage(profile, query, state = {}, env = {}) {
       </div>
       ${contactSection(profile, url, state, env)}
     </div>
-  </div></main>`, { seo: { path: '/nzonzi/' + profile.slug, fullTitle: `${profile.name}, nzonzi${profile.city ? ' à ' + profile.city : ''} · fiançailles et dot`, description: `${profile.name}, nzonzi à ${profile.city} (${regionLabel(profile.region)}). ${profile.summary}`.slice(0, 300) } });
+  </div></main>`, { seo: { path: '/nzonzi/' + profile.slug, fullTitle: `${profile.name}, nzonzi${profile.city ? ' à ' + profile.city : ''} · fiançailles et dot`, description: shortText(`${profile.name}, nzonzi à ${profile.city} (${regionLabel(profile.region)}). ${profile.summary}`), jsonLd: [
+    breadcrumbs([['Accueil', '/'], ['Les nzonzi', '/nzonzi'], [profile.name, '/nzonzi/' + profile.slug]]),
+  ] } });
 }
 
 // Formulaire « Contactez-nous » (/contact) : demande d'information ou difficulté signalée.
@@ -1389,7 +1409,9 @@ function helpPage(env, state = {}) {
   <h1>Contactez<strong>-nous</strong></h1>
   <p class="lead">Une question sur Mon Nzonzi, ou une difficulté sur le site ? Écrivez-nous, nous vous répondons par email. Les réponses aux questions fréquentes sont aussi dans la <a href="/faq">FAQ</a>.</p>
   ${body}
-</div></main>`, { seo: { path: '/contact', fullTitle: 'Contactez-nous · Mon Nzonzi', description: 'Une question sur Mon Nzonzi ou une difficulté sur le site ? Écrivez à l’équipe, nous vous répondons par email.' } });
+</div></main>`, { seo: { path: '/contact', fullTitle: 'Contactez-nous · Mon Nzonzi', description: 'Une question sur Mon Nzonzi ou une difficulté sur le site ? Écrivez à l’équipe, nous vous répondons par email.', jsonLd: [
+    breadcrumbs([['Accueil', '/'], ['Contactez-nous', '/contact']]),
+  ] } });
 }
 async function helpRoute(request, env) {
   const url = new URL(request.url);
@@ -2284,7 +2306,7 @@ ${legalInfo.publisher ? `    <dt>Entrepreneur</dt><dd>${escapeHtml(legalInfo.pub
 // Secret SITE_FERME : « oui » garde le site fermé après la date, « non » l'ouvre tout de suite.
 // Sans secret, seul le domaine mon-nzonzi.fr est fermé (les aperçus et les tests voient le site normal).
 export const SITE_OPENING = '2026-12-15T00:00:00+01:00';
-const CLOSED_PATHS = new Set(['/', '/index.html', '/faq', '/a-propos']);
+const CLOSED_PATHS = new Set(['/', '/index.html', '/nzonzi', '/faq', '/a-propos']);
 export function siteClosed(request, env, now = Date.now()) {
   const url = new URL(request.url);
   if (!CLOSED_PATHS.has(url.pathname) && !url.pathname.startsWith('/nzonzi/')) return false;
@@ -2334,11 +2356,10 @@ export function comingSoonPage(now = Date.now()) {
 </main>`, { closed: true });
 }
 
-// Adresse finissant par « / » (/faq/, /nzonzi/miguel-teka/) ou /nzonzi : renvoyée vers la bonne page.
+// Adresse finissant par « / » (/faq/, /nzonzi/miguel-teka/) : renvoyée vers la bonne page.
 function tidyPath(url) {
-  if (/^\/nzonzi\/?$/.test(url.pathname)) return '/' + url.search + '#nzonzi';
   const path = url.pathname.slice(0, -1);
-  if (!url.pathname.endsWith('/') || !(['/faq', '/a-propos', '/contact'].includes(path) || Object.hasOwn(legalPages, path) || /^\/(?:nzonzi|blog)\/[a-z0-9-]+$/.test(path))) return '';
+  if (!url.pathname.endsWith('/') || !(['/nzonzi', '/faq', '/a-propos', '/contact'].includes(path) || Object.hasOwn(legalPages, path) || /^\/(?:nzonzi|blog)\/[a-z0-9-]+$/.test(path))) return '';
   return path + url.search;
 }
 export async function catalog(request, env, regions) {
@@ -2384,15 +2405,19 @@ export async function catalog(request, env, regions) {
   }
   if (pathname === '/contact') return helpRoute(request, env);
   if (pathname.startsWith('/avis/')) return reviewRoute(request, env, pathname.slice(6));
-  if (pathname !== '/' && pathname !== '/index.html' && !pathname.startsWith('/nzonzi/')) return null;
+  if (pathname !== '/' && pathname !== '/index.html' && pathname !== '/nzonzi' && !pathname.startsWith('/nzonzi/')) return null;
   const profiles = await listedProfiles(env);
   const filters = filterState(url.searchParams, regions);
   if (pathname === '/' || pathname === '/index.html') {
     if (!isRead) return new Response(null, { status: 405, headers: catalogHeaders });
     return catalogResponse(request.method === 'HEAD' ? null : directoryPage(filters, regions, profiles, paymentsPublic(env), visitorCountry(request)));
   }
+  if (pathname === '/nzonzi') {
+    if (!isRead) return new Response(null, { status: 405, headers: catalogHeaders });
+    return catalogResponse(request.method === 'HEAD' ? null : nzonziListPage(filters, regions, profiles, visitorCountry(request)));
+  }
   const profile = profiles.find(entry => pathname === '/nzonzi/' + entry.slug);
-  if (!profile) return catalogResponse(request.method === 'HEAD' ? null : layout('Profil introuvable', '<main class="profile" id="main"><div class="shell"><h1>Profil introuvable</h1><a class="back" href="/#nzonzi">Retour aux profils</a></div></main>'), 404);
+  if (!profile) return catalogResponse(request.method === 'HEAD' ? null : layout('Profil introuvable', '<main class="profile" id="main"><div class="shell"><h1>Profil introuvable</h1><a class="back" href="/nzonzi">Retour aux profils</a></div></main>'), 404);
   const query = filterQuery(filters);
   if (request.method === 'POST') return sendContactRequest(request, env, profile, query);
   if (!isRead) return new Response(null, { status: 405, headers: catalogHeaders });
@@ -2574,7 +2599,7 @@ const fields = [
 ];
 function el(tag, text, className) { const node = document.createElement(tag); if (text) node.textContent = text; if (className) node.className = className; return node; }
 const plural = (n, word) => n + ' ' + word + (n > 1 ? 's' : '');
-const PAGE_NAMES = { '/': 'Accueil (annuaire)', '/faq': 'FAQ', '/contact': 'Contactez-nous', '/a-propos': 'À propos', '/blog': 'Blog', '/famille': 'Espace famille', '/famille/inscription': 'Créer un compte famille', '/famille/connexion': 'Connexion famille', '/mentions-legales': 'Mentions légales', '/confidentialite': 'Confidentialité', '/cgu': 'Conditions d’utilisation' };
+const PAGE_NAMES = { '/': 'Accueil (annuaire)', '/nzonzi': 'Les nzonzi (annuaire)', '/faq': 'FAQ', '/contact': 'Contactez-nous', '/a-propos': 'À propos', '/blog': 'Blog', '/famille': 'Espace famille', '/famille/inscription': 'Créer un compte famille', '/famille/connexion': 'Connexion famille', '/mentions-legales': 'Mentions légales', '/confidentialite': 'Confidentialité', '/cgu': 'Conditions d’utilisation' };
 const pageLabel = path => PAGE_NAMES[path] || (path.startsWith('/nzonzi/') ? 'Fiche nzonzi : ' + path.slice(8) : path.startsWith('/blog/') ? 'Article : ' + path.slice(6) : path);
 const countryNames = (() => { try { return new Intl.DisplayNames(['fr'], { type: 'region' }); } catch { return null; } })();
 const countryLabel = code => {

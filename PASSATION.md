@@ -130,3 +130,8 @@ Prochain objectif fonctionnel ; maintien ou changement d’hébergement ; authen
 
 ## Mise à jour du 22/12/2026 (planners homme et couple)
 - Boutique `/boutique` avec le planner homme (fiançailles + dot), vendu sans compte, ouvert par un lien personnel `/planner/<lien>` ; exemple à essayer sur `/boutique/essai`. Planner couple (mairie, église, soirée : prestataires avec coordonnées, devis et contrats signés, jour J, cortège, invités, budget) sur le même code, exemple sur `/boutique/essai/couple` ; offre des deux en un paiement. Rappels par email (cérémonies, paiements, tâches), réglables par la personne. Vente fermée tant que `PLANNER_ENABLED` n'est pas `true`. Code `projet/worker/planner.js`, `planner-client.js`, `planner-content.js`, migration `0025_planner.sql`, contrôle `scripts/check-planner.mjs`. Détails dans `projet/DEPLOIEMENT.md`.
+
+## Mise à jour du 22/12/2026 (affichage dans Google)
+- `/nzonzi` est une vraie page (annuaire seul, `nzonziListPage` dans `worker/catalog.js`) au lieu d'une redirection vers `/#nzonzi` : Google ne propose pas une ancre comme lien annexe. L'accueil garde son annuaire (même fonction `directorySection`).
+- `/partenaire/inscription` est la seule page de `/partenaire` ouverte à Google (« Devenir nzonzi »), dans le sitemap et `robots.txt` ; les autres restent en noindex.
+- Descriptions limitées à environ 155 signes (`shortText`), autre nom du site (`alternateName`), fil d'Ariane sur toutes les pages publiques, prix des planners en données structurées. Les liens annexes sont choisis par Google : rien ne permet de les imposer.

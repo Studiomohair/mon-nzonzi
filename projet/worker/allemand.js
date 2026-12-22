@@ -6,6 +6,8 @@
 // Choix de vocabulaire : « dot » = Brautpreis, « fiançailles » = Verlobung, vouvoiement = « Sie ». « Nzonzi » prend une majuscule.
 export const allemand = {
   "1er": "1.",
+  "Les nzonzi : trouver un porte-parole près de chez vous": "Die Nzonzi: eine Person finden, die für Ihre Familie spricht",
+  "Devenir nzonzi : créer mon profil gratuitement": "Nzonzi werden: mein Profil kostenlos erstellen",
   "Mon Nzonzi · Trouver un nzonzi pour vos fiançailles et votre dot": "Mon Nzonzi · Einen Nzonzi für Ihre Verlobung und Ihren Brautpreis finden",
   "Pas encore de compte ? <a href=\"/famille/inscription\">Famille</a> · <a href=\"/partenaire/inscription\">Nzonzi</a>": "Noch kein Konto? <a href=\"/famille/inscription\">Familie</a> · <a href=\"/partenaire/inscription\">Nzonzi</a>",
   "Aller au contenu": "Zum Inhalt springen",

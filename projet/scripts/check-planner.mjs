@@ -71,6 +71,7 @@ for (const lang of ['en', 'de', 'nl']) {
 }
 html = await (await get('/boutique')).text();
 assert.match(await (await get('/sitemap.xml')).text(), /mon-nzonzi\.fr\/boutique</);
+assert.match(await (await get('/boutique')).text(), /"@type":"Product","name":"Planner homme[^}]*\}[^}]*"price":"10\.00","priceCurrency":"EUR"/);
 assert.match(await (await get('/cgu')).text(), /id="planner"[\s\S]*renoncer à ce droit/);
 assert.match(await (await get('/confidentialite')).text(), /<strong>Planners<\/strong>/);
 assert.match(html, /value="homme" checked/); assert.match(await (await get('/boutique?planner=deux')).text(), /value="deux" checked/);

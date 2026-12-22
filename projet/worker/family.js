@@ -360,7 +360,7 @@ function dashboardPage(account, requests, state = {}) {
   const talks = requests.filter(r => r.talk_token).length;
   const list = total
     ? `<div class="famille-list">${requests.map(requestItem).join('')}</div>`
-    : `<section class="panel famille-box"><p>Vous n’avez pas encore envoyé de demande.</p><p><a class="btn" href="/#nzonzi">Trouver un nzonzi ${icon('arrow')}</a></p></section>`;
+    : `<section class="panel famille-box"><p>Vous n’avez pas encore envoyé de demande.</p><p><a class="btn" href="/nzonzi">Trouver un nzonzi ${icon('arrow')}</a></p></section>`;
   const firstName = String(account.name || '').trim();
   return familySpacePage('Mon espace famille', `<div class="space-head">
     <p class="kicker">Espace famille</p>
@@ -386,7 +386,7 @@ function dashboardPage(account, requests, state = {}) {
       <p class="kicker">Trouver un nzonzi</p>
       <h2 id="dash-find-title">Comparer les nzonzi</h2>
       <p class="note">Langues, coutumes, ville et tarif : comparez les profils vérifiés.</p>
-      <div class="actions"><a class="link" href="/#nzonzi">Voir les nzonzi</a></div>
+      <div class="actions"><a class="link" href="/nzonzi">Voir les nzonzi</a></div>
     </section>
   </div>
   ${giftSection(state)}
