@@ -48,3 +48,17 @@ CREATE TABLE planner_items (
  deleted_at TEXT,
  PRIMARY KEY (planner_id, id)
 );
+--> statement-breakpoint
+-- Document rangé dans la fiche d'un prestataire (devis, contrat signé, facture). Le fichier est dans R2 (privé) : planner-files/<planner_id>/<id>.
+CREATE TABLE planner_files (
+ planner_id TEXT NOT NULL,
+ id TEXT NOT NULL,
+ item_id TEXT NOT NULL,
+ kind TEXT NOT NULL,
+ name TEXT NOT NULL,
+ type TEXT NOT NULL,
+ size INTEGER NOT NULL,
+ created_at TEXT NOT NULL,
+ deleted_at TEXT,
+ PRIMARY KEY (planner_id, id)
+);

@@ -23,7 +23,12 @@ globalThis.fetch = async (url, init = {}) => {
   sessions.set(id, session);
   return new Response(JSON.stringify(session));
 };
-const closedEnv = { DB, NZOZI_OPEN_SIGNUP: 'true', NZOZI_ADMIN_EMAILS: 'admin@example.test', BREVO_API_KEY: 'cle', BREVO_SENDER_EMAIL: 'contact@mon-nzonzi.fr', STRIPE_SECRET_KEY: 'sk_test_cle', STRIPE_WEBHOOK_SECRET: 'whsec_test', PAYMENTS_ENABLED: 'true', META_PIXEL_ID: '123456789012345', CF_WEB_ANALYTICS_TOKEN: 'a'.repeat(32) };
+const files = new Map();
+const BUCKET = {
+  async put(key, body, meta) { files.set(key, { body: new Uint8Array(body), httpMetadata: meta.httpMetadata }); }, async get(key) { return files.get(key) || null; },
+  async delete(keys) { for (const key of [keys].flat()) files.delete(key); }, async list({ prefix }) { return { objects: [...files.keys()].filter(k => k.startsWith(prefix)).map(key => ({ key })) }; },
+};
+const closedEnv = { DB, BUCKET, NZOZI_OPEN_SIGNUP: 'true', NZOZI_ADMIN_EMAILS: 'admin@example.test', BREVO_API_KEY: 'cle', BREVO_SENDER_EMAIL: 'contact@mon-nzonzi.fr', STRIPE_SECRET_KEY: 'sk_test_cle', STRIPE_WEBHOOK_SECRET: 'whsec_test', PAYMENTS_ENABLED: 'true', META_PIXEL_ID: '123456789012345', CF_WEB_ANALYTICS_TOKEN: 'a'.repeat(32) };
 const env = { ...closedEnv, PLANNER_ENABLED: 'true' };
 const testEnv = { ...closedEnv, PLANNER_TEST_EMAILS: 'essai@example.test' };
 const get = (path, e = env, headers = {}) => worker.fetch(new Request(origin + path, { headers: { 'User-Agent': 'Mozilla/5.0 test', ...headers } }), e);
@@ -231,7 +236,7 @@ assert.equal(session.params['line_items[0][price_data][unit_amount]'], '2900');
 const duo = '/planner/' + linkOf(sent.find(m => m.to[0].email === 'couple@example.test'));
 html = await (await get(duo)).text();
 assert.match(html, /Notre mariage/); assert.match(html, /Un devis écrit, avec la date/); assert.doesNotMatch(html, /Remerciez, et ne répondez pas/);
-const pro = (id, d = {}) => ({ op: 'save', id, l: 'pro', d: { n: '', j: 'Salle', t: '', e: 2000, p: 500, s: 'ok', d: '2027-05-02', h: '10:00', g: true, ...d } });
+const pro = (id, d = {}) => ({ op: 'save', id, l: 'pro', d: { n: '', j: 'Salle', t: '06 00 00 00 01', m: 'salle@example.test', e: 2000, p: 500, s: 'ok', d: '2027-05-02', h: '10:00', g: true, ...d } });
 const run = (id, d = {}) => ({ op: 'save', id, l: 'run', d: { n: 'Entrée des mariés', h: '20:40', g: 'soiree', w: 'DJ', ...d } });
 const inv = (id, d = {}) => ({ op: 'save', id, l: 'inv', d: { n: 'Collègues', s: 'couple', nb: 12, r: 'oui', tb: '3', ...d } });
 r = await post(duo + '/api', { ops: [pro('pro-1'), run('run-1'), run('run-2', { n: 'Fin', h: '04:00' }), inv('inv-1'), { op: 'dates', dates: { mairie: '2027-06-04', eglise: '', soiree: '2027-06-05' }, names: ' Merveille et Jonathan ' }] });
@@ -243,7 +248,46 @@ assert.equal(row("email = 'couple@example.test'").last_date, '2027-06-05');
 const wrong = [pro('w1', { j: 'Autre métier' }), pro('w2', { d: 'demain' }), pro('w3', { h: '25:00' }), pro('w4', { s: 'x' }), run('w5', { h: '' }), run('w6', { g: 'dot' }), run('w7', { n: '' }), inv('w8', { nb: 1.5 }), inv('w9', { nb: -1 }), inv('w10', { r: 'x' }), dot('w11'), { op: 'dates', dates: { mairie: 'x' }, names: '' }, { op: 'dates', dates: {}, names: 'a'.repeat(81) }];
 assert.equal((await (await post(duo + '/api', { ops: wrong })).json()).refused.length, wrong.length);
 const table = await (await get(duo + '/copie.csv')).text();
-assert.match(table, /Salle;;;Réservé;Oui;2000;500;2027-05-02;10:00/); assert.match(table, /20:40;Entrée des mariés;DJ[\s\S]*04:00;Fin/); assert.match(table, /Invités du couple;Collègues;12;Confirmé;3/);
+assert.match(table, /Salle;;;06 00 00 00 01;salle@example\.test;;Réservé;Oui;2000;500;2027-05-02;10:00/); assert.match(table, /20:40;Entrée des mariés;DJ[\s\S]*04:00;Fin/); assert.match(table, /Invités du couple;Collègues;12;Confirmé;3/);
+// ——— Documents d'un prestataire : gardés tels quels, privés, avec corbeille ———
+const pdf = new TextEncoder().encode('%PDF-1.4 contrat signé'), photo = Uint8Array.from([255, 216, 255, 1, 2]);
+const upload = (path, item, body, { type = 'contrat', name = 'Contrat salle.pdf', from = origin, e = env, method = 'PUT' } = {}) => worker.fetch(new Request(origin + path + '/fichiers?' + new URLSearchParams({ ligne: item, type, nom: name }), { method, headers: { Origin: from }, body }), e);
+assert.match(html, /"docs":"\/planner\/[^"]+\/fichiers"/);
+r = await upload(duo, 'pro-1', pdf); assert.equal(r.status, 200);
+const contract = (await r.json()).file;
+assert.deepEqual([contract.i, contract.k, contract.n, contract.s, contract.x], ['pro-1', 'contrat', 'Contrat salle.pdf', pdf.length, '']);
+r = await get(duo + '/fichiers/' + contract.id);
+assert.deepEqual(new Uint8Array(await r.arrayBuffer()), pdf, 'le fichier rendu est identique');
+assert.equal(r.headers.get('Content-Type'), 'application/pdf'); assert.equal(r.headers.get('X-Content-Type-Options'), 'nosniff'); assert.match(r.headers.get('Cache-Control'), /no-store/); assert.match(r.headers.get('X-Robots-Tag'), /noindex/);
+// Refus : autre origine, page déguisée en PDF, trop lourd, type ou prestataire inconnu, planner homme.
+assert.equal((await upload(duo, 'pro-1', pdf, { from: 'https://pirate.example' })).status, 403);
+assert.equal((await upload(duo, 'pro-1', new TextEncoder().encode('<script>x</script>'))).status, 415);
+assert.equal((await upload(duo, 'pro-1', new Uint8Array(10 * 1024 * 1024 + 1))).status, 413);
+assert.equal((await upload(duo, 'pro-1', pdf, { type: 'constructor' })).status, 400);
+for (const bad of ['inconnu', 'run-1']) assert.equal((await upload(duo, bad, pdf)).status, 404, bad);
+assert.equal((await upload('/planner/' + next, 'ligne1', pdf)).status, 404, 'lien fermé');
+assert.equal((await upload(duo, 'pro-1', pdf, { e: { ...env, BUCKET: undefined } })).status, 503);
+const image = (await (await upload(duo, 'pro-1', photo, { type: 'devis', name: '../a"b\r\n<img>.jpg' })).json()).file;
+assert.equal(image.n, '..a"b<img>.jpg'); assert.match((await get(duo + '/fichiers/' + image.id)).headers.get('Content-Disposition'), /^inline; filename\*=UTF-8''[\w.%-]+$/);
+assert.equal(files.size, 2);
+assert.match(await (await get(duo + '/copie.csv')).text(), /Contrat signé \(\d{4}-\d\d-\d\d\) Contrat salle\.pdf/);
+// Corbeille : retiré, remis, puis effacé pour de bon après 30 jours, comme les documents d'un prestataire supprimé.
+await post(duo + '/api', { ops: [{ op: 'file', id: contract.id, gone: true }] });
+assert.equal((await get(duo + '/fichiers/' + contract.id)).status, 404);
+await post(duo + '/api', { ops: [{ op: 'file', id: contract.id, gone: false }] });
+assert.equal((await get(duo + '/fichiers/' + contract.id)).status, 200);
+assert.deepEqual((await (await post(duo + '/api', { ops: [{ op: 'file', id: 'inconnu', gone: true }] })).json()).refused, ['inconnu']);
+await post(duo + '/api', { ops: [{ op: 'file', id: image.id, gone: true }] });
+await cron(Date.now() + 29 * day); assert.equal(files.size, 2);
+await cron(Date.now() + 31 * day); assert.equal(files.size, 1);
+await post(duo + '/api', { ops: [{ ...pro('pro-1'), op: 'delete' }] });
+await cron(Date.now() + 29 * day); assert.equal(files.size, 1);
+await cron(Date.now() + 31 * day); assert.equal(files.size, 0); assert.equal(db.prepare('SELECT COUNT(*) AS n FROM planner_files').get().n, 0);
+// Tout effacer enlève aussi les fichiers ; si le stockage ne répond pas, rien n'est annoncé comme effacé.
+await post(duo + '/api', { ops: [pro('pro-2')] }); await upload(duo, 'pro-2', pdf); files.set('planner-files/autre/x', {});
+const erase = e => post(duo + '/api', { action: 'destroy', email: 'couple@example.test' }, {}, e);
+assert.equal((await erase({ ...env, BUCKET: { ...BUCKET, list: async () => { throw new Error('panne'); } } })).status, 503); assert.equal((await get(duo)).status, 200);
+assert.equal((await erase(env)).status, 200); assert.deepEqual([...files.keys()], ['planner-files/autre/x']);
 // ——— Les deux planners : un paiement, un email, deux liens séparés ———
 session = await buy('deux@example.test', { planner: 'deux' }, 6);
 assert.equal(session.params['line_items[0][price_data][unit_amount]'], '3900');
@@ -294,7 +338,7 @@ for (const file of ['planner-client.js', 'planner.js']) {
   for (const m of source.matchAll(/(?<![\w.])(?:t|tr|table)\('((?:[^'\\]|\\.)*)'/g)) phrases.add(m[1]);
 }
 const browser = readFileSync(new URL('../worker/planner-client.js', import.meta.url), 'utf8');
-for (const name of ['TABS', 'EVENTS', 'STATES', 'MONEY_STATES', 'LISTS', 'WHO', 'PRO_STATES', 'REPLIES', 'SIDES']) for (const m of browser.match(new RegExp(`const ${name} = (.*\\})`))[1].matchAll(/'([^']+)'/g)) phrases.add(m[1]);
+for (const name of ['TABS', 'EVENTS', 'STATES', 'MONEY_STATES', 'LISTS', 'WHO', 'PRO_STATES', 'REPLIES', 'SIDES', 'FILE_KINDS']) for (const m of browser.match(new RegExp(`const ${name} = (.*\\})`))[1].matchAll(/'([^']+)'/g)) phrases.add(m[1]);
 for (const m of browser.matchAll(/titles: \['([^']+)', '([^']+)'\]/g)) { phrases.add(m[1]); phrases.add(m[2]); }
 for (const m of readFileSync(new URL('../worker/planner.js', import.meta.url), 'utf8').matchAll(/table\('[^']+', \[([^\]]+)\]/g)) for (const w of m[1].matchAll(/'([^']+)'/g)) phrases.add(w[1]);
 for (const w of ['Oui']) phrases.add(w);

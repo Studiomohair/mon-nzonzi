@@ -27,6 +27,11 @@ const PLAN_WARN_DAYS = 30;          // email envoyé 30 jours avant la suppressi
 const PLAN_BIN_DAYS = 30;           // corbeille
 const PLAN_MAX_ITEMS = 1000;
 const PLAN_DAY = 864e5;
+// Documents des prestataires : gardés tels quels (jamais recompressés), dans le stockage privé R2.
+const PLAN_FILE_KINDS = { devis: 'Devis', signe: 'Devis signé', contrat: 'Contrat signé', recu: 'Facture ou reçu', autre: 'Autre document' };
+const PLAN_FILE_MAX = 10 * 1024 * 1024;      // par document
+const PLAN_FILES_MAX = 200 * 1024 * 1024;    // par planner
+const PLAN_FILES_COUNT = 150;
 const PLAN_CLIENT = /* PLANNER_CLIENT */ '';   // worker/planner-client.js, inséré au build
 const PLAN_LOCALES = { fr: 'fr-FR', en: 'en-GB', de: 'de-DE', nl: 'nl-NL' };
 const planEmail = value => String(value || '').trim().toLowerCase();
@@ -48,7 +53,11 @@ const planItems = async (env, id) => {
 };
 const planDate = value => value === '' || (/^20\d{2}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value + 'T12:00:00Z')) && new Date(value + 'T12:00:00Z').toISOString().startsWith(value)) ? value : null;
 const planDates = row => { let d = {}; try { d = JSON.parse(row.dates); } catch {} return Object.fromEntries(PLANS[row.kind].events.map(k => [k, d[k] || ''])); };
-const planContent = async (env, row) => ({ ...await planItems(env, row.id), dates: planDates(row), names: row.names });
+const planContent = async (env, row) => ({ ...await planItems(env, row.id), dates: planDates(row), names: row.names, files: row.kind === 'couple' ? await planFiles(env, row.id) : [] });
+// i : prestataire, k : type de document, x : date de mise à la corbeille.
+const planFiles = async (env, id) => (await env.DB.prepare('SELECT id, item_id, kind, name, size, created_at, deleted_at FROM planner_files WHERE planner_id = ? ORDER BY created_at, id').bind(id).all()).results
+  .map(f => ({ id: f.id, i: f.item_id, k: f.kind, n: f.name, s: f.size, at: f.created_at, x: f.deleted_at || '' }));
+const planFileKey = (plannerId, id) => `planner-files/${plannerId}/${id}`;
 // Vérifie une ligne envoyée par le navigateur. Seuls les champs connus sont gardés ; null si la ligne est invalide.
 function planClean(kind, list, input) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) return null;
@@ -67,7 +76,7 @@ function planClean(kind, list, input) {
     team: () => ({ n, f: text('f', 120), k: Boolean(input.k) }),
     bud: () => ({ n, e: money('e'), p: money('p') }),
     cot: () => ({ n, a: money('a'), k: Boolean(input.k) }),
-    pro: () => ({ n, j: one('j', planTrades), t: text('t', 30), e: money('e'), p: money('p'), s: one('s', ['idee', 'devis', 'ok']), d: day('d'), h: hour('h'), g: Boolean(input.g) }),
+    pro: () => ({ n, j: one('j', planTrades), t: text('t', 30), m: text('m', 200), ct: text('ct', 120), ad: text('ad', 200), no: text('no', 2000), e: money('e'), p: money('p'), s: one('s', ['idee', 'devis', 'ok']), d: day('d'), h: hour('h'), g: Boolean(input.g) }),
     run: () => { const h = hour('h'); if (!h) bad = true; return { n, h, g: one('g', Object.keys(planMoments)), w: text('w', 80) }; },
     inv: () => { const nb = input.nb; if (!Number.isInteger(nb) || nb < 0 || nb > 5000) bad = true; return { n, s: one('s', ['elle', 'lui', 'couple']), nb, r: one('r', ['attente', 'oui', 'non']), tb: text('tb', 60) }; },
   }[list]();
@@ -83,6 +92,13 @@ async function planWrite(env, plannerId, rows, now = new Date().toISOString()) {
 }
 // Efface le contenu et l'email ; la ligne de vente (montant, date, référence Stripe) reste pour la comptabilité.
 async function planErase(env, id, status, now = new Date().toISOString()) {
+  // Les fichiers d'abord : si le stockage ne répond pas, rien n'est marqué comme effacé et l'action peut être refaite.
+  if (env.BUCKET) for (;;) {
+    const { objects } = await env.BUCKET.list({ prefix: planFileKey(id, ''), limit: 500 });
+    if (!objects.length) break;
+    await env.BUCKET.delete(objects.map(o => o.key));
+  } else if (await env.DB.prepare('SELECT 1 FROM planner_files WHERE planner_id = ?').bind(id).first()) throw new Error('Stockage indisponible.');
+  await env.DB.prepare('DELETE FROM planner_files WHERE planner_id = ?').bind(id).run();
   await env.DB.prepare('DELETE FROM planner_items WHERE planner_id = ?').bind(id).run();
   await env.DB.prepare("UPDATE planners SET status = ?, email = '', token = ?, ip_hash = '', names = '', dates = '{}', last_date = '', closed_at = COALESCE(closed_at, ?) WHERE id = ?").bind(status, 'x-' + id, now, id).run();
 }
@@ -273,7 +289,7 @@ function planShop(env, { error = '', lostError = '', email = '', offer = '' } = 
       '<strong>Vos tâches</strong> : de l’annonce aux oncles jusqu’à la dot emballée.', '<strong>Votre délégation</strong> : qui vient, qui fait quoi, qui a confirmé.',
       '<strong>Le budget</strong> : ce qui est prévu, payé, et les cotisations de la famille.', '<strong>Le guide de la dot</strong> : les étapes, les questions à poser aux aînés, les mots à connaître.']],
     ['couple', 'Pour vous deux, de la mairie à la fin de la soirée.', '/boutique/essai/couple', [
-      '<strong>Les prestataires</strong> : devis à comparer, contrats, acomptes et prochains paiements.', '<strong>Le déroulé du jour J</strong> : un modèle heure par heure, à adapter et à envoyer à l’animateur et au DJ.',
+      '<strong>Les prestataires</strong> : une fiche pour chacun, avec ses coordonnées, le devis et le contrat signés, les acomptes et les prochains paiements.', '<strong>Le déroulé du jour J</strong> : un modèle heure par heure, à adapter et à envoyer à l’animateur et au DJ.',
       '<strong>Les invités</strong> : comptés par famille, avec les réponses et les tables.', '<strong>Vos tâches, le cortège et le budget</strong> : qui fait quoi, mois par mois, avec les cotisations.',
       '<strong>Le guide du mariage</strong> : la mairie, l’église, les contrats, la soirée congolaise.']],
   ];
@@ -323,7 +339,7 @@ const planAppCss = planBaseCss + `
 .pl-two{display:grid;gap:18px;grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr));align-items:start}
 .pl-hd{display:flex;justify-content:space-between;gap:10px;align-items:baseline;flex-wrap:wrap}.pl-hd span{color:var(--muted);font-size:15px}
 .pl-edit{border:0;background:none;color:inherit;font:inherit;cursor:pointer;text-align:right;min-height:44px;padding:4px 0 4px 8px;white-space:nowrap}.pl-edit small{text-decoration:underline;text-underline-offset:3px}
-.pl-steps{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.pl-steps.three{grid-template-columns:repeat(3,minmax(0,1fr))}.pl-list li.run{grid-template-columns:52px minmax(0,1fr) auto}.pl-list time{font-weight:500}.pl-tel{display:inline-block;padding:8px 0;color:var(--bordeaux)}.pl-steps button{border:0;text-align:left;border-radius:16px;padding:16px;background:var(--blanc);color:var(--ink);font:inherit;cursor:pointer}.pl-steps b,.pl-steps span{display:block}.pl-steps b{font-weight:500}.pl-steps .next{background:#F5E6DC;box-shadow:inset 0 0 0 1.5px var(--bordeaux)}
+.pl-steps{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.pl-steps.three{grid-template-columns:repeat(3,minmax(0,1fr))}.pl-list li.run{grid-template-columns:52px minmax(0,1fr) auto}.pl-list time{font-weight:500}.pl-tel{display:inline-block;padding:8px 0;color:var(--bordeaux)}.pl-links{display:flex;flex-wrap:wrap;gap:0 18px}.pl-links a,.pl-links button{display:inline-flex;align-items:center;min-height:44px;color:var(--bordeaux);border:0;background:none;padding:0;font:inherit;text-decoration:underline;text-underline-offset:3px;cursor:pointer;overflow-wrap:anywhere;text-align:left}.pl-dialog dl{margin:0;display:grid;gap:10px}.pl-dialog dt{color:var(--muted);font-size:15px}.pl-dialog dd{margin:0;overflow-wrap:anywhere;white-space:pre-line}.pl-dialog dd a{color:var(--bordeaux)}.pl-docs{list-style:none;margin:0;padding:0}.pl-docs li{display:flex;gap:12px;justify-content:space-between;align-items:center;border-top:1px solid var(--line);padding:8px 0}.pl-docs li>div{min-width:0}.pl-docs a,.pl-docs .open{color:var(--bordeaux);font:inherit;font-weight:500;border:0;background:none;padding:0;text-decoration:underline;text-underline-offset:3px;cursor:pointer}.pl-docs small{display:block;color:var(--muted);overflow-wrap:anywhere}.pl-add{display:grid;gap:12px;background:var(--success);border-radius:16px;padding:16px}.pl-add .btn{position:relative;justify-self:start;cursor:pointer}.pl-add input[type=file]{position:absolute;inset:0;opacity:0;width:100%;height:100%;cursor:pointer}.pl-add .btn:focus-within{outline:3px solid var(--bordeaux);outline-offset:2px}.pl-add .btn[aria-disabled=true]{opacity:.55;pointer-events:none}.pl-dialog textarea{min-height:92px}.pl-steps button{border:0;text-align:left;border-radius:16px;padding:16px;background:var(--blanc);color:var(--ink);font:inherit;cursor:pointer}.pl-steps b,.pl-steps span{display:block}.pl-steps b{font-weight:500}.pl-steps .next{background:#F5E6DC;box-shadow:inset 0 0 0 1.5px var(--bordeaux)}
 .pl-start{background:var(--success);border-color:transparent}.pl-start ol{margin:12px 0 0;padding:0;list-style:none}.pl-start li{display:flex;flex-wrap:wrap;gap:10px 20px;align-items:center;justify-content:space-between;padding:14px 0;border-top:1px solid #382D2026}.pl-start li>div{flex:1 1 240px}.pl-start b{font-weight:500}.pl-start li.ok b::after{content:' ✓';color:var(--olive)}
 .pl details{border-top:1px solid var(--line)}.pl details:first-child{border:0}.pl summary{cursor:pointer;font-size:19px;font-weight:500;padding:14px 0}.pl details>div{padding-bottom:18px;max-width:68ch}.pl details ol,.pl details ul{margin:8px 0;padding-left:22px}.pl details li{margin:6px 0}.pl details p{margin:8px 0}.pl-locked{display:flex;flex-wrap:wrap;gap:2px 14px;justify-content:space-between;border-top:1px solid var(--line);padding:14px 0;font-size:19px;font-weight:500;color:var(--muted)}.pl-locked small{font-weight:400;font-size:15px}
 .pl-dialog{border:0;border-radius:22px;background:var(--card);color:var(--ink);width:min(500px,calc(100vw - 24px));max-height:calc(100dvh - 24px);padding:22px}.pl-dialog::backdrop{background:#382D2066}.pl-dialog form{display:grid;gap:14px}.pl-dialog h2{font-size:28px;font-weight:500}.pl-dialog h3{font-size:18px;margin-top:8px}.pl-dialog .check{font-size:16px}.pl-dialog .check small{color:var(--muted)}.pl-pair{display:grid;grid-template-columns:1fr 1fr;gap:12px;align-items:end}.pl-stick{position:sticky;bottom:-22px;background:var(--card);padding:12px 0 22px;margin-bottom:-22px;border-top:1px solid var(--line)}.pl-error{color:var(--bordeaux-dark);font-weight:500}.pl-error:empty{display:none}
@@ -332,12 +348,12 @@ const planAppCss = planBaseCss + `
 @media(max-width:720px){.pl .shell{width:calc(100% - 32px)}.pl-card{padding:16px}.pl-hero .shell{padding:20px 0 22px}}
 @media print{.lang-switch,.site-header,footer,.pl-nav,.pl-save,.pl-demo,.pl .btn,.pl-edit small,.pl-chip,#plan-toast{display:none!important}.pl-hero{background:none;color:#000}.pl-pattern{display:none}.pl-card{break-inside:avoid}}
 `;
-function planPageHtml({ lang, kind, row = null, content }) {
+function planPageHtml({ lang, kind, row = null, content, files = false }) {
   const tr = planTr(lang), demo = !row, couple = kind === 'couple', chaptersOf = couple ? planCoupleGuide : planGuide, words = plannerDictionary(lang);
   // Les phrases du guide complet ne sont pas envoyées avec l'exemple.
   const guide = new Set([...planGuidePhrases(planGuide), ...planGuidePhrases(planCoupleGuide)]);
   const data = {
-    demo, kind, id: row?.id || 'exemple', api: row ? `/planner/${row.token}/api` : '', copy: row ? `/planner/${row.token}/copie.csv` : '', locale: PLAN_LOCALES[lang] || PLAN_LOCALES.fr,
+    demo, kind, id: row?.id || 'exemple', api: row ? `/planner/${row.token}/api` : '', copy: row ? `/planner/${row.token}/copie.csv` : '', docs: row && files ? `/planner/${row.token}/fichiers` : '', locale: PLAN_LOCALES[lang] || PLAN_LOCALES.fr,
     ...(couple ? { trades: planTrades, moments: planMoments, run: planRun } : { groups: planGroups, model: planModel.map(({ g, n, q, off, m }) => ({ g, n, q, off, m })) }), words: Object.fromEntries(Object.entries(words).filter(([key]) => !guide.has(key))), ...content,
   };
   const block = ([kind, body]) => kind === 'p' ? `<p>${tr(body)}</p>` : `<${kind}>${body.map(line => `<li>${tr(line)}</li>`).join('')}</${kind}>`;
@@ -353,8 +369,10 @@ function planPageHtml({ lang, kind, row = null, content }) {
 }
 function planDemo(request, kind) {
   const lang = chosenLanguage(request) || 'fr', tr = planTr(lang), day = n => new Date(Date.now() + n * PLAN_DAY).toISOString().slice(0, 10);
-  const content = kind === 'couple' ? { items: planCoupleDemo(tr, day), dates: { mairie: day(200), eglise: day(200), soiree: day(200) }, names: tr('Merveille et Jonathan') } : { items: planDemoItems(tr), dates: { fian: day(40), dot: day(110) }, names: '' };
-  return payPage(planPageHtml({ lang, kind, content: { ...content, trash: [] } }));
+  const items = kind === 'couple' ? planCoupleDemo(tr, day) : planDemoItems(tr);
+  const files = items.filter(x => x.l === 'pro' && x.s !== 'idee').map((x, i) => ({ id: 'document-' + i, i: x.id, k: x.g ? 'contrat' : 'devis', n: `${tr(PLAN_FILE_KINDS[x.g ? 'contrat' : 'devis'])} ${x.n}.pdf`, s: 184000 + i * 21000, at: day(-20 + i), x: '' }));
+  const content = kind === 'couple' ? { items, files, dates: { mairie: day(200), eglise: day(200), soiree: day(200) }, names: tr('Merveille et Jonathan') } : { items, dates: { fian: day(40), dot: day(110) }, names: '' };
+  return payPage(planPageHtml({ lang, kind, content: { files: [], ...content, trash: [] } }));
 }
 
 // /boutique, /boutique/essai, /boutique/essai/couple, /boutique/merci, /boutique/lien
@@ -377,19 +395,63 @@ export async function shopRoute(request, env, url, ctx) {
   return path === '/boutique' ? planOrder(request, env, url) : planLost(request, env, url, ctx);
 }
 
-// /planner/<lien>, /planner/<lien>/api, /planner/<lien>/copie.csv
+// /planner/<lien>, /planner/<lien>/api, /planner/<lien>/copie.csv, /planner/<lien>/fichiers (envoi), /planner/<lien>/fichiers/<id> (lecture)
 export async function plannerRoute(request, env, url) {
-  const match = /^\/planner\/([A-Za-z0-9_-]{32})(\/api|\/copie\.csv)?\/?$/.exec(url.pathname), api = match?.[2] === '/api';
+  const match = /^\/planner\/([A-Za-z0-9_-]{32})(\/api|\/copie\.csv|\/fichiers(?:\/([a-f0-9-]{36}))?)?\/?$/.exec(url.pathname), api = match?.[2] === '/api' || (match?.[2] === '/fichiers' && request.method !== 'GET');
   const row = match && env.DB ? await env.DB.prepare('SELECT * FROM planners WHERE token = ?').bind(match[1]).first() : null;
   if (!row || row.status !== 'active') {
     if (api) return payJson({ error: 'Ce lien ne marche plus.' }, 404);
     if (row?.status === 'refunded') return payPage(planNote('Planner fermé', 'Ce planner a été remboursé, il n’est plus accessible.', '/contact', 'Nous écrire'), 410);
     return payPage(planNote('Ce lien ne marche pas', 'Il a peut-être été remplacé ou mal copié. Ouvrez le dernier lien reçu par email, ou redemandez-le.', plannerVisible(env) ? '/boutique#lien' : '/contact', plannerVisible(env) ? 'Recevoir mon lien' : 'Nous écrire'), 404);
   }
+  if (match[2]?.startsWith('/fichiers')) return match[3] ? planFileRead(request, env, row, match[3]) : planFileAdd(request, env, url, row);
   if (api) return planApi(request, env, url, row);
   if (request.method !== 'GET') return new Response(null, { status: request.method === 'HEAD' ? 200 : 405, headers: payHeaders });
   if (match[2]) return planCopy(env, row, chosenLanguage(request) || 'fr');
-  return payPage(planPageHtml({ lang: chosenLanguage(request) || 'fr', kind: row.kind, row, content: await planContent(env, row) }));
+  return payPage(planPageHtml({ lang: chosenLanguage(request) || 'fr', kind: row.kind, row, content: await planContent(env, row), files: Boolean(env.BUCKET) }));
+}
+// Type du fichier d'après son contenu, jamais d'après ce qu'annonce le navigateur.
+function planFileType(bytes) {
+  const str = (a, b) => String.fromCharCode(...bytes.slice(a, b));
+  if (str(0, 1024).includes('%PDF-')) return 'application/pdf';
+  if (bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255) return 'image/jpeg';
+  if (bytes[0] === 137 && str(1, 8) === 'PNG\r\n\x1a\n') return 'image/png';
+  return str(0, 4) === 'RIFF' && str(8, 12) === 'WEBP' ? 'image/webp' : '';
+}
+// Envoi d'un document : PUT /planner/<lien>/fichiers?ligne=<prestataire>&type=<type>&nom=<nom>, le fichier dans le corps.
+async function planFileAdd(request, env, url, row) {
+  if (request.method !== 'PUT' || row.kind !== 'couple') return payJson({ error: 'Méthode non autorisée.' }, 405);
+  if (request.headers.get('Origin') !== url.origin) return payJson({ error: 'Origine non autorisée.' }, 403);
+  if (!env.BUCKET) return payJson({ error: 'L’ajout de documents est momentanément indisponible.' }, 503);
+  if (Number(request.headers.get('Content-Length')) > PLAN_FILE_MAX) return payJson({ error: 'Ce document dépasse 10 Mo.' }, 413);
+  const item = url.searchParams.get('ligne') || '', kind = url.searchParams.get('type') || '';
+  const name = (url.searchParams.get('nom') || '').replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069/\\]/g, '').trim().slice(-120) || 'document';
+  if (!Object.hasOwn(PLAN_FILE_KINDS, kind)) return payJson({ error: 'Requête invalide.' }, 400);
+  try {
+    if (!await env.DB.prepare("SELECT 1 FROM planner_items WHERE planner_id = ? AND id = ? AND list = 'pro' AND deleted_at IS NULL").bind(row.id, item).first()) return payJson({ error: 'Ce prestataire n’existe plus.' }, 404);
+    const bytes = new Uint8Array(await request.arrayBuffer());
+    if (bytes.length > PLAN_FILE_MAX) return payJson({ error: 'Ce document dépasse 10 Mo.' }, 413);
+    const type = planFileType(bytes);
+    if (!type) return payJson({ error: 'Choisissez un PDF ou une photo (JPG, PNG, WebP).' }, 415);
+    // La corbeille compte double de place au plus : elle se vide après 30 jours.
+    const used = await env.DB.prepare('SELECT COUNT(*) AS n, COALESCE(SUM(size), 0) AS total, COALESCE(SUM(CASE WHEN deleted_at IS NULL THEN size ELSE 0 END), 0) AS kept, COALESCE(SUM(deleted_at IS NULL), 0) AS active FROM planner_files WHERE planner_id = ?').bind(row.id).first();
+    if (used.active >= PLAN_FILES_COUNT || used.n >= 2 * PLAN_FILES_COUNT || used.kept + bytes.length > PLAN_FILES_MAX || used.total + bytes.length > 2 * PLAN_FILES_MAX) return payJson({ error: 'Votre espace de documents est plein. Retirez ceux dont vous n’avez plus besoin.' }, 409);
+    const id = crypto.randomUUID(), key = planFileKey(row.id, id), now = new Date().toISOString();
+    await env.BUCKET.put(key, bytes, { httpMetadata: { contentType: type } });
+    try {
+      await env.DB.prepare('INSERT INTO planner_files (planner_id, id, item_id, kind, name, type, size, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').bind(row.id, id, item, kind, name, type, bytes.length, now).run();
+    } catch (error) { await env.BUCKET.delete(key); throw error; }
+    return payJson({ file: { id, i: item, k: kind, n: name, s: bytes.length, at: now, x: '' } });
+  } catch {
+    return payJson({ error: 'Le document n’a pas pu être enregistré. Réessayez.' }, 503);
+  }
+}
+async function planFileRead(request, env, row, id) {
+  if (request.method !== 'GET') return payJson({ error: 'Méthode non autorisée.' }, 405);
+  const file = await env.DB.prepare('SELECT name, type FROM planner_files WHERE planner_id = ? AND id = ? AND deleted_at IS NULL').bind(row.id, id).first();
+  const object = file && env.BUCKET ? await env.BUCKET.get(planFileKey(row.id, id)) : null;
+  if (!object) return payPage(planNote('Document introuvable', 'Il a peut-être été retiré. Regardez dans la corbeille, dans « Mes données ».', `/planner/${row.token}#donnees`, 'Retour au planner'), 404);
+  return new Response(object.body, { headers: { ...payHeaders, 'Content-Type': file.type, 'X-Content-Type-Options': 'nosniff', 'Cross-Origin-Resource-Policy': 'same-origin', 'Referrer-Policy': 'no-referrer', 'Content-Disposition': `inline; filename*=UTF-8''${encodeURIComponent(file.name.toWellFormed()).replace(/['()*]/g, c => '%' + c.charCodeAt(0).toString(16))}` } });
 }
 async function planApi(request, env, url, row) {
   // Dernière visite, notée une fois par jour : c'est elle qui repousse la suppression.
@@ -423,6 +485,12 @@ async function planApi(request, env, url, row) {
         else await env.DB.prepare('UPDATE planners SET dates = ?, last_date = ?, names = ? WHERE id = ?').bind(JSON.stringify(dates), Object.values(dates).sort().at(-1), names.trim(), row.id).run();
         continue;
       }
+      // Document retiré ou remis : le fichier reste dans la corbeille 30 jours.
+      if (op?.op === 'file') {
+        const done = typeof op.id === 'string' && await env.DB.prepare('UPDATE planner_files SET deleted_at = ? WHERE planner_id = ? AND id = ?').bind(op.gone ? now : null, row.id, op.id).run();
+        if (!done || !payChanges(done)) refused.push(String(op.id || '').slice(0, 40));
+        continue;
+      }
       const valid = ['save', 'delete'].includes(op?.op) && typeof op.id === 'string' && /^[a-z0-9-]{4,40}$/.test(op.id) && PLANS[row.kind].lists.includes(op.l) && (!known || known.has(op.id));
       const d = valid && planClean(row.kind, op.l, op.d);
       if (d) rows.push({ id: op.id, l: op.l, d, deleted: op.op === 'delete' ? now : null }); else refused.push(String(op?.id || '').slice(0, 40));
@@ -436,7 +504,7 @@ async function planApi(request, env, url, row) {
 }
 // Copie à télécharger (tableur). Une cellule qui commence par = + - @ est neutralisée (formules).
 async function planCopy(env, row, lang) {
-  const tr = planTr(lang), { items } = await planItems(env, row.id), of = l => items.filter(x => x.l === l);
+  const tr = planTr(lang), { items, files } = await planContent(env, row), of = l => items.filter(x => x.l === l);
   const cell = value => { let v = typeof value === 'number' ? (lang === 'en' ? String(value) : String(value).replace('.', ',')) : String(value ?? ''); if (/^[=+\-@\t\r]/.test(v)) v = "'" + v; return /[";\n\r]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
   const state = { todo: 'À acheter', ok: 'Acheté', given: 'Remis' }, money = { todo: 'À préparer', ok: 'Prêt', given: 'Remis' }, step = { fian: 'Fiançailles', dot: 'Dot', mairie: 'Mairie', eglise: 'Église', soiree: 'Soirée' };
   const dates = planDates(row), couple = row.kind === 'couple', who = { couple: 'Les deux', lui: 'Lui', elle: 'Elle' }, booking = { idee: 'À contacter', devis: 'Devis demandé', ok: 'Réservé' }, side = { elle: 'Côté de la mariée', lui: 'Côté du marié', couple: 'Invités du couple' }, reply = { attente: 'En attente', oui: 'Confirmé', non: 'Ne vient pas' };
@@ -445,7 +513,7 @@ async function planCopy(env, row, lang) {
   const lines = [
     ...table('Mes dates', ['Étape', 'Date'], Object.entries(dates).map(([k, v]) => [tr(step[k]), v])),
     ...(couple ? [
-      ...table('Les prestataires', ['Métier', 'Nom', 'Téléphone', 'Où en est-on', 'Contrat signé', 'Prix total (€)', 'Déjà payé (€)', 'Solde à payer avant le', 'Heure d’arrivée'], of('pro').map(x => [tr(x.j), x.n, x.t, tr(booking[x.s]), x.g ? tr('Oui') : '', x.e, x.p, x.d, x.h])),
+      ...table('Les prestataires', ['Métier', 'Nom', 'Personne à contacter', 'Téléphone', 'Email', 'Adresse', 'Où en est-on', 'Contrat signé', 'Prix total (€)', 'Déjà payé (€)', 'Solde à payer avant le', 'Heure d’arrivée', 'Documents', 'Notes'], of('pro').map(x => [tr(x.j), x.n, x.ct, x.t, x.m, x.ad, tr(booking[x.s]), x.g ? tr('Oui') : '', x.e, x.p, x.d, x.h, files.filter(f => f.i === x.id && !f.x).map(f => `${tr(PLAN_FILE_KINDS[f.k])} (${f.at.slice(0, 10)}) ${f.n}`).join('\n'), x.no])),
       ...table('Le déroulé du jour J', ['Partie', 'Heure', 'Moment', 'Qui s’en occupe'], Object.keys(planMoments).flatMap(g => of('run').filter(x => x.g === g).sort((a, b) => ((a.h < '06' ? '2' : '1') + a.h).localeCompare((b.h < '06' ? '2' : '1') + b.h))).map(x => [tr(planMoments[x.g]), x.h, x.n, x.w])),
       ...table('Les invités', ['Côté', 'Nom du groupe ou de la famille', 'Personnes', 'Réponse', 'Tables'], of('inv').map(x => [tr(side[x.s]), x.n, x.nb, tr(reply[x.r]), x.tb])),
     ] : table('La liste de la dot', ['Partie', 'Article', 'Quantité', 'Taille, pointure', 'Qui s’en charge', 'Prix prévu (€)', 'Prix payé (€)', 'En argent', 'Où en est-on', 'À discuter'], of('dot').map(x => [tr(planGroups[x.g]), x.n, x.q, x.z, x.w, x.e, x.p, x.m ? tr('Oui') : '', tr((x.m ? money : state)[x.s]), x.x ? tr('Oui') : '']))),
@@ -467,6 +535,12 @@ export async function planCron(env, origin = SITE_ORIGIN, now = Date.now()) {
   for (const id of new Set(unsent.map(r => r.order_id))) if (await planSendReady(env, unsent.filter(r => r.order_id === id), origin)) done.mails++;
   await env.DB.prepare("DELETE FROM planners WHERE status = 'pending' AND created_at < ?").bind(ago(7)).run();
   done.bin = payChanges(await env.DB.prepare('DELETE FROM planner_items WHERE deleted_at < ?').bind(ago(PLAN_BIN_DAYS)).run());
+  // Documents retirés depuis 30 jours, ou dont le prestataire a quitté la corbeille.
+  const { results: files } = env.BUCKET ? await env.DB.prepare('SELECT planner_id, id FROM planner_files AS f WHERE deleted_at < ? OR NOT EXISTS (SELECT 1 FROM planner_items WHERE planner_id = f.planner_id AND id = f.item_id) LIMIT 200').bind(ago(PLAN_BIN_DAYS)).all() : { results: [] };
+  if (files.length) {
+    await env.BUCKET.delete(files.map(f => planFileKey(f.planner_id, f.id)));
+    await env.DB.prepare("DELETE FROM planner_files WHERE EXISTS (SELECT 1 FROM json_each(?) WHERE json_extract(value, '$[0]') = planner_files.planner_id AND json_extract(value, '$[1]') = planner_files.id)").bind(JSON.stringify(files.map(f => [f.planner_id, f.id]))).run();
+  }
   const { results: refunded } = await env.DB.prepare("SELECT id FROM planners WHERE status = 'refunded' AND closed_at < ? AND email != '' LIMIT 50").bind(ago(30)).all();
   for (const row of refunded) await planErase(env, row.id, 'refunded');
   const limit = ago(PLAN_KEEP_DAYS - PLAN_WARN_DAYS), day = limit.slice(0, 10);

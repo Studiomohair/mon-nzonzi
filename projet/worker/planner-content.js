@@ -95,7 +95,7 @@ export function planCoupleDemo(tr, day) {
     ['Salle', 'Espace Les Tilleuls', 2800, 1000, 'ok', day(170), '06 00 00 00 01', true, '10:00'], ['Traiteur', 'Saveurs du Fleuve', 4200, 1200, 'ok', day(186), '06 00 00 00 02', true, '16:00'],
     ['DJ', 'DJ Mokonzi', 700, 0, 'devis', '', '06 00 00 00 03', false, ''], ['DJ', 'Ambiance 243', 850, 0, 'devis', '', '06 00 00 00 04', false, ''], ['Photo', 'Studio Lumière', 1200, 0, 'devis', '', '06 00 00 00 05', false, ''],
     ['Décoration', 'Maison Liputa', 900, 300, 'ok', day(191), '06 00 00 00 06', false, '13:00'], ['Chorale', '', 200, 0, 'idee', '', '', false, ''], ['Gâteau', '', 350, 0, 'idee', '', '', false, ''],
-  ]) add('pro', { n, j, e, p, s, d, t, g, h });
+  ]) add('pro', { n, j, e, p, s, d, t, m: n ? `contact@${n.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.example` : '', g, h });
   for (const { h, g, n, w } of planRun) add('run', { h, g, n: tr(n), w: w && tr(w) });
   for (const [n, f, k] of [['Grâce', 'Témoin de la mariée', true], ['Kevin', 'Témoin du marié', true], ['Les amies de Merveille', 'Demoiselles d’honneur, 5 robes', false], ['Les amis de Jonathan', 'Garçons d’honneur, 5 tenues', false], ['Sarah', 'Coordinatrice du jour J', true], ['Tante Bibiche', 'Enveloppes et cadeaux', false]]) add('team', { n: tr(n), f: tr(f), k });
   for (const [n, s, nb, r, tb] of [['Famille maternelle de Merveille', 'elle', 32, 'oui', '1 - 4'], ['Famille paternelle de Merveille', 'elle', 28, 'attente', ''], ['Famille maternelle de Jonathan', 'lui', 24, 'oui', '5 - 7'], ['Famille paternelle de Jonathan', 'lui', 30, 'attente', ''], ['Amis du couple', 'couple', 40, 'oui', '12 - 16'], ['Église et collègues', 'couple', 18, 'attente', '']]) add('inv', { n: tr(n), s, nb, r, tb });
@@ -114,7 +114,8 @@ export const planCoupleGuide = [
     ['ol', ['Prenez rendez-vous tôt, avant de payer la salle : la date dépend aussi de l’église.', 'Demandez les papiers à fournir et les rencontres de préparation prévues.', 'Choisissez les lectures, les chants et la chorale.', 'Réglez les entrées : qui accompagne qui, et sur quelle musique.', 'Demandez ce qui est permis pour les photos, les fleurs et la danse à la sortie.']],
     ['p', 'Pas de cérémonie religieuse ? Laissez la date vide et supprimez les tâches de l’église.']]],
   ['Que vérifier avant de réserver un prestataire ?', [
-    ['ul', ['Un devis écrit, avec la date, les horaires et le prix total.', 'Ce qui est compris : installation, transport, heures en plus.', 'Les conditions si vous annulez, ou s’il annule.', '<strong>Arrhes ou acompte ?</strong> Avec des arrhes, vous pouvez annuler en les perdant. Un acompte vous engage à payer la suite.', 'Un reçu pour chaque paiement, même en espèces.']]]],
+    ['ul', ['Un devis écrit, avec la date, les horaires et le prix total.', 'Ce qui est compris : installation, transport, heures en plus.', 'Les conditions si vous annulez, ou s’il annule.', '<strong>Arrhes ou acompte ?</strong> Avec des arrhes, vous pouvez annuler en les perdant. Un acompte vous engage à payer la suite.', 'Un reçu pour chaque paiement, même en espèces.']],
+    ['p', 'Rangez le devis et le contrat signés dans la fiche du prestataire. En cas de désaccord, vous retrouvez ce qui a été promis, et à quel prix.']]],
   ['Comment se passe une soirée congolaise ?', [
     ['ol', ['Accueil des invités, avec musique.', 'Entrée des parents, puis du cortège, souvent en danse.', 'Entrée des mariés.', 'Repas et discours des familles.', 'Ouverture du bal.', 'Changement de tenue et deuxième entrée.', 'Remise des cadeaux, gâteau, puis piste ouverte.']],
     ['p', 'Prévoyez de la marge : une entrée dansée dure souvent plus longtemps que prévu.']]],

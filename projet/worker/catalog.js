@@ -1967,6 +1967,7 @@ function plannerTerms(env) {
     <li><strong>Durée</strong> : le planner reste accessible au moins un an après votre dernière cérémonie et après votre dernière visite. Nous vous écrivons 30 jours avant de le supprimer.</li>
     <li><strong>Garantie</strong> : si le planner ne marche pas, écrivez à ${contactLink()}. Vous bénéficiez de la garantie légale de conformité des contenus et services numériques : nous corrigeons le problème ou, si ce n’est pas possible, nous vous remboursons.</li>
     <li><strong>Contenu</strong> : les articles, les prix et le guide sont des repères. Chaque famille a ses usages, et la liste remise par la famille passe toujours en premier. Pour la mairie et l’église, vérifiez les démarches auprès d’elles.</li>
+    <li><strong>Documents</strong> : le planner couple garde vos devis et vos contrats (PDF ou photo, 10 Mo par document, 200 Mo en tout). Gardez aussi vos originaux. Vos contrats vous lient à vos prestataires, Mon Nzonzi n’y intervient pas.</li>
   </ul>`;
 }
 export const PAYMENT_RULES = {
@@ -2165,7 +2166,7 @@ ${legalInfo.publisher ? `    <dt>Entrepreneur</dt><dd>${escapeHtml(legalInfo.pub
     <li><strong>Nzonzi</strong> : email de connexion, prénom, nom, email et téléphone de contact, ville, région, langues, présentation, prestations, tarif, conditions, ethnie (facultative) et photo (facultative). Elles servent à créer, vérifier et publier votre fiche.</li>
     <li><strong>Avis</strong> : si une famille donne son avis, nous conservons sa note, son commentaire, le nom affiché qu’elle a choisi, son email et la date de la cérémonie. L’email sert uniquement à l’inviter à donner son avis et à la prévenir si l’avis n’est pas publié ; il n’est jamais affiché.</li>
     <li><strong>Formulaire « Contactez-nous »</strong> : nom, email, téléphone (facultatif), motif et message. Ils nous sont envoyés par email pour vous répondre et ne sont pas enregistrés sur le site.</li>
-    ${plannerVisible(env) ? '<li><strong>Planners</strong> : votre email d’achat, et ce que vous écrivez dans votre planner (dates, listes, prénoms, tailles, téléphones, invités, budget). Ces informations servent uniquement à faire marcher votre planner (exécution du contrat, article 6.1.b du RGPD). L’équipe Mon Nzonzi voit les ventes, pas le contenu des planners. Demandez l’accord de vos proches avant de noter leurs informations.</li>' : ''}
+    ${plannerVisible(env) ? '<li><strong>Planners</strong> : votre email d’achat, et ce que vous écrivez dans votre planner (dates, listes, prénoms, tailles, téléphones, invités, budget, devis et contrats ajoutés). Ces informations servent uniquement à faire marcher votre planner (exécution du contrat, article 6.1.b du RGPD). L’équipe Mon Nzonzi voit les ventes, pas le contenu des planners. Demandez l’accord de vos proches avant de noter leurs informations.</li>' : ''}
     <li><strong>Langue</strong> : si vous consultez le site dans une autre langue que le français, nous gardons ce choix avec votre adresse email pour vous écrire dans cette langue.</li>
     <li><strong>Données techniques</strong> : adresse IP et journaux techniques, utilisés pour la sécurité du site et contre les envois abusifs. L’adresse IP liée à une demande est conservée sous une forme non lisible (empreinte).</li>
   </ul>

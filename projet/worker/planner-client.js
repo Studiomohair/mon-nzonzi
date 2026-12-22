@@ -24,11 +24,12 @@
   const LISTS = { tasks: 'Tâche', dot: 'Article', team: 'Personne', bud: 'Dépense', cot: 'Cotisation', pro: 'Prestataire', run: 'Moment', inv: 'Invités' };
   const WHO = { couple: 'Les deux', lui: 'Lui', elle: 'Elle' };
   const PRO_STATES = { idee: 'À contacter', devis: 'Devis demandé', ok: 'Réservé' };
+  const FILE_KINDS = { devis: 'Devis', signe: 'Devis signé', contrat: 'Contrat signé', recu: 'Facture ou reçu', autre: 'Autre document' };
   const REPLIES = { attente: 'En attente', oui: 'Confirmé', non: 'Ne vient pas' };
   const SIDES = { elle: 'Côté de la mariée', lui: 'Côté du marié', couple: 'Invités du couple' };
   const nameOf = x => x.n || t(x.j || '');
 
-  let state = { items: boot.items, trash: boot.trash, dates: boot.dates, names: boot.names };
+  let state = { items: boot.items, trash: boot.trash, dates: boot.dates, names: boot.names, files: boot.files || [] };
   let taskFilter = 'tous', dotFilter = 'tous', proFilter = 'tous', editing = null, toastTimer;
 
   // ——— Enregistrement ———
@@ -39,6 +40,7 @@
   function apply(op) {
     const index = state.items.findIndex(x => x.id === op.id);
     if (op.op === 'dates') { state.dates = op.dates; state.names = op.names; }
+    else if (op.op === 'file') { const f = state.files.find(x => x.id === op.id); if (f) f.x = op.gone ? new Date().toISOString() : ''; }
     else if (op.op === 'save') { const row = { id: op.id, l: op.l, ...op.d }; if (index < 0) state.items.push(row); else state.items[index] = row; state.trash = state.trash.filter(x => x.id !== op.id); }
     else if (op.op === 'delete' && index >= 0) { state.items.splice(index, 1); state.trash.unshift({ id: op.id, l: op.l, ...op.d, at: new Date().toISOString() }); }
   }
@@ -46,7 +48,7 @@
     for (const op of ops) {
       apply(op);
       if (DEMO) continue;
-      const key = op.op === 'dates' ? 'dates' : op.id;
+      const key = op.op === 'dates' ? 'dates' : (op.op === 'file' ? 'file-' : '') + op.id;
       // Une seule opération en attente par ligne : la dernière. Chacune porte toute la ligne, une suppression aussi
       // (la corbeille la retrouve même si la ligne n'était pas encore partie). Remettre une ligne = l'enregistrer à nouveau.
       pending.delete(key); pending.set(key, op);
@@ -88,7 +90,7 @@
       if (!response.ok) return;
       const data = await response.json();
       if (before !== changes || pending.size) return;
-      const next = { items: data.items, trash: data.trash, dates: data.dates, names: data.names };
+      const next = { items: data.items, trash: data.trash, dates: data.dates, names: data.names, files: data.files };
       if (JSON.stringify(next) !== JSON.stringify(state)) { state = next; if (!$('plan-dialog').open) draw(); else redraw = true; }
     } catch {}
   }
@@ -140,8 +142,12 @@
   const dotLine = x => `<li class="${bought(x) ? 'done' : ''}">${tick(x, bought(x), x.m ? t('prêt') : t('acheté'))}<div><b>${esc(x.n)}</b><small>${[x.q && esc(x.q), x.z && t('taille {x}', { x: esc(x.z) }), x.w && t('par {x}', { x: esc(x.w) })].filter(Boolean).join(' · ')}</small>${x.m ? `<span class="pl-tag money">${t('En argent')}</span> ` : ''}${x.x ? `<span class="pl-tag strong">${t('À discuter avec le nzonzi')}</span>` : ''}${x.s === 'given' ? `<span class="pl-tag">${t('Remis')}</span>` : ''}</div>${edit(x, eur(bought(x) ? x.p || x.e : x.e))}</li>`;
 
   const teamLine = x => `<li>${tick(x, x.k, t('confirmé'))}<div><b>${esc(x.n)}</b><small>${[x.f && esc(x.f), x.k ? t('confirmé') : t('à confirmer')].filter(Boolean).join(' · ')}</small></div>${edit(x)}</li>`;
+  const docs = id => state.files.filter(f => f.i === id && !f.x);
+  const size = bytes => new Intl.NumberFormat(LOCALE, bytes < 1e6 ? { style: 'unit', unit: 'kilobyte', maximumFractionDigits: 0 } : { style: 'unit', unit: 'megabyte', maximumFractionDigits: 1 }).format(Math.max(1, bytes / (bytes < 1e6 ? 1e3 : 1e6)));
+  const phone = x => /^[+\d][\d ().-]{5,}$/.test(x.t || '') ? `<a href="tel:${x.t.replace(/[^+\d]/g, '')}">${esc(x.t)}</a>` : '';
+  const email = x => /^[^\s@<>"'?&]+@[^\s@<>"'?&]+\.[^\s@<>"'?&]+$/.test(x.m || '') ? `<a href="mailto:${esc(x.m)}">${esc(x.m)}</a>` : '';
   const tag = (text, kind = '') => `<span class="pl-tag ${kind}">${text}</span>`;
-  const proLine = x => `<li class="wide"><div><b>${esc(nameOf(x))}</b><small>${[x.h && t('arrive à {x}', { x: x.h }), booked(x) && t('{x} payés sur {y}', { x: eur(x.p), y: eur(x.e) }), booked(x) && rest(x) && (x.d ? t('{x} à régler avant le {y}', { x: eur(rest(x)), y: short(x.d) }) : t('{x} à régler', { x: eur(rest(x)) }))].filter(Boolean).join(' · ')}</small>${tag(booked(x) && x.e && !rest(x) ? t('Soldé') : t(PRO_STATES[x.s]), booked(x) ? 'money' : '')} ${booked(x) ? tag(x.g ? t('Contrat signé') : t('Contrat à signer'), x.g ? '' : 'strong') : ''}${/^[+\d][\d ().-]{5,}$/.test(x.t) ? `<div><a class="pl-tel" href="tel:${x.t.replace(/[^+\d]/g, '')}">${esc(x.t)}</a></div>` : ''}</div>${edit(x, x.e ? eur(x.e) : '')}</li>`;
+  const proLine = x => `<li class="wide"><div><b>${esc(nameOf(x))}</b><small>${[x.h && t('arrive à {x}', { x: x.h }), booked(x) && t('{x} payés sur {y}', { x: eur(x.p), y: eur(x.e) }), booked(x) && rest(x) && (x.d ? t('{x} à régler avant le {y}', { x: eur(rest(x)), y: short(x.d) }) : t('{x} à régler', { x: eur(rest(x)) }))].filter(Boolean).join(' · ')}</small>${tag(booked(x) && x.e && !rest(x) ? t('Soldé') : t(PRO_STATES[x.s]), booked(x) ? 'money' : '')} ${booked(x) ? tag(x.g ? t('Contrat signé') : t('Contrat à signer'), x.g ? '' : 'strong') : ''}<div class="pl-links">${phone(x)}<button type="button" data-sheet="${x.id}">${docs(x.id).length ? t('Fiche et documents ({n})', { n: docs(x.id).length }) : t('Fiche et documents')}</button></div></div>${edit(x, x.e ? eur(x.e) : '')}</li>`;
   const payLine = x => `<li class="wide"><div><b>${esc(nameOf(x))}</b><small>${[x.n && t(x.j), x.d ? t('avant le {x}', { x: long(x.d) }) : t('date à noter')].filter(Boolean).join(' · ')}</small>${x.d && days(x.d) < 0 ? tag(t('En retard'), 'strong') : ''}</div>${edit(x, eur(rest(x)))}</li>`;
   const eventSteps = () => { const next = nextEvent(); return `<div class="pl-steps${COUPLE ? ' three' : ''}">${Object.keys(EVENTS).map(k => `<button type="button" class="${next && state.dates[k] === state.dates[next] ? 'next' : ''}" data-dates><b>${t(EVENTS[k])}</b><span>${long(state.dates[k])}</span></button>`).join('')}</div>`; };
   const copyButton = button('data-copy aria-describedby="pl-copy-note"', t('Copier pour WhatsApp') + ' *', true);
@@ -157,9 +163,9 @@
     },
     prestataires() {
       const all = list('pro'), ok = all.filter(booked);
-      const filters = { tous: [t('Tous'), () => true], ok: [t('Réservés'), booked], devis: [t('Devis'), x => x.s === 'devis'], idee: [t('À contacter'), x => x.s === 'idee'] };
+      const filters = { tous: [t('Tous'), () => true], ok: [t('Réservés'), booked], devis: [t('Devis'), x => x.s === 'devis'], idee: [t('À contacter'), x => x.s === 'idee'], docs: [t('Avec documents'), x => docs(x.id).length] };
       const shown = all.filter(filters[proFilter][1]);
-      return heading(t('Les prestataires'), t('Devis, contrat, acompte, solde et contact de chacun. Notez plusieurs devis pour un même métier afin de comparer.'), button('data-add="pro"', t('Ajouter un prestataire')) + button('data-model="pro"', t('Métiers courants'), true))
+      return heading(t('Les prestataires'), t('Une fiche par prestataire : ses coordonnées, le devis, le contrat signé et les paiements, au même endroit. Notez plusieurs devis pour un même métier afin de comparer.'), button('data-add="pro"', t('Ajouter un prestataire')) + button('data-model="pro"', t('Métiers courants'), true))
         + (all.length ? `<div class="pl-card">${figures([[eur(sum(ok, x => x.e)), t('réservés')], [eur(sum(all, x => x.p)), t('déjà payés')], [eur(sum(ok, rest)), t('encore à payer')]])}</div>` + chips('pro-filter', proFilter, Object.entries(filters).map(([k, [label, test]]) => [k, `${label} (${all.filter(test).length})`]))
           + `<div class="pl-two">${proFilter === 'tous' && payments().length ? card(t('Paiements à venir'), payments(), payLine) : ''}${boot.trades.map(j => { const r = shown.filter(x => x.j === j); return r.length ? card(t(j), r, proLine, r.length > 1 ? t('{x} à comparer', { x: r.length }) : '') : ''; }).join('')}</div>${shown.length ? '' : none(t('Aucun prestataire ici.'))}`
           : `<div class="pl-card"><h3>${t('Pas encore de prestataire')}</h3><p class="pl-space">${t('Partez des métiers les plus courants, puis ajoutez vos devis.')}</p>${button('data-model="pro"', t('Choisir les métiers'))}</div>`);
@@ -228,8 +234,8 @@
     donnees() {
       if (DEMO) return heading(t('Mes données'), t('Dans la version complète, chaque changement est enregistré tout seul. Vous retrouvez ici la corbeille, votre copie à télécharger et votre lien personnel.'));
       return heading(t('Mes données'), t('Tout est enregistré au fur et à mesure. Une ligne supprimée reste 30 jours dans la corbeille.'))
-        + `<div class="pl-two"><div class="pl-card"><h3>${t('Garder une copie')}</h3><p class="pl-space">${t('Un fichier avec tout ce que vous avez noté. Il s’ouvre dans Excel ou Google Sheets.')}</p><div class="pl-row"><a class="btn" href="${boot.copy}" download>${t('Télécharger ma copie')}</a>${button('data-print', t('Imprimer la page ouverte'), true)}</div></div>
-        ${card(t('Corbeille'), state.trash, x => `<li class="wide"><div><b>${esc(nameOf(x))}</b><small>${t(LISTS[x.l])} · ${t('supprimé le {x}', { x: short(x.at.slice(0, 10)) })}</small></div><button type="button" class="pl-edit" data-restore="${x.id}"><small>${t('Remettre')}</small></button></li>`)}
+        + `<div class="pl-two"><div class="pl-card"><h3>${t('Garder une copie')}</h3><p class="pl-space">${t('Un fichier avec tout ce que vous avez noté. Il s’ouvre dans Excel ou Google Sheets.')}</p><div class="pl-row"><a class="btn" href="${boot.copy}" download>${t('Télécharger ma copie')}</a>${button('data-print', t('Imprimer la page ouverte'), true)}</div>${state.files.some(f => !f.x) ? `<p class="pl-space">${t('Vos devis et contrats se téléchargent à part, rangés par prestataire.')}</p>${button('data-zip=""', t('Télécharger tous les documents'), true)}` : ''}</div>
+        ${card(t('Corbeille'), [...state.trash, ...state.files.filter(f => f.x && state.items.some(x => x.id === f.i)).map(f => ({ ...f, file: true, at: f.x }))], x => x.file ? `<li class="wide"><div><b>${esc(x.n)}</b><small>${t(FILE_KINDS[x.k])} · ${t('supprimé le {x}', { x: short(x.at.slice(0, 10)) })}</small></div><button type="button" class="pl-edit" data-file-back="${x.id}"><small>${t('Remettre')}</small></button></li>` : `<li class="wide"><div><b>${esc(nameOf(x))}</b><small>${t(LISTS[x.l])} · ${t('supprimé le {x}', { x: short(x.at.slice(0, 10)) })}</small></div><button type="button" class="pl-edit" data-restore="${x.id}"><small>${t('Remettre')}</small></button></li>`)}
         <div class="pl-card"><h3>${t('Votre lien personnel')}</h3><p class="pl-space">${t('Toute personne qui a ce lien peut lire et modifier votre planner. S’il est tombé entre de mauvaises mains, changez-le : l’ancien ne marchera plus et le nouveau arrivera sur l’email de l’achat.')}</p>${button('data-rotate', t('Changer mon lien'), true)}</div>
         <div class="pl-card"><h3>${t('Combien de temps')}</h3><p class="pl-space">${t('Votre planner est gardé au moins un an après vos cérémonies. Avant de le supprimer, nous vous prévenons par email. Vous pouvez aussi tout effacer maintenant.')}</p>${button('data-destroy', t('Supprimer mon planner'), true)}</div></div>`;
     },
@@ -237,7 +243,7 @@
   function draw() {
     const hash = location.hash.slice(1), tab = TABS[hash] ? hash : 'accueil', next = nextEvent();
     const held = document.activeElement?.closest?.('#plan-view') && document.activeElement;
-    const mark = held && ['data-tick', 'data-edit', 'data-task-filter', 'data-dot-filter', 'data-pro-filter'].map(n => held.hasAttribute(n) && `[${n}="${held.getAttribute(n)}"]`).find(Boolean);
+    const mark = held && ['data-tick', 'data-edit', 'data-task-filter', 'data-dot-filter', 'data-pro-filter', 'data-sheet'].map(n => held.hasAttribute(n) && `[${n}="${held.getAttribute(n)}"]`).find(Boolean);
     const sameDay = Object.keys(EVENTS).filter(k => state.dates[k] === state.dates[next]).map(k => t(EVENTS[k])).join(', ');
     $('plan-title').textContent = COUPLE ? state.names || t('Notre mariage') : t('Ma dot');
     $('plan-next').textContent = next ? sameDay + ' · ' + long(state.dates[next]) : t('Choisissez vos dates');
@@ -269,7 +275,7 @@
   const TITLE = 'maxlength="160" required', MONEY = 'inputmode="decimal" maxlength="12"';
   const pairs = map => Object.entries(map).map(([k, l]) => [k, t(l)]);
   const FORMS = {
-    pro: { titles: ['Ajouter un prestataire', 'Modifier le prestataire'], blank: { n: '', j: 'Salle', t: '', e: 0, p: 0, s: 'idee', d: '', h: '', g: false }, html: x => pair(select('j', t('Métier'), boot.trades.map(j => [j, t(j)]), x.j), select('s', t('Où en est-on'), pairs(PRO_STATES), x.s)) + pair(input('n', t('Nom'), x.n, 'maxlength="160"'), input('t', t('Téléphone'), x.t, 'type="tel" maxlength="30"')) + pair(input('e', t('Prix total (€)'), x.e || '', MONEY), input('p', t('Déjà payé (€)'), x.p || '', MONEY)) + pair(input('d', t('Solde à payer avant le'), x.d, 'type="date"'), input('h', t('Heure d’arrivée'), x.h, 'type="time"')) + check('g', t('Contrat signé'), x.g) },
+    pro: { titles: ['Ajouter un prestataire', 'Modifier le prestataire'], blank: { n: '', j: 'Salle', t: '', m: '', ct: '', ad: '', no: '', e: 0, p: 0, s: 'idee', d: '', h: '', g: false }, html: x => pair(select('j', t('Métier'), boot.trades.map(j => [j, t(j)]), x.j), select('s', t('Où en est-on'), pairs(PRO_STATES), x.s)) + input('n', t('Nom'), x.n, 'maxlength="160"') + pair(input('t', t('Téléphone'), x.t, 'type="tel" maxlength="30"'), input('m', t('Email'), x.m, 'type="email" maxlength="200"')) + pair(input('ct', t('Personne à contacter'), x.ct, 'maxlength="120"'), input('ad', t('Adresse'), x.ad, 'maxlength="200"')) + pair(input('e', t('Prix total (€)'), x.e || '', MONEY), input('p', t('Déjà payé (€)'), x.p || '', MONEY)) + pair(input('d', t('Solde à payer avant le'), x.d, 'type="date"'), input('h', t('Heure d’arrivée'), x.h, 'type="time"')) + `<label class="field" for="pf-no"><span>${t('Notes')}</span><textarea id="pf-no" name="no" maxlength="2000">${esc(x.no)}</textarea></label>` + check('g', t('Contrat signé'), x.g) },
     run: { titles: ['Ajouter un moment', 'Modifier le moment'], blank: { n: '', h: '', g: 'soiree', w: '' }, html: x => input('n', t('Moment'), x.n, TITLE) + pair(input('h', t('Heure'), x.h, 'type="time" required'), select('g', t('Partie'), pairs(boot.moments), x.g)) + input('w', t('Qui s’en occupe'), x.w) },
     inv: { titles: ['Ajouter un groupe', 'Modifier le groupe'], blank: { n: '', s: 'couple', nb: 1, r: 'attente', tb: '' }, html: x => input('n', t('Nom du groupe ou de la famille'), x.n, TITLE) + pair(select('s', t('Côté'), pairs(SIDES), x.s), input('nb', t('Personnes'), x.nb, 'type="number" min="0" max="5000" step="1" required')) + pair(select('r', t('Réponse'), pairs(REPLIES), x.r), input('tb', t('Tables'), x.tb, 'maxlength="60"')) },
     tasks: { titles: ['Ajouter une tâche', 'Modifier la tâche'], blank: { n: '', c: FIRST, o: null, k: false, ...(COUPLE ? { w: 'couple' } : {}) }, html: x => input('n', t('Tâche'), x.n, TITLE) + pair(select('c', t('Étape'), Object.entries(EVENTS).map(([k, l]) => [k, t(l)]), x.c), input('day', t('À faire avant le'), due(x), 'type="date"')) + (COUPLE ? select('w', t('Pour qui'), pairs(WHO), x.w) : '') },
@@ -279,13 +285,91 @@
     cot: { titles: ['Ajouter une cotisation', 'Modifier la cotisation'], blank: { n: '', a: 0, k: false }, html: x => input('n', t('De la part de'), x.n, TITLE) + input('a', t('Montant (€)'), x.a || '', MONEY) },
   };
   const actions = (label, remove) => `<div class="pl-row"><button class="btn" type="submit">${label}</button>${button('data-close', t('Annuler'), true)}${remove ? button('data-delete', t('Supprimer'), true) : ''}</div>`;
-  function show(html) { $('plan-form').innerHTML = html; $('plan-dialog').showModal(); $('plan-dialog').scrollTop = 0; }
+  function show(html) { $('plan-form').innerHTML = html; if (!$('plan-dialog').open) $('plan-dialog').showModal(); $('plan-dialog').scrollTop = 0; }
   const title = text => `<h2 id="plan-dialog-title">${text}</h2>`;
   function openItem(l, id) {
     const x = id ? state.items.find(i => i.id === id) : FORMS[l].blank;
     if (!x) return;
     editing = { type: 'item', l, id };
     show(title(t(FORMS[l].titles[id ? 1 : 0])) + FORMS[l].html(x) + actions(t('Enregistrer'), id));
+  }
+  // Fiche d'un prestataire : coordonnées, paiements et documents au même endroit.
+  function openSheet(id, note = '') {
+    const x = state.items.find(i => i.id === id);
+    if (!x) return;
+    const top = editing?.type === 'sheet' && editing.id === id ? $('plan-dialog').scrollTop : 0;
+    editing = { type: 'sheet', id };
+    const own = docs(id), facts = [[t('Personne à contacter'), esc(x.ct)], [t('Téléphone'), phone(x) || esc(x.t)], [t('Email'), email(x) || esc(x.m)], [t('Adresse'), esc(x.ad)], [t('Prix'), x.e ? t('{x} payés sur {y}', { x: eur(x.p), y: eur(x.e) }) : ''], [t('Solde à payer avant le'), booked(x) && rest(x) && x.d ? long(x.d) : ''], [t('Notes'), esc(x.no)]].filter(([, value]) => value);
+    show(title(esc(nameOf(x))) + `<p>${x.n ? tag(t(x.j)) + ' ' : ''}${tag(t(PRO_STATES[x.s]), booked(x) ? 'money' : '')} ${x.g ? tag(t('Contrat signé')) : ''}</p>`
+      + (facts.length ? `<dl>${facts.map(([label, value]) => `<div><dt>${label}</dt><dd>${value}</dd></div>`).join('')}</dl>` : `<p>${t('Ajoutez son téléphone et son email avec « Modifier ».')}</p>`)
+      + `<h3>${t('Documents')}</h3>` + (own.length ? `<ul class="pl-docs">${own.map(f => { const href = f.url || (DEMO ? '' : boot.docs + '/' + f.id), label = t(FILE_KINDS[f.k]); return `<li><div>${href ? `<a href="${esc(href)}" target="_blank" rel="noopener">${label}</a>` : `<button type="button" class="open" data-fake>${label}</button>`}<small>${esc(f.n)} · ${size(f.s)} · ${t('ajouté le {x}', { x: long(f.at.slice(0, 10)) })}</small></div><button type="button" class="pl-edit" data-file-gone="${f.id}" aria-label="${esc(t('Retirer') + ' ' + f.n)}"><small>${t('Retirer')}</small></button></li>`; }).join('')}</ul>` : none(t('Aucun document pour le moment.'))) + `<p class="pl-error" role="alert">${esc(note)}</p>`
+      + (DEMO || boot.docs ? `<div class="pl-add">${select('kind', t('Type de document'), pairs(FILE_KINDS), booked(x) ? 'contrat' : 'devis')}<label class="btn"><span>${t('Ajouter un PDF ou une photo')}</span><input type="file" id="pf-file" multiple accept="application/pdf,image/jpeg,image/png,image/webp"></label><small>${t('10 Mo au plus par document. Le fichier est gardé tel quel, avec sa date d’ajout.')}</small></div>` : '')
+      + `<div class="pl-row">${button(`data-edit="${id}"`, t('Modifier'))}${own.length && !DEMO ? button(`data-zip="${id}"`, t('Télécharger le dossier'), true) : ''}${button('data-close', t('Fermer'), true)}</div>`);
+    $('plan-dialog').scrollTop = top;
+    if (note) $('plan-form').querySelector('.pl-error').scrollIntoView({ block: 'center' });
+  }
+  // Envoi des documents choisis, l'un après l'autre. Rien n'est gardé hors connexion : le message dit quoi refaire.
+  let uploading = false;
+  async function addFiles(id, kind, chosen) {
+    if (uploading || !chosen.length) return;
+    const label = $('pf-file').closest('.btn'), error = $('plan-form').querySelector('.pl-error');
+    uploading = true; label.setAttribute('aria-disabled', 'true'); error.textContent = '';
+    let note = '', added = 0;
+    for (const [index, file] of chosen.entries()) {
+      label.firstChild.textContent = chosen.length > 1 ? t('Envoi {x} sur {y}…', { x: index + 1, y: chosen.length }) : t('Envoi en cours…');
+      try {
+        if (file.size > 10 * 1024 * 1024) throw new Error(t('Ce document dépasse 10 Mo.'));
+        if (DEMO) state.files.push({ id: newId(), i: id, k: kind, n: file.name, s: file.size, at: iso(new Date()), x: '', url: URL.createObjectURL(file) });
+        else {
+          // Le prestataire doit être sur le serveur avant ses documents.
+          for (let tries = 0; pending.has(id) && tries < 20; tries++) { flush(); await new Promise(done => setTimeout(done, 250)); }
+          const response = await fetch(boot.docs + '?' + new URLSearchParams({ ligne: id, type: kind, nom: file.name }), { method: 'PUT', headers: { 'Content-Type': 'application/octet-stream' }, body: file });
+          const data = await response.json();
+          if (!response.ok) throw new Error(data.error);
+          if (!state.files.some(f => f.id === data.file.id)) state.files.push(data.file);
+        }
+        added++; changes++;
+      } catch (e) { note = file.name + ' : ' + (e instanceof TypeError || e instanceof SyntaxError || !e.message ? t('Le document n’est pas parti. Vérifiez votre connexion et recommencez.') : e.message); }
+    }
+    uploading = false;
+    const x = state.items.find(i => i.id === id);
+    if (added && x && !x.g && ['signe', 'contrat'].includes(kind)) commit([{ op: 'save', id, l: 'pro', d: { ...without(x), g: true } }]); else draw();
+    if (editing?.type === 'sheet' && editing.id === id) openSheet(id, note);
+    else if (note) say(note);
+    else if (added) say(t('Document ajouté'));
+  }
+  // Archive .zip faite dans le navigateur, sans compression : un dossier par prestataire.
+  const CRC = Uint32Array.from({ length: 256 }, (_, c) => { for (let k = 0; k < 8; k++) c = c >>> 1 ^ (c & 1 ? 0xEDB88320 : 0); return c; });
+  const crc = bytes => { let c = -1; for (let i = 0; i < bytes.length; i++) c = c >>> 8 ^ CRC[(c ^ bytes[i]) & 255]; return ~c >>> 0; };
+  async function zip(files) {
+    const parts = [], index = [], names = new Set(), clean = s => s.replace(/[\\/:*?"<>|]+/g, ' ').trim().slice(0, 80);
+    let offset = 0, indexSize = 0;
+    for (const f of files) {
+      const response = await fetch(boot.docs + '/' + f.id);
+      if (!response.ok) throw new Error();
+      const bytes = new Uint8Array(await response.arrayBuffer()), owner = state.items.find(x => x.id === f.i), when = at(f.at.slice(0, 10));
+      const base = clean([t(owner.j), owner.n].filter(Boolean).join(' - ')) + '/' + clean(t(FILE_KINDS[f.k])) + ' - ' + f.at.slice(0, 10), end = ' - ' + clean(f.n.slice(-60));
+      let name = base + end; for (let n = 2; names.has(name); n++) name = base + ' (' + n + ')' + end;
+      names.add(name);
+      const path = new TextEncoder().encode(name), common = new DataView(new ArrayBuffer(26));
+      [[20, 2], [0x800, 2], [0, 2], [12 << 11, 2], [when.getFullYear() - 1980 << 9 | when.getMonth() + 1 << 5 | when.getDate(), 2], [crc(bytes), 4], [bytes.length, 4], [bytes.length, 4], [path.length, 2], [0, 2]].reduce((at, [value, width]) => { common['setUint' + width * 8](at, value, true); return at + width; }, 0);
+      const tail = new DataView(new ArrayBuffer(14)); tail.setUint32(10, offset, true);
+      parts.push(new Uint8Array([80, 75, 3, 4]), common, path, bytes);
+      index.push(new Uint8Array([80, 75, 1, 2, 20, 0]), common, tail, path);
+      offset += 30 + path.length + bytes.length; indexSize += 46 + path.length;
+    }
+    const last = new DataView(new ArrayBuffer(22));
+    last.setUint32(0, 0x06054b50, true); last.setUint16(8, files.length, true); last.setUint16(10, files.length, true); last.setUint32(12, indexSize, true); last.setUint32(16, offset, true);
+    return new Blob([...parts, ...index, last], { type: 'application/zip' });
+  }
+  async function download(id, b) {
+    b.disabled = true;
+    try {
+      const url = URL.createObjectURL(await zip(state.files.filter(f => !f.x && (id ? f.i === id : state.items.some(x => x.id === f.i)))));
+      const link = Object.assign(document.createElement('a'), { href: url, download: t('documents-mariage') + '.zip' });
+      document.body.append(link); link.click(); link.remove(); setTimeout(() => URL.revokeObjectURL(url), 60000);
+    } catch { const text = t('Le téléchargement n’a pas marché. Vérifiez votre connexion et recommencez.'), box = $('plan-dialog').open && $('plan-form').querySelector('.pl-error'); if (box) box.textContent = text; else say(text); }
+    b.disabled = false;
   }
   function openDates() {
     editing = { type: 'dates' };
@@ -313,7 +397,7 @@
   }
   function openDestroy() {
     editing = { type: 'destroy' };
-    show(title(t('Supprimer mon planner')) + `<p>${t('Toutes vos listes seront effacées, sans retour possible. Téléchargez d’abord votre copie si vous voulez la garder.')}</p>` + input('email', t('Email de l’achat, pour confirmer'), '', 'type="email" required autocomplete="email" maxlength="200"') + actions(t('Tout effacer')) + '<p class="pl-error" role="alert"></p>');
+    show(title(t('Supprimer mon planner')) + `<p>${COUPLE ? t('Toutes vos listes et tous vos documents seront effacés, sans retour possible. Téléchargez-les d’abord si vous voulez les garder.') : t('Toutes vos listes seront effacées, sans retour possible. Téléchargez d’abord votre copie si vous voulez la garder.')}</p>` + input('email', t('Email de l’achat, pour confirmer'), '', 'type="email" required autocomplete="email" maxlength="200"') + actions(t('Tout effacer')) + '<p class="pl-error" role="alert"></p>');
   }
   const close = () => { $('plan-dialog').close(); };
   $('plan-dialog').addEventListener('close', () => { editing = null; if (redraw) { redraw = false; draw(); } });
@@ -322,6 +406,7 @@
 
   $('plan-form').addEventListener('submit', async event => {
     event.preventDefault();
+    if (editing.type === 'sheet') return;
     const form = new FormData(event.target), read = name => String(form.get(name) || '').trim(), { type, l, id } = editing;
     if (type === 'dates') { commit([{ op: 'dates', dates: Object.fromEntries(Object.keys(EVENTS).map(k => [k, read('date-' + k)])), names: read('names') }]); close(); return confirm(t('Dates enregistrées')); }
     if (type === 'model') {
@@ -346,7 +431,7 @@
     const current = id ? state.items.find(x => x.id === id) || FORMS[l].blank : FORMS[l].blank;
     const data = { ...without(current) };
     let message = t('Enregistré');
-    for (const key of ['n', 'c', 'g', 'q', 'z', 'w', 's', 'f', 'j', 't', 'd', 'h', 'r', 'tb']) if (form.has(key)) data[key] = read(key);
+    for (const key of ['n', 'c', 'g', 'q', 'z', 'w', 's', 'f', 'j', 't', 'd', 'h', 'r', 'tb', 'm', 'ct', 'ad', 'no']) if (form.has(key)) data[key] = read(key);
     for (const key of ['e', 'p', 'a']) if (form.has(key)) data[key] = num(read(key));
     if (!data.n && l !== 'pro') return;
     if (l === 'inv') data.nb = Math.min(5000, Math.round(num(read('nb'))));
@@ -357,7 +442,9 @@
       data.o = day && base ? Math.round((at(base) - at(day)) / 864e5) : id && !base ? current.o : null;
       if (day && !base) message = t('Enregistré. Fixez d’abord la date de cette étape pour garder l’échéance.');
     }
-    commit([{ op: 'save', id: id || newId(), l, d: data }]);
+    const saved = id || newId(), sheet = l === 'pro' && (!id || editing.sheet);
+    commit([{ op: 'save', id: saved, l, d: data }]);
+    if (sheet) return openSheet(saved);
     close();
     if (DEMO) say(t('C’est un exemple : rien n’est gardé après la fermeture de la page.')); else confirm(message);
   });
@@ -372,14 +459,20 @@
     }).join('');
   }
   $('plan-form').addEventListener('change', event => {
-    if (event.target.id === 'pf-m') $('pf-s').innerHTML = options(stateRows(event.target.checked), $('pf-s').value);
+    if (event.target.id === 'pf-file') return addFiles(editing.id, $('pf-kind').value, [...event.target.files]);
+    if (event.target.id === 'pf-m' && editing?.l === 'dot') $('pf-s').innerHTML = options(stateRows(event.target.checked), $('pf-s').value);
   });
   document.addEventListener('click', event => {
     const b = event.target.closest('.pl button, .pl-dialog button');
     if (!b) return;
     const a = b.dataset, item = id => state.items.find(x => x.id === id);
     if (a.tick) { const x = item(a.tick); if (x) commit([{ op: 'save', id: x.id, l: x.l, d: { ...without(x), ...(x.l === 'dot' ? { s: bought(x) ? 'todo' : 'ok' } : x.l === 'inv' ? { r: x.r === 'oui' ? 'attente' : 'oui' } : { k: !x.k }) } }]); }
-    else if (a.edit) { const x = item(a.edit); if (x) openItem(x.l, x.id); }
+    else if (a.edit) { const x = item(a.edit); const sheet = editing?.type === 'sheet'; if (x) { openItem(x.l, x.id); editing.sheet = sheet; } }
+    else if (a.sheet) openSheet(a.sheet);
+    else if ('fake' in a) $('plan-form').querySelector('.pl-error').textContent = t('Document fictif : c’est un exemple.');
+    else if (a.fileGone) { const id = editing.id; commit([{ op: 'file', id: a.fileGone, gone: true }]); openSheet(id, t('Document retiré. Vous pouvez le remettre pendant 30 jours, dans « Mes données ».')); }
+    else if (a.fileBack) { commit([{ op: 'file', id: a.fileBack, gone: false }]); confirm(t('Document remis')); }
+    else if ('zip' in a) download(a.zip, b);
     else if (a.add) openItem(a.add);
     else if ('dates' in a) openDates();
     else if (a.model) openModel(a.model);
@@ -400,7 +493,7 @@
     try { pending = new Map(JSON.parse(localStorage.getItem(STORE) || '[]')); for (const op of pending.values()) apply(op); } catch { pending = new Map(); }
     addEventListener('online', flush);
     document.addEventListener('visibilitychange', () => { if (!document.hidden) { flush(); pull(); } });
-    addEventListener('beforeunload', event => { if (pending.size && !closed) event.preventDefault(); });
+    addEventListener('beforeunload', event => { if ((pending.size || uploading) && !closed) event.preventDefault(); });
     setInterval(pull, 30000);
     status(t('Enregistré'), 'ok');
   }

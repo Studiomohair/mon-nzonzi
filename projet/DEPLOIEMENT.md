@@ -381,6 +381,10 @@ Pour essayer sans payer, même vente fermée : admin → Boutique → « Offrir 
   retour `/boutique/merci` → planner ouvert une seule fois, lien `/planner/<32 caractères>` par email. Aucun compte, aucun cookie.
 - « Les deux planners » : un paiement, un email, deux lignes `planners` avec le même `order_id` et deux liens séparés. La liste de la dot
   n'apparaît jamais dans le planner couple. Un remboursement partiel les laisse ouverts, un remboursement total ferme les deux.
+- Documents des prestataires (planner couple) : devis, contrats et factures, PDF ou photo, 10 Mo par document, 200 Mo et 150 documents par
+  planner. Gardés sans modification dans le bucket R2 privé des photos (`planner-files/<planner>/<id>`), liste dans `planner_files`. Lus
+  seulement par `/planner/<lien>/fichiers/<id>`. Type vérifié sur le contenu du fichier. Retirés : 30 jours dans la corbeille, puis effacés
+  par la tâche quotidienne ; « Supprimer mon planner » les efface tout de suite. L'admin n'y a pas accès.
 - Exemples publics : `/boutique/essai` (homme) et `/boutique/essai/couple`.
 - Le lien donne tous les droits : pages non indexées, sans pixel ni compteur extérieur, chemin jamais écrit dans les statistiques.
   Changer le lien ou tout effacer demande l'adresse de l'achat. L'admin ne voit ni les liens ni le contenu.
