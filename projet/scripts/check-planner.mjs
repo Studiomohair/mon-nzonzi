@@ -46,7 +46,7 @@ const order = (email, e = env, extra = {}, headers) => form('/boutique', { plann
 // ——— Vente fermée : rien de visible, rien d'achetable ———
 for (const path of ['/boutique', '/boutique/essai', '/boutique/essai/couple']) assert.equal((await get(path, closedEnv)).status, 404, path);
 assert.equal((await order('client@example.test', closedEnv)).status, 405);
-assert.doesNotMatch(await (await get('/', closedEnv)).text(), /href="\/boutique"/);
+assert.doesNotMatch(await (await get('/', closedEnv)).text(), /href="\/boutique"|<section class="shop-teaser"/);
 assert.doesNotMatch(await (await get('/sitemap.xml', closedEnv)).text(), /boutique/);
 assert.doesNotMatch(await (await get('/cgu', closedEnv)).text(), /id="planner"/);
 // En test : page visible par son adresse, non référencée ; achat réservé aux adresses de test.
@@ -59,7 +59,17 @@ assert.equal(sessions.size, 0);
 // ——— Vente ouverte ———
 r = await get('/boutique'); html = await r.text();
 assert.match(html, />9\s€/); assert.match(html, />15\s€/); assert.match(html, />19\s€[\s\S]*au lieu de 24\s€/); assert.match(html, /index,follow/); assert.doesNotMatch(r.headers.get('X-Robots-Tag'), /noindex/);
-assert.match(await (await get('/')).text(), /href="\/boutique">Boutique/);
+// Accueil : bouton à côté de « Se connecter », encart avec les prix, lien en bas de page ; les autres pages ont le bouton sans l'encart.
+html = await (await get('/')).text();
+assert.match(html, /nav-shop" href="\/boutique">Boutique<\/a><details class="nav-login">/); assert.match(html, /<a href="\/boutique">Boutique<\/a><a href="\/blog">/);
+assert.match(html, /<section class="shop-teaser"[\s\S]*Planner homme[\s\S]*>9\s€<[\s\S]*Planner couple[\s\S]*>15\s€<[\s\S]*Découvrir la boutique/);
+html = await (await get('/blog')).text();
+assert.match(html, /nav-shop"/); assert.doesNotMatch(html, /<section class="shop-teaser"/);
+for (const lang of ['en', 'de', 'nl']) {
+  html = (await (await get('/', env, { Cookie: 'mnz_langue=' + lang })).text()).match(/<section class="shop-teaser"[\s\S]*?<\/section>/)[0];
+  assert.doesNotMatch(html, /Découvrir|Préparez|Deux planners|Pour (le|vous)|Voir les/, lang); assert.ok(html.includes(`homme-accueil-${lang}.webp`), lang);
+}
+html = await (await get('/boutique')).text();
 assert.match(await (await get('/sitemap.xml')).text(), /mon-nzonzi\.fr\/boutique</);
 assert.match(await (await get('/cgu')).text(), /id="planner"[\s\S]*renoncer à ce droit/);
 assert.match(await (await get('/confidentialite')).text(), /<strong>Planners<\/strong>/);

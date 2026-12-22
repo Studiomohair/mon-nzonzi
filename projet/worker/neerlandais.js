@@ -1201,6 +1201,7 @@ export const neerlandais = {
   "Allemand": "Duits",
   "Le site n’utilise aucun cookie publicitaire. Des cookies de connexion sont déposés : mnz_nzonzi (30 jours) quand un nzonzi se connecte à son espace, mnz_famille (30 jours) quand une famille se connecte à son compte, CF_Authorization pour l’administration du site. Ils sont nécessaires au fonctionnement du service et ne demandent donc pas de consentement.": "De site gebruikt geen reclamecookies. Er worden inlogcookies geplaatst: mnz_nzonzi (30 dagen) wanneer een nzonzi inlogt in zijn of haar ruimte, mnz_famille (30 dagen) wanneer een familie inlogt op haar account, CF_Authorization voor het beheer van de site. Ze zijn noodzakelijk voor de werking van de dienst en vragen dus geen toestemming.",
   "Boutique": "Shop",
+  "Découvrir la boutique": "Naar de shop",
   "Je veux y accéder tout de suite et je renonce à mon droit de rétractation de 14 jours. J’accepte les <a href=\"/cgu#planner\">conditions de vente</a>.": "Ik wil meteen toegang en zie af van mijn herroepingsrecht van 14 dagen. Ik aanvaard de <a href=\"/cgu#planner\">verkoopvoorwaarden</a>.",
   "Comment <strong>ça marche</strong>": "Hoe <strong>het werkt</strong>",
   "Page en test : la vente n’est pas ouverte au public.": "Testpagina: de verkoop is nog niet open voor het publiek.",

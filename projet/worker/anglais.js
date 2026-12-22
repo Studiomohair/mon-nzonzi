@@ -1201,6 +1201,7 @@ export const anglais = {
   "Allemand": "German",
   "Le site n’utilise aucun cookie publicitaire. Des cookies de connexion sont déposés : mnz_nzonzi (30 jours) quand un nzonzi se connecte à son espace, mnz_famille (30 jours) quand une famille se connecte à son compte, CF_Authorization pour l’administration du site. Ils sont nécessaires au fonctionnement du service et ne demandent donc pas de consentement.": "The site does not use any advertising cookies. Login cookies are set: mnz_nzonzi (30 days) when a nzonzi logs in to their area, mnz_famille (30 days) when a family logs in to its account, CF_Authorization for the administration of the site. They are necessary for the service to work and therefore do not require consent.",
   "Boutique": "Shop",
+  "Découvrir la boutique": "Visit the shop",
   "Je veux y accéder tout de suite et je renonce à mon droit de rétractation de 14 jours. J’accepte les <a href=\"/cgu#planner\">conditions de vente</a>.": "I want access straight away and I waive my 14-day right of withdrawal. I accept the <a href=\"/cgu#planner\">terms of sale</a>.",
   "Comment <strong>ça marche</strong>": "How <strong>it works</strong>",
   "Page en test : la vente n’est pas ouverte au public.": "Test page: sales are not open to the public.",

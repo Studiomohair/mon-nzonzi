@@ -394,6 +394,20 @@ function planShop(request, env, { error = '', lostError = '', email = '', offer 
   { seo: open ? { fullTitle: 'Planner de mariage congolais : dot, église, soirée · Mon Nzonzi', path: '/boutique', description: 'Préparez votre dot et votre mariage congolais : liste de la dot, prestataires, déroulé du jour J, invités, budget et guide. Essai gratuit, paiement unique.' } : null });
 }
 
+// Encart de la page d'accueil : les deux planners, leur prix dans la devise du visiteur, un lien vers la boutique.
+export function shopTeaser(request) {
+  const currency = planHomeCurrency(request), lang = chosenLanguage(request) || 'fr';
+  const offers = [['homme', 'Pour le futur marié, des fiançailles au jour de la dot.'], ['couple', 'Pour vous deux, de la mairie à la fin de la soirée.']];
+  return `<section class="shop-teaser" aria-labelledby="shop-teaser-title"><div class="shell"><div class="shop-teaser-box">
+  <div><p class="kicker">Boutique</p><h2 id="shop-teaser-title">Préparez votre mariage <strong>sans rien oublier</strong></h2>
+  <p>Deux planners en ligne pensés pour les mariages congolais : un pour la dot, un pour la mairie, l’église et la soirée.</p>
+  <ul>${offers.map(([key, text]) => `<li><div><h3>${PLAN_OFFERS[key].name}</h3><p>${text}</p></div><strong>${planShort(planOfferCents(key, currency), currency)}</strong></li>`).join('')}</ul>
+  <div class="shop-teaser-actions"><a class="btn" href="/boutique">Découvrir la boutique</a><a class="btn secondary" href="/boutique#videos">Voir les vidéos</a></div></div>
+  <div class="shop-teaser-phones" aria-hidden="true">${['homme', 'couple'].map(key => `<img src="/medias/boutique/${key}-accueil-${lang}.webp" alt="" width="663" height="1190" loading="lazy" decoding="async">`).join('')}</div>
+</div></div></section>
+`;
+}
+
 // ——— Page du planner (achat ou exemple) ———
 const planAppCss = planBaseCss + `
 .pl h2{font-size:clamp(26px,3.4vw,36px);font-weight:500}.pl h3{font-size:19px;font-weight:500}
