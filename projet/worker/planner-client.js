@@ -9,7 +9,13 @@
   const t = (text, vars = {}) => (WORDS[text] || text).replace(/\{([a-z])\}/g, (whole, name) => name in vars ? vars[name] : whole);
   const esc = value => String(value ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
   const eur = value => new Intl.NumberFormat(LOCALE, { style: 'currency', currency: 'EUR', minimumFractionDigits: Number.isInteger(value) ? 0 : 2 }).format(value);
-  const num = value => Math.min(1e6, Math.max(0, Math.round((parseFloat(String(value ?? '').replace(/\s/g, '').replace(',', '.')) || 0) * 100) / 100));
+  // Montant saisi à la main : « 1 200 », « 1.200 », « 1,200.50 », « 20 € »… Trois chiffres après un point ou une virgule = des milliers.
+  const num = value => {
+    let v = String(value ?? '').replace(/[^\d.,-]/g, '');
+    if (/^\d{1,3}([.,]\d{3})+$/.test(v)) v = v.replace(/[.,]/g, '');
+    else { const cut = Math.max(v.lastIndexOf('.'), v.lastIndexOf(',')); if (cut >= 0) v = v.slice(0, cut).replace(/[.,]/g, '') + '.' + v.slice(cut + 1); }
+    return Math.min(1e6, Math.max(0, Math.round((parseFloat(v) || 0) * 100) / 100));
+  };
   const sum = (rows, f) => Math.round(rows.reduce((total, x) => total + f(x), 0) * 100) / 100;
   const newId = () => Array.from(crypto.getRandomValues(new Uint8Array(12)), b => b.toString(16).padStart(2, '0')).join('');
 

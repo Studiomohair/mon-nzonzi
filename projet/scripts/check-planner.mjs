@@ -388,6 +388,9 @@ for (const m of browser.matchAll(/titles: \['([^']+)', '([^']+)'\]/g)) { phrases
 for (const m of readFileSync(new URL('../worker/planner.js', import.meta.url), 'utf8').matchAll(/table\('[^']+', \[([^\]]+)\]/g)) for (const w of m[1].matchAll(/'([^']+)'/g)) phrases.add(w[1]);
 for (const w of ['Oui']) phrases.add(w);
 for (const p of [...phrases]) if (!/[A-Za-zÀ-ÿ]/.test(p)) phrases.delete(p);
+// Montants saisis à la main, selon les habitudes de chaque pays.
+const num = new Function('return ' + browser.match(/const num = ([\s\S]*?\n  \});/)[1])();
+for (const [text, value] of [['1 200', 1200], ['1.200', 1200], ['1,200', 1200], ['1.200,50', 1200.5], ['1,200.50', 1200.5], ['12,5', 12.5], ['€ 20', 20], ['', 0], ['-5', 0], ['9999999', 1e6]]) assert.equal(num(text), value, text);
 const shape = text => [...(text.match(/<\/?[a-z]+>/g) || []), ...(text.match(/\{[a-z]\}/g) || []).sort()].join();
 for (const [name, words] of [['anglais', anglaisPlanner], ['allemand', allemandPlanner], ['néerlandais', neerlandaisPlanner]]) {
   assert.deepEqual([...phrases].filter(p => !words[p]), [], name + ' : phrases manquantes');
