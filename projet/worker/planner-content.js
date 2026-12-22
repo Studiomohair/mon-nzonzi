@@ -4,7 +4,7 @@
 export const planGroups = { pp: 'Côté papa', pb: 'Boissons, côté papa', mp: 'Côté maman', mb: 'Boissons, côté maman', ar: 'Argent de la dot', on: 'Oncles et tantes', au: 'Autres' };
 // planMoney : articles dont on donne le plus souvent la valeur en argent en Europe (modifiable article par article).
 // [partie, article, quantité, prix prévu dans l'exemple, pas coché par défaut]
-const planMoney = /^(Argent|Part|Chèvre|Marmite)/;
+const planMoney = /^(Argent|Part|Chèvre|Marmite|Machette|Allumettes|Sel$|Sucre$|Vin de palme)/;
 export const planModel = [
   ['pp', 'Costumes homme', '2', 300], ['pp', 'Chaussures homme', '2 paires', 160], ['pp', 'Chaussettes', '2 paires', 15], ['pp', 'Chemises', '2', 60],
   ['pp', 'Montre', '1', 80], ['pp', 'Super wax hollandais', '3 pièces', 270], ['pp', 'Foulards', '3', 45], ['pp', 'Chaussures femme (mapapa)', '3 paires', 120],
