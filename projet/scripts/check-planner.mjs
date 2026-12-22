@@ -121,10 +121,10 @@ const state = async () => (await get(api)).json();
 let s = await state();
 assert.equal(s.items.length, content.planTasks.length); assert.ok(s.items.every(x => x.l === 'tasks' && !x.k));
 // ——— Enregistrement ligne par ligne ———
-const dot = (id, d = {}) => ({ op: 'save', id, l: 'dot', d: { n: 'Chèvre', g: 'mp', q: '1', z: '', w: '', e: 200, p: 0, s: 'todo', x: false, ...d } });
+const dot = (id, d = {}) => ({ op: 'save', id, l: 'dot', d: { n: 'Chèvre', g: 'mp', q: '1', z: '', w: '', e: 200, p: 0, s: 'todo', x: false, m: false, ...d } });
 r = await post(api, { ops: [dot('ligne1'), dot('ligne2', { n: 'Sel' }), { op: 'dates', fian: '', dot: '2027-04-17' }] });
 assert.deepEqual(await r.json(), { ok: true, refused: [] });
-await Promise.all([post(api, { ops: [dot('ligne1', { p: 180.5, s: 'ok' })] }), post(api, { ops: [dot('ligne2', { n: 'Sel fin' })] })]);
+await Promise.all([post(api, { ops: [dot('ligne1', { p: 180.5, s: 'ok', m: true })] }), post(api, { ops: [dot('ligne2', { n: 'Sel fin' })] })]);
 s = await state();
 assert.deepEqual(s.items.filter(x => x.l === 'dot').map(x => [x.id, x.n, x.p, x.s]), [['ligne1', 'Chèvre', 180.5, 'ok'], ['ligne2', 'Sel fin', 0, 'todo']]);
 assert.deepEqual(s.dates, { fian: '', dot: '2027-04-17' });
@@ -151,7 +151,7 @@ assert.equal((await state()).items.find(x => x.id === 'ligne1').n, 'Chèvre');
 await post(api, { ops: [dot('formule', { n: '=1+1;"x"' })] });
 r = await get('/planner/' + token + '/copie.csv'); const csv = await r.text();
 assert.match(r.headers.get('Content-Disposition'), /attachment/);
-assert.match(csv, /"'=1\+1;""x"""/); assert.match(csv, /Côté maman;Chèvre;1;;;200;180,5;Acheté/); assert.doesNotMatch(csv, /Sel fin/);
+assert.match(csv, /"'=1\+1;""x"""/); assert.match(csv, /Côté maman;Chèvre;1;;;200;180,5;Oui;Prêt/); assert.doesNotMatch(csv, /Sel fin/);
 // Limite de lignes : les anciennes restent modifiables.
 const many = db.prepare("INSERT INTO planner_items VALUES (?, ?, 'bud', '{\"n\":\"x\",\"e\":0,\"p\":0}', '', '', NULL)");
 for (let i = 0; i < 1000; i++) many.run(planner.id, 'masse-' + i);
@@ -247,7 +247,7 @@ for (const file of ['planner-client.js', 'planner.js']) {
   for (const m of source.matchAll(/(?<![\w.])(?:t|tr|table)\('((?:[^'\\]|\\.)*)'/g)) phrases.add(m[1]);
 }
 const browser = readFileSync(new URL('../worker/planner-client.js', import.meta.url), 'utf8');
-for (const name of ['TABS', 'EVENTS', 'STATES', 'LISTS']) for (const m of browser.match(new RegExp(`const ${name} = (\\{.*\\})`))[1].matchAll(/'([^']+)'/g)) phrases.add(m[1]);
+for (const name of ['TABS', 'EVENTS', 'STATES', 'MONEY_STATES', 'LISTS']) for (const m of browser.match(new RegExp(`const ${name} = (\\{.*\\})`))[1].matchAll(/'([^']+)'/g)) phrases.add(m[1]);
 for (const m of browser.matchAll(/titles: \['([^']+)', '([^']+)'\]/g)) { phrases.add(m[1]); phrases.add(m[2]); }
 for (const m of readFileSync(new URL('../worker/planner.js', import.meta.url), 'utf8').matchAll(/table\('[^']+', \[([^\]]+)\]/g)) for (const w of m[1].matchAll(/'([^']+)'/g)) phrases.add(w[1]);
 for (const w of ['Oui']) phrases.add(w);

@@ -47,7 +47,7 @@ function planClean(list, input) {
   if (!n) return null;
   const row = {
     tasks: () => { const o = input.o ?? null; if (o !== null && !(Number.isInteger(o) && Math.abs(o) <= 4000)) bad = true; return { n, c: one('c', ['fian', 'dot']), o, k: Boolean(input.k) }; },
-    dot: () => ({ n, g: one('g', Object.keys(planGroups)), q: text('q', 60), z: text('z', 60), w: text('w', 80), e: money('e'), p: money('p'), s: one('s', ['todo', 'ok', 'given']), x: Boolean(input.x) }),
+    dot: () => ({ n, g: one('g', Object.keys(planGroups)), q: text('q', 60), z: text('z', 60), w: text('w', 80), e: money('e'), p: money('p'), s: one('s', ['todo', 'ok', 'given']), x: Boolean(input.x), m: Boolean(input.m) }),
     team: () => ({ n, f: text('f', 120), k: Boolean(input.k) }),
     bud: () => ({ n, e: money('e'), p: money('p') }),
     cot: () => ({ n, a: money('a'), k: Boolean(input.k) }),
@@ -198,7 +198,7 @@ const planBaseCss = `
 .pl-list{list-style:none;margin:8px 0 0;padding:0}.pl-list li{display:grid;grid-template-columns:44px minmax(0,1fr) auto;gap:2px 8px;align-items:center;border-top:1px solid var(--line);padding:9px 0}.pl-list li:first-child{border:0}.pl-list li.wide{grid-template-columns:minmax(0,1fr) auto}
 .pl-list b{display:block;font-weight:500;line-height:1.35;overflow-wrap:anywhere}.pl-list small{display:block;color:var(--muted);font-size:14.5px;line-height:1.4;overflow-wrap:anywhere}.pl-list .done b{color:var(--muted)}
 .pl-tick{width:44px;height:44px;border:0;background:none;padding:0;cursor:pointer;display:grid;place-items:center}.pl-tick i{width:27px;height:27px;border-radius:50%;border:2px solid var(--olive);display:grid;place-items:center}.pl-tick svg{width:15px;height:15px;opacity:0;stroke:#fff}.pl-tick[aria-pressed=true] i{background:var(--olive)}.pl-tick[aria-pressed=true] svg{opacity:1}
-.pl-tag{display:inline-block;border-radius:6px;padding:1px 8px;font-size:13.5px;background:var(--blanc);margin-top:4px}.pl-tag.strong{background:var(--bordeaux);color:#fff}
+.pl-tag{display:inline-block;border-radius:6px;padding:1px 8px;font-size:13.5px;background:var(--blanc);margin-top:4px}.pl-tag.money{background:var(--success)}.pl-tag.strong{background:var(--bordeaux);color:#fff}
 .pl-bar{height:12px;border-radius:9px;background:var(--blanc);overflow:hidden;display:flex}.pl-bar i{background:var(--olive)}.pl-bar i.over{background:var(--bordeaux)}
 `;
 const planShopCss = planBaseCss + `
@@ -266,7 +266,7 @@ const planAppCss = planBaseCss + `
 .pl-save:has([data-save=off]){position:sticky;top:55px;z-index:4;background:var(--paper);padding:8px 0;border-bottom:1px solid var(--line)}
 #plan-view,#plan-guide{display:grid;gap:22px;padding:14px 0 64px}
 .pl-top{display:flex;flex-wrap:wrap;gap:14px 24px;justify-content:space-between;align-items:end}.pl-top p{color:var(--muted);max-width:60ch;margin-top:8px}
-.pl-card{background:var(--card);border:1px solid var(--line);border-radius:20px;padding:20px;min-width:0}.pl-gap{display:grid;gap:14px}.pl-space{margin:6px 0 14px}.pl-none{color:var(--muted);margin-top:8px}
+.pl-card{background:var(--card);border:1px solid var(--line);border-radius:20px;padding:20px;min-width:0}.pl-gap{display:grid;gap:14px}.pl-space{margin:6px 0 14px}.pl-none{color:var(--muted);margin-top:8px}.pl-cash{border-top:1px solid var(--line);padding-top:12px}
 .pl-row{display:flex;flex-wrap:wrap;gap:8px}.pl .btn,.pl-dialog .btn{min-height:46px;padding:9px 20px}
 .pl-chip{border:0;border-radius:99px;min-height:44px;padding:8px 16px;background:var(--blanc);color:var(--ink);font:inherit;font-size:16px;cursor:pointer}.pl-chip[aria-pressed=true]{background:#F5E6DC;color:var(--bordeaux-dark);font-weight:500;box-shadow:inset 0 0 0 1.5px var(--bordeaux)}
 .pl-figs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}.pl-figs b{display:block;font-size:clamp(20px,4.6vw,34px);font-weight:500;line-height:1.1;white-space:nowrap}.pl-figs span{color:var(--muted);font-size:15px;line-height:1.3;display:block}
@@ -288,7 +288,7 @@ function planPageHtml({ lang, row = null, content }) {
   const guide = new Set(planGuidePhrases(planGuide));
   const data = {
     demo, id: row?.id || 'exemple', api: row ? `/planner/${row.token}/api` : '', copy: row ? `/planner/${row.token}/copie.csv` : '', locale: PLAN_LOCALES[lang] || PLAN_LOCALES.fr,
-    groups: planGroups, model: planModel.map(({ g, n, q, off }) => ({ g, n, q, off })), words: Object.fromEntries(Object.entries(words).filter(([key]) => !guide.has(key))), ...content,
+    groups: planGroups, model: planModel.map(({ g, n, q, off, m }) => ({ g, n, q, off, m })), words: Object.fromEntries(Object.entries(words).filter(([key]) => !guide.has(key))), ...content,
   };
   const block = ([kind, body]) => kind === 'p' ? `<p>${tr(body)}</p>` : `<${kind}>${body.map(line => `<li>${tr(line)}</li>`).join('')}</${kind}>`;
   const chapters = planGuide.map(([title, blocks], i) => demo && i ? `<p class="pl-locked"><span>${tr(title)}</span><small>${tr('Dans la version complète')}</small></p>` : `<details${i ? '' : ' open'}><summary>${tr(title)}</summary><div>${blocks.map(block).join('')}</div></details>`).join('');
@@ -387,12 +387,12 @@ async function planApi(request, env, url, row) {
 async function planCopy(env, row, lang) {
   const tr = planTr(lang), { items } = await planItems(env, row.id), of = l => items.filter(x => x.l === l);
   const cell = value => { let v = typeof value === 'number' ? (lang === 'en' ? String(value) : String(value).replace('.', ',')) : String(value ?? ''); if (/^[=+\-@\t\r]/.test(v)) v = "'" + v; return /[";\n\r]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
-  const state = { todo: 'À acheter', ok: 'Acheté', given: 'Remis' }, step = { fian: 'Fiançailles', dot: 'Dot' };
+  const state = { todo: 'À acheter', ok: 'Acheté', given: 'Remis' }, money = { todo: 'À préparer', ok: 'Prêt', given: 'Remis' }, step = { fian: 'Fiançailles', dot: 'Dot' };
   const when = x => { const base = x.c === 'fian' ? row.date_fian : row.date_dot; return base && x.o != null ? new Date(Date.parse(base + 'T12:00:00Z') - x.o * PLAN_DAY).toISOString().slice(0, 10) : ''; };
   const table = (title, head, rows) => [[tr(title)], head.map(tr), ...rows, []];
   const lines = [
     ...table('Mes dates', ['Étape', 'Date'], [[tr('Fiançailles'), row.date_fian], [tr('Dot'), row.date_dot]]),
-    ...table('La liste de la dot', ['Partie', 'Article', 'Quantité', 'Taille, pointure', 'Qui s’en charge', 'Prix prévu (€)', 'Prix payé (€)', 'Où en est-on', 'À discuter'], of('dot').map(x => [tr(planGroups[x.g]), x.n, x.q, x.z, x.w, x.e, x.p, tr(state[x.s]), x.x ? tr('Oui') : ''])),
+    ...table('La liste de la dot', ['Partie', 'Article', 'Quantité', 'Taille, pointure', 'Qui s’en charge', 'Prix prévu (€)', 'Prix payé (€)', 'En argent', 'Où en est-on', 'À discuter'], of('dot').map(x => [tr(planGroups[x.g]), x.n, x.q, x.z, x.w, x.e, x.p, x.m ? tr('Oui') : '', tr((x.m ? money : state)[x.s]), x.x ? tr('Oui') : ''])),
     ...table('Mes tâches', ['Étape', 'Tâche', 'À faire avant le', 'Fait'], of('tasks').map(x => [tr(step[x.c]), x.n, when(x), x.k ? tr('Oui') : ''])),
     ...table('Ma délégation', ['Nom', 'Son rôle', 'Confirmé'], of('team').map(x => [x.n, x.f, x.k ? tr('Oui') : ''])),
     ...table('Dépenses', ['Dépense', 'Prévu (€)', 'Déjà payé (€)'], of('bud').map(x => [x.n, x.e, x.p])),

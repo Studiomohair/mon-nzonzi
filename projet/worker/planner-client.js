@@ -17,6 +17,9 @@
   const EVENTS = { fian: 'Fiançailles', dot: 'Dot' };
   const GROUPS = boot.groups, MODEL = boot.model;
   const STATES = { todo: 'À acheter', ok: 'Acheté', given: 'Remis' };
+  // Article dont on donne la valeur en argent au lieu de l'acheter (x.m).
+  const MONEY_STATES = { todo: 'À préparer', ok: 'Prêt', given: 'Remis' };
+  const stateRows = money => Object.entries(money ? MONEY_STATES : STATES).map(([k, l]) => [k, t(l)]);
   const LISTS = { tasks: 'Tâche', dot: 'Article', team: 'Personne', bud: 'Dépense', cot: 'Cotisation' };
 
   let state = { items: boot.items, trash: boot.trash, dates: boot.dates };
@@ -119,15 +122,15 @@
     const day = due(x), late = day && !x.k && days(day) < 0;
     return `<li class="${x.k ? 'done' : ''}">${tick(x, x.k, t('fait'))}<div><b>${esc(x.n)}</b><small>${[t(EVENTS[x.c]), day && !x.k && t('avant le {x}', { x: short(day) })].filter(Boolean).join(' · ')}</small>${late ? `<span class="pl-tag strong">${t('En retard')}</span>` : ''}</div>${edit(x)}</li>`;
   };
-  const dotLine = x => `<li class="${bought(x) ? 'done' : ''}">${tick(x, bought(x), t('acheté'))}<div><b>${esc(x.n)}</b><small>${[x.q && esc(x.q), x.z && t('taille {x}', { x: esc(x.z) }), x.w && t('par {x}', { x: esc(x.w) })].filter(Boolean).join(' · ')}</small>${x.x ? `<span class="pl-tag strong">${t('À discuter avec le nzonzi')}</span>` : ''}${x.s === 'given' ? `<span class="pl-tag">${t('Remis')}</span>` : ''}</div>${edit(x, eur(bought(x) ? x.p || x.e : x.e))}</li>`;
+  const dotLine = x => `<li class="${bought(x) ? 'done' : ''}">${tick(x, bought(x), x.m ? t('prêt') : t('acheté'))}<div><b>${esc(x.n)}</b><small>${[x.q && esc(x.q), x.z && t('taille {x}', { x: esc(x.z) }), x.w && t('par {x}', { x: esc(x.w) })].filter(Boolean).join(' · ')}</small>${x.m ? `<span class="pl-tag money">${t('En argent')}</span> ` : ''}${x.x ? `<span class="pl-tag strong">${t('À discuter avec le nzonzi')}</span>` : ''}${x.s === 'given' ? `<span class="pl-tag">${t('Remis')}</span>` : ''}</div>${edit(x, eur(bought(x) ? x.p || x.e : x.e))}</li>`;
 
   const VIEWS = {
     accueil() {
       const dot = list('dot'), done = dot.filter(bought).length, a = totals(), next = nextEvent();
       const start = state.dates.dot && dot.length ? '' : `<div class="pl-card pl-start"><h2>${t('Pour bien commencer')}</h2><ol><li class="${state.dates.dot ? 'ok' : ''}"><div><b>${t('Notez vos dates')}</b><p>${t('Les tâches se placent toutes seules avant chaque cérémonie.')}</p></div>${button('data-dates', state.dates.dot ? t('Modifier') : t('Choisir mes dates'), state.dates.dot)}</li><li class="${dot.length ? 'ok' : ''}"><div><b>${t('Remplissez la liste de la dot')}</b><p>${t('Partez des articles les plus courants, puis gardez seulement ceux de votre liste.')}</p></div>${button('data-model', t('Choisir les articles'), dot.length)}</li></ol></div>`;
       return start + `<div class="pl-steps">${Object.keys(EVENTS).map(k => `<button type="button" class="${k === next ? 'next' : ''}" data-dates><b>${t(EVENTS[k])}</b><span>${long(state.dates[k])}</span></button>`).join('')}</div>
-      <div class="pl-card pl-gap"><div class="pl-hd"><h2>${t('La dot')}</h2><span>${t('{x} achats faits sur {y}', { x: done, y: dot.length })}</span></div>${bar(done, dot.length)}${figures([[eur(a.dotPlanned), t('prévus')], [eur(a.dotPaid), t('dépensés')], [dot.filter(x => x.x).length, t('à discuter')]])}</div>
-      <div class="pl-two">${card(t('À faire bientôt'), list('tasks', x => !x.k).sort(byDue).slice(0, 4), taskLine, seeAll('taches'))}${card(t('À acheter'), dot.filter(x => !bought(x)).slice(0, 4), dotLine, seeAll('dot'))}</div>`;
+      <div class="pl-card pl-gap"><div class="pl-hd"><h2>${t('La dot')}</h2><span>${t('{x} articles prêts sur {y}', { x: done, y: dot.length })}</span></div>${bar(done, dot.length)}${figures([[eur(a.dotPlanned), t('prévus')], [eur(a.dotPaid), t('dépensés')], [dot.filter(x => x.x).length, t('à discuter')]])}</div>
+      <div class="pl-two">${card(t('À faire bientôt'), list('tasks', x => !x.k).sort(byDue).slice(0, 4), taskLine, seeAll('taches'))}${card(t('À acheter'), dot.filter(x => !bought(x) && !x.m).slice(0, 4), dotLine, seeAll('dot'))}</div>`;
     },
     taches() {
       const rows = list('tasks', x => taskFilter === 'tous' || x.c === taskFilter), done = rows.filter(x => x.k), groups = new Map();
@@ -140,11 +143,11 @@
         + `<div class="pl-two">${[...groups].map(([name, r]) => card(name[0].toUpperCase() + name.slice(1), r, taskLine)).join('')}${done.length ? card(t('Déjà fait'), done, taskLine, done.length) : ''}</div>${rows.length ? '' : none(t('Aucune tâche ici.'))}`;
     },
     dot() {
-      const all = list('dot'), done = all.filter(bought).length, a = totals();
-      const filters = { tous: [t('Tout'), () => true], todo: [t('À acheter'), x => !bought(x)], ok: [t('Acheté'), bought], x: [t('À discuter'), x => x.x] };
+      const all = list('dot'), done = all.filter(bought).length, a = totals(), cash = all.filter(x => x.m);
+      const filters = { tous: [t('Tout'), () => true], todo: [t('À acheter'), x => !bought(x) && !x.m], money: [t('À donner en argent'), x => x.m], ok: [t('Prêt'), bought], x: [t('À discuter'), x => x.x] };
       const shown = all.filter(filters[dotFilter][1]);
       return heading(t('La liste de la dot'), t('Gardez les articles demandés par la famille, puis suivez chaque achat : qui s’en charge, la taille et le prix.'), button('data-add="dot"', t('Ajouter un article')) + button('data-model', t('Articles courants'), true) + (all.length ? button('data-copy', t('Copier pour WhatsApp'), true) : ''))
-        + (all.length ? `<div class="pl-card pl-gap">${bar(done, all.length)}${figures([[done + ' / ' + all.length, t('achetés')], [eur(a.dotPaid), t('dépensés')], [eur(sum(all, left)), t('encore à prévoir')]])}</div>`
+        + (all.length ? `<div class="pl-card pl-gap">${bar(done, all.length)}${figures([[done + ' / ' + all.length, t('prêts')], [eur(a.dotPaid), t('dépensés')], [eur(sum(all, left)), t('encore à prévoir')]])}${cash.length ? `<p class="pl-cash">${t('À donner en argent : {x}, dont {y} déjà prêts.', { x: eur(sum(cash, x => bought(x) ? x.p || x.e : x.e)), y: eur(sum(cash, spent)) })}</p>` : ''}</div>`
           + chips('dot-filter', dotFilter, Object.entries(filters).map(([k, [label, test]]) => [k, `${label} (${all.filter(test).length})`]))
           + `<div class="pl-two">${Object.entries(GROUPS).map(([g, label]) => { const r = shown.filter(x => x.g === g); return r.length ? card(t(label), r, dotLine, t('{x} prévus', { x: eur(sum(r, x => x.e)) })) : ''; }).join('')}</div>${shown.length ? '' : none(t('Aucun article ici.'))}`
           : `<div class="pl-card"><h3>${t('La liste est vide')}</h3><p class="pl-space">${t('Partez des articles les plus courants, puis gardez seulement ceux de votre liste.')}</p>${button('data-model', t('Choisir les articles'))}</div>`);
@@ -204,7 +207,7 @@
   const TITLE = 'maxlength="160" required', MONEY = 'inputmode="decimal" maxlength="12"';
   const FORMS = {
     tasks: { titles: ['Ajouter une tâche', 'Modifier la tâche'], blank: { n: '', c: 'fian', o: null, k: false }, html: x => input('n', t('Tâche'), x.n, TITLE) + pair(select('c', t('Étape'), Object.entries(EVENTS).map(([k, l]) => [k, t(l)]), x.c), input('day', t('À faire avant le'), due(x), 'type="date"')) },
-    dot: { titles: ['Ajouter un article', 'Modifier l’article'], blank: { n: '', g: 'pp', q: '1', z: '', w: '', e: 0, p: 0, s: 'todo', x: false }, html: x => input('n', t('Article'), x.n, TITLE) + pair(select('g', t('Partie'), Object.entries(GROUPS).map(([k, l]) => [k, t(l)]), x.g), input('q', t('Quantité'), x.q, 'maxlength="60"')) + pair(input('z', t('Taille, pointure'), x.z, 'maxlength="60"'), input('w', t('Qui s’en charge'), x.w)) + pair(input('e', t('Prix prévu (€)'), x.e || '', MONEY), input('p', t('Prix payé (€)'), x.p || '', MONEY)) + select('s', t('Où en est-on'), Object.entries(STATES).map(([k, l]) => [k, t(l)]), x.s) + check('x', t('À discuter avec le nzonzi'), x.x) },
+    dot: { titles: ['Ajouter un article', 'Modifier l’article'], blank: { n: '', g: 'pp', q: '1', z: '', w: '', e: 0, p: 0, s: 'todo', x: false, m: false }, html: x => input('n', t('Article'), x.n, TITLE) + pair(select('g', t('Partie'), Object.entries(GROUPS).map(([k, l]) => [k, t(l)]), x.g), input('q', t('Quantité'), x.q, 'maxlength="60"')) + pair(input('z', t('Taille, pointure'), x.z, 'maxlength="60"'), input('w', t('Qui s’en charge'), x.w)) + pair(input('e', t('Prix prévu (€)'), x.e || '', MONEY), input('p', t('Prix payé (€)'), x.p || '', MONEY)) + select('s', t('Où en est-on'), stateRows(x.m), x.s) + check('m', t('Donner la valeur en argent, sans acheter'), x.m) + check('x', t('À discuter avec le nzonzi'), x.x) },
     team: { titles: ['Ajouter une personne', 'Modifier la personne'], blank: { n: '', f: '', k: false }, html: x => input('n', t('Nom'), x.n, TITLE) + input('f', t('Son rôle'), x.f, 'maxlength="120"') },
     bud: { titles: ['Ajouter une dépense', 'Modifier la dépense'], blank: { n: '', e: 0, p: 0 }, html: x => input('n', t('Dépense'), x.n, TITLE) + pair(input('e', t('Prévu (€)'), x.e || '', MONEY), input('p', t('Déjà payé (€)'), x.p || '', MONEY)) },
     cot: { titles: ['Ajouter une cotisation', 'Modifier la cotisation'], blank: { n: '', a: 0, k: false }, html: x => input('n', t('De la part de'), x.n, TITLE) + input('a', t('Montant (€)'), x.a || '', MONEY) },
@@ -226,7 +229,7 @@
   function openModel() {
     editing = { type: 'model' };
     show(title(t('Articles courants')) + `<p>${t('Décochez ce qui n’est pas dans la liste de la famille. Les quantités et les prix se règlent ensuite.')}</p>`
-      + Object.entries(GROUPS).map(([g, label]) => { const rows = MODEL.map((m, i) => [m, i]).filter(([m]) => m.g === g); return rows.length ? `<h3>${t(label)}</h3>` + rows.map(([m, i]) => check('m' + i, `${esc(t(m.n))} <small>${[m.q && esc(t(m.q)), inList(m) && t('déjà dans la liste')].filter(Boolean).join(' · ')}</small>`, inList(m) || !m.off, inList(m) ? 'disabled' : '')).join('') : ''; }).join('')
+      + Object.entries(GROUPS).map(([g, label]) => { const rows = MODEL.map((m, i) => [m, i]).filter(([m]) => m.g === g); return rows.length ? `<h3>${t(label)}</h3>` + rows.map(([m, i]) => check('m' + i, `${esc(t(m.n))} <small>${[m.q && esc(t(m.q)), m.m && t('en argent'), inList(m) && t('déjà dans la liste')].filter(Boolean).join(' · ')}</small>`, inList(m) || !m.off, inList(m) ? 'disabled' : '')).join('') : ''; }).join('')
       + `<div class="pl-stick">${actions(t('Ajouter à ma liste'))}</div>`);
   }
   function openRotate() {
@@ -249,7 +252,7 @@
     if (type === 'model') {
       const chosen = MODEL.filter((m, i) => form.has('m' + i) && !inList(m));
       close();
-      if (chosen.length) commit(chosen.map(m => ({ op: 'save', id: newId(), l: 'dot', d: { ...FORMS.dot.blank, g: m.g, n: t(m.n), q: t(m.q) } })));
+      if (chosen.length) commit(chosen.map(m => ({ op: 'save', id: newId(), l: 'dot', d: { ...FORMS.dot.blank, g: m.g, n: t(m.n), q: t(m.q), m: m.m } })));
       return confirm(chosen.length ? t('Articles ajoutés : {n}', { n: chosen.length }) : t('Rien à ajouter'));
     }
     if (type === 'rotate' || type === 'destroy') {
@@ -271,7 +274,7 @@
     for (const key of ['n', 'c', 'g', 'q', 'z', 'w', 's', 'f']) if (form.has(key)) data[key] = read(key);
     for (const key of ['e', 'p', 'a']) if (form.has(key)) data[key] = num(read(key));
     if (!data.n) return;
-    if (l === 'dot') data.x = form.has('x');
+    if (l === 'dot') { data.x = form.has('x'); data.m = form.has('m'); }
     if (l === 'tasks') {
       const base = state.dates[data.c], day = read('day');
       data.o = day && base ? Math.round((at(base) - at(day)) / 864e5) : id && !base ? current.o : null;
@@ -284,9 +287,12 @@
   function copyText() {
     return t('La liste de la dot') + '\n' + Object.entries(GROUPS).map(([g, label]) => {
       const rows = list('dot', x => x.g === g);
-      return rows.length ? '\n*' + t(label) + '*\n' + rows.map(x => (bought(x) ? '✅ ' : '▫️ ') + x.n + [x.q, x.z && t('taille {x}', { x: x.z }), x.w && t('par {x}', { x: x.w })].filter(Boolean).map(v => ' · ' + v).join('')).join('\n') + '\n' : '';
+      return rows.length ? '\n*' + t(label) + '*\n' + rows.map(x => (bought(x) ? '✅ ' : '▫️ ') + x.n + [x.q, x.z && t('taille {x}', { x: x.z }), x.w && t('par {x}', { x: x.w }), x.m && t('en argent')].filter(Boolean).map(v => ' · ' + v).join('')).join('\n') + '\n' : '';
     }).join('');
   }
+  $('plan-form').addEventListener('change', event => {
+    if (event.target.id === 'pf-m') $('pf-s').innerHTML = options(stateRows(event.target.checked), $('pf-s').value);
+  });
   document.addEventListener('click', event => {
     const b = event.target.closest('.pl button, .pl-dialog button');
     if (!b) return;

@@ -2,7 +2,9 @@
 // dictionnaires …Planner (anglais.js, allemand.js, neerlandais.js).
 // Le guide et les articles sont à faire relire par un nzonzi avant l'ouverture de la vente.
 export const planGroups = { pp: 'Côté papa', pb: 'Boissons, côté papa', mp: 'Côté maman', mb: 'Boissons, côté maman', ar: 'Argent de la dot', on: 'Oncles et tantes', au: 'Autres' };
+// planMoney : articles dont on donne le plus souvent la valeur en argent en Europe (modifiable article par article).
 // [partie, article, quantité, prix prévu dans l'exemple, pas coché par défaut]
+const planMoney = /^(Argent|Part|Chèvre|Marmite)/;
 export const planModel = [
   ['pp', 'Costumes homme', '2', 300], ['pp', 'Chaussures homme', '2 paires', 160], ['pp', 'Chaussettes', '2 paires', 15], ['pp', 'Chemises', '2', 60],
   ['pp', 'Montre', '1', 80], ['pp', 'Super wax hollandais', '3 pièces', 270], ['pp', 'Foulards', '3', 45], ['pp', 'Chaussures femme (mapapa)', '3 paires', 120],
@@ -11,13 +13,13 @@ export const planModel = [
   ['pb', 'Boissons sucrées', '10 packs de 24', 160], ['pb', 'Vin de palme (nsamba)', '1 bidon de 5 L', 30], ['pb', 'Panaché', '5 packs de 24', 90],
   ['mp', 'Super wax', '2 pièces', 180], ['mp', 'Argent pour la couture des wax', '', 100], ['mp', 'Blouses', '2', 50], ['mp', 'Babouches femme', '2 paires', 50],
   ['mp', 'Ensemble de bijoux en or', '1', 400], ['mp', 'Foulards', '2', 30], ['mp', 'Chèvre (ntaba)', '1', 200], ['mp', 'Grande bassine', '1', 25],
-  ['mp', 'Grande marmite', '1', 70], ['mp', 'Sel', '5 kg', 5], ['mp', 'Sucre', '5 kg', 8], ['mp', 'Lampe Coleman', '1', 60], ['mp', 'Couverture', '1', 40],
+  ['mp', 'Marmite « Ma famille »', '1', 70], ['mp', 'Sel', '5 kg', 5], ['mp', 'Sucre', '5 kg', 8], ['mp', 'Lampe Coleman', '1', 60], ['mp', 'Couverture', '1', 40],
   ['mp', 'Huile d’arachide', '5 L', 20], ['mp', 'Huile de palme', '5 L', 25], ['mp', 'Vin rouge', '5 L', 25], ['mp', 'Lotoko', '5 L', 0, true],
   ['mp', 'Allumettes', '5 paquets', 5], ['mp', 'Café', '5 kg', 60], ['mp', 'Noix de cola (makasu)', '', 20], ['mp', 'Cigarettes', '2 cartouches', 0, true],
   ['mp', 'Lait en poudre (Nido)', '1 boîte de 5 kg', 55], ['mp', 'Riz parfumé', '1 sac de 50 kg', 90],
   ['mb', 'Boissons sucrées', '5 packs de 24', 80], ['mb', 'Bière', '10 packs de 24', 240],
   ['ar', 'Part du papa', '', 1000], ['ar', 'Part de la maman', '', 1000],
-].map(([g, n, q, e, off]) => ({ g, n, q, e, off: Boolean(off) }));
+].map(([g, n, q, e, off]) => ({ g, n, q, e, off: Boolean(off), m: planMoney.test(n) }));
 // [étape, nombre de jours avant, tâche] : écrites d'avance dans chaque planner, modifiables.
 export const planTasks = [
   ['fian', 75, 'Prévenir mon père et mes oncles'], ['fian', 55, 'Choisir mon nzonzi'], ['fian', 30, 'Demander à l’autre famille ce qu’elle attend'],
@@ -33,7 +35,7 @@ export function planDemoItems(tr) {
   planTasks.forEach(([c, o, n], i) => add('tasks', { n: tr(n), c, o, k: i < 2 }));
   const who = ['Jonathan', 'Oncle Didier', 'Tante Bibiche', 'Cousin Hervé'], size = { 'Costumes homme': '52', 'Chaussures homme': '43', Chemises: 'L', 'Chaussures femme (mapapa)': '38', Blouses: 'M', 'Babouches femme': '38' };
   const paid = { 0: 280, 2: 12, 5: 255, 10: 58, 17: 175, 24: 22 };
-  planModel.filter(m => !m.off).forEach((m, i) => add('dot', { n: tr(m.n), g: m.g, q: tr(m.q), z: size[m.n] || '', w: tr(m.g.endsWith('b') ? who[3] : /wax|Foulard|Blouse|bijoux|femme/.test(m.n) ? who[2] : who[i % 2]), e: m.e, p: paid[i] || 0, s: paid[i] ? 'ok' : 'todo', x: /^(Part|Ensemble|Chèvre)/.test(m.n) }));
+  planModel.filter(m => !m.off).forEach((m, i) => add('dot', { n: tr(m.n), g: m.g, q: tr(m.q), z: size[m.n] || '', w: tr(m.g.endsWith('b') ? who[3] : /wax|Foulard|Blouse|bijoux|femme/.test(m.n) ? who[2] : who[i % 2]), e: m.e, m: m.m, p: paid[i] || 0, s: paid[i] ? 'ok' : 'todo', x: /^(Part|Ensemble|Chèvre)/.test(m.n) }));
   for (const [n, f, k] of [['Papa Simon', 'Père', true], ['Oncle Didier', 'Aîné qui conseille', true], ['Maître Paul', 'Nzonzi', true], ['Tante Bibiche', 'Présente les pagnes', false], ['Cousin Hervé', 'Transport des boissons', false]]) add('team', { n: tr(n), f: tr(f), k });
   for (const [n, e] of [['Nzonzi', 400], ['Fiançailles : présent et boissons', 150], ['Location d’un utilitaire', 90], ['Ma tenue', 200]]) add('bud', { n: tr(n), e, p: 0 });
   for (const [n, a, k] of [['Papa Simon', 500, true], ['Oncle Didier', 200, true], ['Tante Bibiche', 150, false], ['Les cousins', 300, false]]) add('cot', { n: tr(n), a, k });
@@ -49,6 +51,7 @@ export const planGuide = [
   ['Qu’est-ce qu’on peut trouver dans une liste ?', [
     ['p', 'Elle est souvent en deux parties, <strong>côté papa</strong> et <strong>côté maman</strong>, avec des boissons de chaque côté et l’argent de la dot :'],
     ['ul', ['<strong>Côté papa</strong> : costumes, chaussures, chemises, montre, wax, machette, café.', '<strong>Côté maman</strong> : super wax et argent pour la couture, foulards, bijoux, chèvre, marmite, bassine, lampe, sel, sucre, huile, riz, noix de cola.', '<strong>Boissons</strong> : bière, boissons sucrées, vin rouge, vin de palme, whisky.']],
+    ['p', 'En Europe, tout ne s’achète pas : pour la chèvre ou la marmite « Ma famille » par exemple, on donne souvent <strong>la valeur en argent</strong>. Demandez à votre nzonzi pour quels articles, et combien.'],
     ['p', 'Il n’existe pas de liste officielle. Les articles proposés ici sont des exemples à remplacer par <strong>la vraie liste reçue</strong>.']]],
   ['Comment se déroule le jour de la dot ?', [
     ['ol', ['Arrivée et installation des deux familles.', 'Salutations par les nzonzi.', 'Échange entre les nzonzi, avec proverbes et humour.', 'Présentation et vérification de la dot.', 'Arrivée de la future mariée, à qui l’on demande son accord.', 'Remise de l’enveloppe et accord des familles.', 'Conseils des aînés, bénédictions, puis repas et musique.']],
