@@ -2,6 +2,7 @@
 -- status : pending (paiement commencé), active, refunded (remboursé), deleted (effacé par la personne ou après un an sans visite).
 -- kind : homme (fiançailles + dot) ou couple (mairie, église, soirée). order_id : un achat ; l'offre « Les deux » ouvre deux planners.
 -- dates : JSON, une date par cérémonie ; last_date : la plus tardive (pour la durée de conservation).
+-- remind : rappels par email (1 par défaut) ; remind_to : deuxième adresse (planner couple) ; reminded_at : dernier rappel envoyé.
 -- token : lien personnel /planner/<token>, remplaçable. gift = 1 : offert depuis l'admin, sans paiement.
 CREATE TABLE planners (
  id TEXT PRIMARY KEY NOT NULL,
@@ -28,6 +29,9 @@ CREATE TABLE planners (
  resent_at TEXT,
  seen_at TEXT,
  warned_at TEXT,
+ remind INTEGER NOT NULL DEFAULT 1,
+ remind_to TEXT NOT NULL DEFAULT '',
+ reminded_at TEXT,
  closed_at TEXT
 );
 --> statement-breakpoint

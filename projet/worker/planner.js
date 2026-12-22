@@ -25,6 +25,7 @@ const planOfferCents = key => Object.values(PLAN_OFFERS[key].plans).reduce((tota
 const PLAN_KEEP_DAYS = 365;         // gardé au moins un an après la dernière cérémonie et la dernière visite
 const PLAN_WARN_DAYS = 30;          // email envoyé 30 jours avant la suppression
 const PLAN_BIN_DAYS = 30;           // corbeille
+const PLAN_REMIND_DAYS = 7;          // rappel par email : une fois par semaine au plus, sauf échéance proche (planReminder)
 const PLAN_MAX_ITEMS = 1000;
 const PLAN_DAY = 864e5;
 // Documents des prestataires : gardés tels quels (jamais recompressés), dans le stockage privé R2.
@@ -33,6 +34,7 @@ const PLAN_FILE_MAX = 10 * 1024 * 1024;      // par document
 const PLAN_FILES_MAX = 200 * 1024 * 1024;    // par planner
 const PLAN_FILES_COUNT = 150;
 const PLAN_CLIENT = /* PLANNER_CLIENT */ '';   // worker/planner-client.js, inséré au build
+const PLAN_STEPS = { fian: 'Fiançailles', dot: 'Dot', mairie: 'Mairie', eglise: 'Église', soiree: 'Soirée' };
 const PLAN_LOCALES = { fr: 'fr-FR', en: 'en-GB', de: 'de-DE', nl: 'nl-NL' };
 const planEmail = value => String(value || '').trim().toLowerCase();
 const planEmailOk = value => value.length <= 200 && /^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/.test(value);
@@ -53,7 +55,7 @@ const planItems = async (env, id) => {
 };
 const planDate = value => value === '' || (/^20\d{2}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value + 'T12:00:00Z')) && new Date(value + 'T12:00:00Z').toISOString().startsWith(value)) ? value : null;
 const planDates = row => { let d = {}; try { d = JSON.parse(row.dates); } catch {} return Object.fromEntries(PLANS[row.kind].events.map(k => [k, d[k] || ''])); };
-const planContent = async (env, row) => ({ ...await planItems(env, row.id), dates: planDates(row), names: row.names, files: row.kind === 'couple' ? await planFiles(env, row.id) : [] });
+const planContent = async (env, row) => ({ ...await planItems(env, row.id), dates: planDates(row), names: row.names, remind: { on: Boolean(row.remind), to: row.remind_to }, files: row.kind === 'couple' ? await planFiles(env, row.id) : [] });
 // i : prestataire, k : type de document, x : date de mise à la corbeille.
 const planFiles = async (env, id) => (await env.DB.prepare('SELECT id, item_id, kind, name, size, created_at, deleted_at FROM planner_files WHERE planner_id = ? ORDER BY created_at, id').bind(id).all()).results
   .map(f => ({ id: f.id, i: f.item_id, k: f.kind, n: f.name, s: f.size, at: f.created_at, x: f.deleted_at || '' }));
@@ -100,14 +102,14 @@ async function planErase(env, id, status, now = new Date().toISOString()) {
   } else if (await env.DB.prepare('SELECT 1 FROM planner_files WHERE planner_id = ?').bind(id).first()) throw new Error('Stockage indisponible.');
   await env.DB.prepare('DELETE FROM planner_files WHERE planner_id = ?').bind(id).run();
   await env.DB.prepare('DELETE FROM planner_items WHERE planner_id = ?').bind(id).run();
-  await env.DB.prepare("UPDATE planners SET status = ?, email = '', token = ?, ip_hash = '', names = '', dates = '{}', last_date = '', closed_at = COALESCE(closed_at, ?) WHERE id = ?").bind(status, 'x-' + id, now, id).run();
+  await env.DB.prepare("UPDATE planners SET status = ?, email = '', remind_to = '', token = ?, ip_hash = '', names = '', dates = '{}', last_date = '', closed_at = COALESCE(closed_at, ?) WHERE id = ?").bind(status, 'x-' + id, now, id).run();
 }
 
 // ——— Emails ———
 function planMail(row, subject, parts, extra = {}) {
   const lines = parts.filter(Boolean);
-  const text = lines.map(p => p.href ? `${p.label} : ${p.href}` : p).join('\n\n');
-  const html = lines.map(p => `<p style="margin:0 0 16px">${p.href ? mailButton(p.label, p.href) : escapeHtml(p)}</p>`).join('');
+  const text = lines.map(p => p.href ? `${p.label} : ${p.href}` : p.list ? [p.title, ...p.list.map(line => '- ' + line)].join('\n') : p).join('\n\n');
+  const html = lines.map(p => p.list ? `<p style="margin:0 0 6px"><strong>${escapeHtml(p.title)}</strong></p><ul style="margin:0 0 18px;padding-left:20px">${p.list.map(line => `<li style="margin:0 0 4px">${escapeHtml(line)}</li>`).join('')}</ul>` : `<p style="margin:0 0 16px">${p.href ? mailButton(p.label, p.href) : escapeHtml(p)}</p>`).join('');
   return { to: [row.email], subject: (row.gift || row.livemode ? '' : '[TEST] ') + subject, text, html, lang: row.lang, ...extra };
 }
 const planLink = (row, origin) => ({ label: PLANS[row.kind].open, href: origin + '/planner/' + row.token });
@@ -130,6 +132,36 @@ const planReadyMail = (rows, origin) => {
 const planAgainMail = (row, origin) => planMail(row, 'Votre lien vers votre planner', ['Bonjour,', 'Voici le lien personnel de votre planner.', planLink(row, origin), PLAN_MAIL_CARE, 'Si vous n’avez rien demandé, ignorez cet email.', 'L’équipe Mon Nzonzi']);
 const planRotateMail = (row, origin) => planMail(row, 'Le nouveau lien de votre planner', ['Bonjour,', 'Voici le nouveau lien de votre planner. L’ancien ne marche plus.', planLink(row, origin), PLAN_MAIL_CARE, 'L’équipe Mon Nzonzi']);
 const planWarnMail = (row, origin) => planMail(row, 'Votre planner sera bientôt supprimé', ['Bonjour,', 'Vous n’avez pas ouvert votre planner depuis longtemps. Sans visite de votre part, il sera supprimé dans 30 jours, avec tout son contenu.', 'Ouvrez-le pour le garder un an de plus, ou pour télécharger votre copie.', planLink(row, origin), 'L’équipe Mon Nzonzi']);
+
+// Rappel du jour, ou null s'il n'y a rien à dire. Une fois par semaine, ce qui arrive dans les 7 jours ;
+// sans attendre la semaine : 30 jours, 7 jours et la veille d'une cérémonie, et 3 jours avant un paiement à un prestataire.
+// Une échéance compte dès qu'elle tombe après le dernier rappel : un jour sans envoi est rattrapé le lendemain.
+function planReminder(row, items, origin, today) {
+  const tr = planTr(row.lang), dates = planDates(row), since = (row.reminded_at || row.paid_at).slice(0, 10);
+  const fill = (text, vars) => text.replace(/\{([a-z])\}/g, (whole, name) => vars[name] ?? whole);
+  const move = (day, n) => new Date(Date.parse(day + 'T12:00:00Z') + n * PLAN_DAY).toISOString().slice(0, 10);
+  const show = day => new Date(day + 'T12:00:00Z').toLocaleDateString(PLAN_LOCALES[row.lang] || PLAN_LOCALES.fr, { day: 'numeric', month: 'long', timeZone: 'UTC' }).replace(/^1 (?=\p{L}+$)/u, row.lang === 'fr' ? '1er ' : '1 ');
+  const reached = (day, before) => before.some(n => move(day, -n) > since && move(day, -n) <= today);
+  const week = move(today, 7), of = l => items.filter(x => x.l === l), byDay = (a, b) => a.day.localeCompare(b.day);
+  const events = [...new Set(Object.values(dates))].filter(day => day >= today && reached(day, [30, 7, 1])).sort()
+    .map(day => { const n = Math.round((Date.parse(day) - Date.parse(today)) / PLAN_DAY), x = Object.keys(dates).filter(k => dates[k] === day).map(k => tr(PLAN_STEPS[k])).join(', '); return n > 1 ? fill(tr('{x} : dans {n} jours'), { x, n }) : fill(n ? tr('{x} : c’est demain') : tr('{x} : c’est aujourd’hui'), { x }); });
+  const tasks = of('tasks').filter(x => !x.k && x.o !== null && dates[x.c] >= today).map(x => ({ name: x.n, day: move(dates[x.c], -x.o) })).filter(x => x.day <= week).sort(byDay);
+  const soon = tasks.filter(x => x.day >= today), late = tasks.filter(x => x.day < today).reverse();
+  const pay = of('pro').filter(x => x.s === 'ok' && x.d && x.e > x.p && x.d <= week && x.d >= move(today, -30)).map(x => ({ name: x.n || tr(x.j), rest: x.e - x.p, day: x.d })).sort(byDay);
+  const weekly = since <= move(today, -PLAN_REMIND_DAYS) && (soon.length || pay.length);
+  if (!weekly && !events.length && !pay.some(x => x.day >= today && reached(x.day, [3]))) return null;
+  const list = (title, rows, line, max = 8) => rows.length ? { title, list: [...rows.slice(0, max).map(line), ...(rows.length > max ? [fill(tr('et {n} de plus dans votre planner'), { n: rows.length - max })] : [])] } : null;
+  const dated = x => fill(tr('{x}, avant le {y}'), { x: x.name, y: show(x.day) });
+  const left = row.kind === 'homme' && dates.dot >= today && dates.dot <= move(today, 30) ? of('dot').filter(x => x.s === 'todo').length : 0;
+  return planMail(row, events[0] || (pay.length ? tr('Votre planner : un paiement approche') : tr('Votre planner : à faire cette semaine')), [
+    'Bonjour,', ...events,
+    list(tr('À payer'), pay, x => fill(tr('{x} : {y} avant le {z}'), { x: x.name, y: payEuro(Math.round(x.rest * 100)).replace(/[,.]00/, ''), z: show(x.day) })),
+    list(tr('À faire cette semaine'), soon, dated), list(tr('En retard'), late, dated, 3),
+    left && fill(tr('Articles de la dot encore à préparer : {n}'), { n: left }),
+    planLink(row, origin),
+    tr('Vous recevez cet email parce que les rappels sont activés dans ce planner. Pour les arrêter, ouvrez-le puis allez dans « Mes données ».'), 'L’équipe Mon Nzonzi',
+  ]);
+}
 
 // ——— Achat ———
 // Paiement confirmé par Stripe : ouvre le planner une seule fois, même si Stripe prévient plusieurs fois.
@@ -297,6 +329,7 @@ function planShop(env, { error = '', lostError = '', email = '', offer = '' } = 
     ['Vous essayez', 'Sur un exemple, sans compte et sans payer.'],
     ['Vous achetez une seule fois', 'Un email suffit. Pas d’abonnement, pas de mot de passe.'],
     ['Vous recevez votre lien', 'Il ouvre votre planner sur votre téléphone et sur votre ordinateur. Vous pouvez le partager avec un proche qui vous aide.'],
+    ['Vous recevez des rappels', 'Un email avant chaque cérémonie, chaque paiement et chaque tâche à faire. Vous pouvez les arrêter quand vous voulez.'],
     ['Rien ne se perd', 'Chaque changement est enregistré tout de suite. Une ligne effacée par erreur se retrouve pendant 30 jours.'],
   ];
   return layout('Planners de mariage congolais', `<style>${planShopCss}</style><main class="shop" id="main">
@@ -468,10 +501,10 @@ async function planApi(request, env, url, row) {
       if (planEmail(input.email) !== row.email) return payJson({ error: 'Ce n’est pas l’adresse email de l’achat.' }, 403);
       if (input.action === 'destroy') { await planErase(env, row.id, 'deleted'); return payJson({ ok: true }); }
       const token = payToken();
-      await env.DB.prepare('UPDATE planners SET token = ? WHERE id = ?').bind(token, row.id).run();
+      await env.DB.prepare("UPDATE planners SET token = ?, remind_to = '' WHERE id = ?").bind(token, row.id).run();   // les rappels contiennent le lien
       if (await sendMail(env, planRotateMail({ ...row, token }, url.origin))) return payJson({ ok: true });
       // Email non parti : l'ancien lien reste valable, sinon le planner serait perdu.
-      await env.DB.prepare('UPDATE planners SET token = ? WHERE id = ?').bind(row.token, row.id).run();
+      await env.DB.prepare('UPDATE planners SET token = ?, remind_to = ? WHERE id = ?').bind(row.token, row.remind_to, row.id).run();
       return payJson({ error: 'L’email n’a pas pu partir. Votre lien actuel marche toujours, réessayez plus tard.' }, 503);
     }
     if (!Array.isArray(input.ops) || !input.ops.length || input.ops.length > 100) return payJson({ error: 'Requête invalide.' }, 400);
@@ -483,6 +516,12 @@ async function planApi(request, env, url, row) {
         const dates = Object.fromEntries(PLANS[row.kind].events.map(k => [k, planDate(op.dates?.[k] ?? '')])), names = op.names ?? '';
         if (Object.values(dates).includes(null) || typeof names !== 'string' || names.length > 80) refused.push('dates');
         else await env.DB.prepare('UPDATE planners SET dates = ?, last_date = ?, names = ? WHERE id = ?').bind(JSON.stringify(dates), Object.values(dates).sort().at(-1), names.trim(), row.id).run();
+        continue;
+      }
+      if (op?.op === 'remind') {
+        const to = planEmail(op.to);
+        if (typeof op.on !== 'boolean' || (to && (row.kind !== 'couple' || !planEmailOk(to)))) refused.push('remind');
+        else await env.DB.prepare('UPDATE planners SET remind = ?, remind_to = ? WHERE id = ?').bind(op.on ? 1 : 0, to === row.email ? '' : to, row.id).run();
         continue;
       }
       // Document retiré ou remis : le fichier reste dans la corbeille 30 jours.
@@ -506,7 +545,7 @@ async function planApi(request, env, url, row) {
 async function planCopy(env, row, lang) {
   const tr = planTr(lang), { items, files } = await planContent(env, row), of = l => items.filter(x => x.l === l);
   const cell = value => { let v = typeof value === 'number' ? (lang === 'en' ? String(value) : String(value).replace('.', ',')) : String(value ?? ''); if (/^[=+\-@\t\r]/.test(v)) v = "'" + v; return /[";\n\r]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
-  const state = { todo: 'À acheter', ok: 'Acheté', given: 'Remis' }, money = { todo: 'À préparer', ok: 'Prêt', given: 'Remis' }, step = { fian: 'Fiançailles', dot: 'Dot', mairie: 'Mairie', eglise: 'Église', soiree: 'Soirée' };
+  const state = { todo: 'À acheter', ok: 'Acheté', given: 'Remis' }, money = { todo: 'À préparer', ok: 'Prêt', given: 'Remis' }, step = PLAN_STEPS;
   const dates = planDates(row), couple = row.kind === 'couple', who = { couple: 'Les deux', lui: 'Lui', elle: 'Elle' }, booking = { idee: 'À contacter', devis: 'Devis demandé', ok: 'Réservé' }, side = { elle: 'Côté de la mariée', lui: 'Côté du marié', couple: 'Invités du couple' }, reply = { attente: 'En attente', oui: 'Confirmé', non: 'Ne vient pas' };
   const when = x => { const base = dates[x.c]; return base && x.o != null ? new Date(Date.parse(base + 'T12:00:00Z') - x.o * PLAN_DAY).toISOString().slice(0, 10) : ''; };
   const table = (title, head, rows) => [[tr(title)], head.map(tr), ...rows, []];
@@ -526,9 +565,9 @@ async function planCopy(env, row, lang) {
 }
 
 // ——— Tâche quotidienne ———
-// Emails de lien non partis, paniers abandonnés, corbeille de plus de 30 jours, planners sans visite depuis un an (après un email).
+// Rappels, emails de lien non partis, paniers abandonnés, corbeille de plus de 30 jours, planners sans visite depuis un an (après un email).
 export async function planCron(env, origin = SITE_ORIGIN, now = Date.now()) {
-  const done = { mails: 0, bin: 0, warned: 0, erased: 0 };
+  const done = { mails: 0, reminders: 0, bin: 0, warned: 0, erased: 0 };
   if (!env?.DB) return done;
   const ago = days => new Date(now - days * PLAN_DAY).toISOString();
   const { results: unsent } = await env.DB.prepare("SELECT * FROM planners WHERE status = 'active' AND mail_at IS NULL ORDER BY order_id, kind DESC LIMIT 50").bind().all();
@@ -541,6 +580,7 @@ export async function planCron(env, origin = SITE_ORIGIN, now = Date.now()) {
     await env.BUCKET.delete(files.map(f => planFileKey(f.planner_id, f.id)));
     await env.DB.prepare("DELETE FROM planner_files WHERE EXISTS (SELECT 1 FROM json_each(?) WHERE json_extract(value, '$[0]') = planner_files.planner_id AND json_extract(value, '$[1]') = planner_files.id)").bind(JSON.stringify(files.map(f => [f.planner_id, f.id]))).run();
   }
+  done.reminders = await planRemindAll(env, origin, now);
   const { results: refunded } = await env.DB.prepare("SELECT id FROM planners WHERE status = 'refunded' AND closed_at < ? AND email != '' LIMIT 50").bind(ago(30)).all();
   for (const row of refunded) await planErase(env, row.id, 'refunded');
   const limit = ago(PLAN_KEEP_DAYS - PLAN_WARN_DAYS), day = limit.slice(0, 10);
@@ -551,6 +591,29 @@ export async function planCron(env, origin = SITE_ORIGIN, now = Date.now()) {
     } else if (row.warned_at < ago(PLAN_WARN_DAYS)) { await planErase(env, row.id, 'deleted', new Date(now).toISOString()); done.erased++; }
   }
   return done;
+}
+
+// Rappels : planners par paquets de 100, lignes utiles lues en une requête. 200 envois par jour au plus, le reste part le lendemain.
+async function planRemindAll(env, origin, now) {
+  const at = new Date(now).toISOString(), today = at.slice(0, 10);
+  let count = 0, last = '';
+  while (count < 200) {
+    const { results: rows } = await env.DB.prepare("SELECT * FROM planners WHERE status = 'active' AND remind = 1 AND mail_at IS NOT NULL AND id > ? ORDER BY id LIMIT 100").bind(last).all();
+    if (!rows.length) break;
+    last = rows.at(-1).id;
+    const { results: lines } = await env.DB.prepare("SELECT planner_id, list, data FROM planner_items WHERE planner_id IN (SELECT value FROM json_each(?)) AND list IN ('tasks', 'pro', 'dot') AND deleted_at IS NULL").bind(JSON.stringify(rows.map(r => r.id))).all();
+    const items = Map.groupBy(lines, x => x.planner_id);
+    for (const row of rows) {
+      if (count >= 200) break;
+      const mail = planReminder(row, (items.get(row.id) || []).map(x => ({ l: x.list, ...JSON.parse(x.data) })), origin, today);
+      if (!mail || !await sendMail(env, mail)) continue;
+      // Un email par adresse : chacun part dans la langue du planner et personne ne voit l'adresse de l'autre.
+      if (row.remind_to) await sendMail(env, { ...mail, to: [row.remind_to] });
+      await env.DB.prepare('UPDATE planners SET reminded_at = ? WHERE id = ?').bind(at, row.id).run();
+      count++;
+    }
+  }
+  return count;
 }
 
 // ——— Administration ———

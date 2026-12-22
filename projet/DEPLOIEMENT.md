@@ -388,6 +388,9 @@ Pour essayer sans payer, même vente fermée : admin → Boutique → « Offrir 
 - Exemples publics : `/boutique/essai` (homme) et `/boutique/essai/couple`.
 - Le lien donne tous les droits : pages non indexées, sans pixel ni compteur extérieur, chemin jamais écrit dans les statistiques.
   Changer le lien ou tout effacer demande l'adresse de l'achat. L'admin ne voit ni les liens ni le contenu.
+- Rappels par email (tâche quotidienne, `planReminder`) : activés par défaut, réglables dans « Mes données ». Une fois par semaine s'il y a
+  une tâche ou un paiement dans les 7 jours ; sans attendre la semaine, 30 jours, 7 jours et la veille d'une cérémonie, et 3 jours avant un
+  paiement à un prestataire. Planner couple : une deuxième adresse possible (`remind_to`), retirée quand le lien est changé.
 - Enregistrement : une ligne = une ligne en base (`POST /planner/<lien>/api`), validée champ par champ ; hors connexion, le navigateur
   garde les changements et les renvoie. Relecture toutes les 30 secondes pour voir les changements d'un proche.
 - Tâche quotidienne (`planCron`) : lien non parti réessayé, corbeille vidée après 30 jours, email puis suppression quand la dernière cérémonie et la

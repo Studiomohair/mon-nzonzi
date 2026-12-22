@@ -29,7 +29,7 @@
   const SIDES = { elle: 'Côté de la mariée', lui: 'Côté du marié', couple: 'Invités du couple' };
   const nameOf = x => x.n || t(x.j || '');
 
-  let state = { items: boot.items, trash: boot.trash, dates: boot.dates, names: boot.names, files: boot.files || [] };
+  let state = { items: boot.items, trash: boot.trash, dates: boot.dates, names: boot.names, files: boot.files || [], remind: boot.remind || { on: true, to: '' } };
   let taskFilter = 'tous', dotFilter = 'tous', proFilter = 'tous', editing = null, toastTimer;
 
   // ——— Enregistrement ———
@@ -40,6 +40,7 @@
   function apply(op) {
     const index = state.items.findIndex(x => x.id === op.id);
     if (op.op === 'dates') { state.dates = op.dates; state.names = op.names; }
+    else if (op.op === 'remind') state.remind = { on: op.on, to: op.to };
     else if (op.op === 'file') { const f = state.files.find(x => x.id === op.id); if (f) f.x = op.gone ? new Date().toISOString() : ''; }
     else if (op.op === 'save') { const row = { id: op.id, l: op.l, ...op.d }; if (index < 0) state.items.push(row); else state.items[index] = row; state.trash = state.trash.filter(x => x.id !== op.id); }
     else if (op.op === 'delete' && index >= 0) { state.items.splice(index, 1); state.trash.unshift({ id: op.id, l: op.l, ...op.d, at: new Date().toISOString() }); }
@@ -48,7 +49,7 @@
     for (const op of ops) {
       apply(op);
       if (DEMO) continue;
-      const key = op.op === 'dates' ? 'dates' : (op.op === 'file' ? 'file-' : '') + op.id;
+      const key = ['dates', 'remind'].includes(op.op) ? op.op : (op.op === 'file' ? 'file-' : '') + op.id;
       // Une seule opération en attente par ligne : la dernière. Chacune porte toute la ligne, une suppression aussi
       // (la corbeille la retrouve même si la ligne n'était pas encore partie). Remettre une ligne = l'enregistrer à nouveau.
       pending.delete(key); pending.set(key, op);
@@ -90,7 +91,7 @@
       if (!response.ok) return;
       const data = await response.json();
       if (before !== changes || pending.size) return;
-      const next = { items: data.items, trash: data.trash, dates: data.dates, names: data.names, files: data.files };
+      const next = { items: data.items, trash: data.trash, dates: data.dates, names: data.names, files: data.files, remind: data.remind || state.remind };
       if (JSON.stringify(next) !== JSON.stringify(state)) { state = next; if (!$('plan-dialog').open) draw(); else redraw = true; }
     } catch {}
   }
@@ -236,6 +237,7 @@
       return heading(t('Mes données'), t('Tout est enregistré au fur et à mesure. Une ligne supprimée reste 30 jours dans la corbeille.'))
         + `<div class="pl-two"><div class="pl-card"><h3>${t('Garder une copie')}</h3><p class="pl-space">${t('Un fichier avec tout ce que vous avez noté. Il s’ouvre dans Excel ou Google Sheets.')}</p><div class="pl-row"><a class="btn" href="${boot.copy}" download>${t('Télécharger ma copie')}</a>${button('data-print', t('Imprimer la page ouverte'), true)}</div>${state.files.some(f => !f.x) ? `<p class="pl-space">${t('Vos devis et contrats se téléchargent à part, rangés par prestataire.')}</p>${button('data-zip=""', t('Télécharger tous les documents'), true)}` : ''}</div>
         ${card(t('Corbeille'), [...state.trash, ...state.files.filter(f => f.x && state.items.some(x => x.id === f.i)).map(f => ({ ...f, file: true, at: f.x }))], x => x.file ? `<li class="wide"><div><b>${esc(x.n)}</b><small>${t(FILE_KINDS[x.k])} · ${t('supprimé le {x}', { x: short(x.at.slice(0, 10)) })}</small></div><button type="button" class="pl-edit" data-file-back="${x.id}"><small>${t('Remettre')}</small></button></li>` : `<li class="wide"><div><b>${esc(nameOf(x))}</b><small>${t(LISTS[x.l])} · ${t('supprimé le {x}', { x: short(x.at.slice(0, 10)) })}</small></div><button type="button" class="pl-edit" data-restore="${x.id}"><small>${t('Remettre')}</small></button></li>`)}
+        <div class="pl-card"><h3>${t('Rappels par email')}</h3><p class="pl-space">${state.remind.on ? (COUPLE ? t('Activés. Nous vous écrivons avant chaque cérémonie, avant chaque paiement, et une fois par semaine s’il y a des tâches à faire.') : t('Activés. Nous vous écrivons avant chaque cérémonie, et une fois par semaine s’il y a des tâches à faire.')) : t('Arrêtés. Vous ne recevez aucun rappel.')}${state.remind.on && state.remind.to ? '<br>' + t('Envoyés aussi à {x}', { x: esc(state.remind.to) }) : ''}</p>${button('data-remind', t('Régler les rappels'), true)}</div>
         <div class="pl-card"><h3>${t('Votre lien personnel')}</h3><p class="pl-space">${t('Toute personne qui a ce lien peut lire et modifier votre planner. S’il est tombé entre de mauvaises mains, changez-le : l’ancien ne marchera plus et le nouveau arrivera sur l’email de l’achat.')}</p>${button('data-rotate', t('Changer mon lien'), true)}</div>
         <div class="pl-card"><h3>${t('Combien de temps')}</h3><p class="pl-space">${t('Votre planner est gardé au moins un an après vos cérémonies. Avant de le supprimer, nous vous prévenons par email. Vous pouvez aussi tout effacer maintenant.')}</p>${button('data-destroy', t('Supprimer mon planner'), true)}</div></div>`;
     },
@@ -373,7 +375,7 @@
   }
   function openDates() {
     editing = { type: 'dates' };
-    show(title(t('Vos dates')) + `<p>${t('Laissez vide si la date n’est pas encore fixée. Vous pourrez la changer.')}</p>` + (COUPLE ? input('names', t('Vos prénoms'), state.names) : '') + Object.entries(EVENTS).map(([k, l]) => input('date-' + k, t(l), state.dates[k], 'type="date"')).join('') + actions(t('Enregistrer')));
+    show(title(t('Vos dates')) + `<p>${t('Laissez vide si la date n’est pas encore fixée. Vous pourrez la changer.')} ${t('Vos rappels par email suivent ces dates.')}</p>` + (COUPLE ? input('names', t('Vos prénoms'), state.names) : '') + Object.entries(EVENTS).map(([k, l]) => input('date-' + k, t(l), state.dates[k], 'type="date"')).join('') + actions(t('Enregistrer')));
   }
   // Listes toutes faites, à cocher : articles de la dot, métiers, déroulé type.
   const MODELS = {
@@ -391,9 +393,13 @@
       + Object.entries(model.groups).map(([g, label]) => { const own = rows.filter(([m]) => m.g === g); return own.length ? (label ? `<h3>${t(label)}</h3>` : '') + own.map(([m, i]) => check('m' + i, `${esc(m.name)} <small>${[...m.note, m.has && t('déjà dans la liste')].filter(Boolean).map(esc).join(' · ')}</small>`, m.has || !m.off, m.has ? 'disabled' : '')).join('') : ''; }).join('')
       + `<div class="pl-stick">${actions(model.label)}</div>`);
   }
+  function openRemind() {
+    editing = { type: 'remind' };
+    show(title(t('Rappels par email')) + `<p>${t('Ils partent sur l’email de l’achat, le matin.')}</p>` + check('on', t('Recevoir les rappels'), state.remind.on) + (COUPLE ? input('to', t('Envoyer aussi à (facultatif)'), state.remind.to, 'type="email" maxlength="200" aria-describedby="pl-to-note"') + `<p class="pl-note" id="pl-to-note">${t('Par exemple l’email de votre moitié. Chaque rappel contient le lien de votre planner.')}</p>` : '') + actions(t('Enregistrer')));
+  }
   function openRotate() {
     editing = { type: 'rotate' };
-    show(title(t('Changer mon lien')) + `<p>${t('L’ancien lien cessera de marcher tout de suite, sur tous les appareils. Le nouveau part sur l’email de l’achat.')}</p>` + input('email', t('Email de l’achat'), '', 'type="email" required autocomplete="email" maxlength="200"') + actions(t('Changer mon lien')) + '<p class="pl-error" role="alert"></p>');
+    show(title(t('Changer mon lien')) + `<p>${t('L’ancien lien cessera de marcher tout de suite, sur tous les appareils. Le nouveau part sur l’email de l’achat.')}${state.remind.to ? ' ' + t('La deuxième adresse des rappels sera retirée.') : ''}</p>` + input('email', t('Email de l’achat'), '', 'type="email" required autocomplete="email" maxlength="200"') + actions(t('Changer mon lien')) + '<p class="pl-error" role="alert"></p>');
   }
   function openDestroy() {
     editing = { type: 'destroy' };
@@ -409,6 +415,7 @@
     if (editing.type === 'sheet') return;
     const form = new FormData(event.target), read = name => String(form.get(name) || '').trim(), { type, l, id } = editing;
     if (type === 'dates') { commit([{ op: 'dates', dates: Object.fromEntries(Object.keys(EVENTS).map(k => [k, read('date-' + k)])), names: read('names') }]); close(); return confirm(t('Dates enregistrées')); }
+    if (type === 'remind') { commit([{ op: 'remind', on: form.has('on'), to: read('to').toLowerCase() }]); close(); return confirm(t('Rappels enregistrés')); }
     if (type === 'model') {
       const chosen = MODELS[l].rows().filter((m, i) => form.has('m' + i) && !m.has);
       close();
@@ -484,6 +491,7 @@
     else if (a.proFilter) { proFilter = a.proFilter; draw(); }
     else if ('copy' in a) navigator.clipboard.writeText(copyText()).then(() => say(t('Copié, prêt à coller dans WhatsApp')), () => say(t('La copie n’a pas marché sur cet appareil.')));
     else if ('print' in a) window.print();
+    else if ('remind' in a) openRemind();
     else if ('rotate' in a) openRotate();
     else if ('destroy' in a) openDestroy();
   });

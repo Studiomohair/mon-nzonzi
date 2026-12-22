@@ -328,6 +328,51 @@ assert.ok(!JSON.stringify(r).includes(linkOf(sent[0])), 'l’admin ne voit pas l
 assert.equal((await post('/api/admin/boutique', { action: 'renvoyer', id: r.planners.find(p => p.email === 'ami@example.test').id }, admin)).status, 200);
 assert.equal(sent.length, 2);
 
+// ——— Rappels par email ———
+{
+  const today = new Date().toISOString().slice(0, 10), plus = n => new Date(Date.parse(today + 'T12:00:00Z') + n * day).toISOString().slice(0, 10), at = n => Date.parse(today + 'T08:00:00Z') + n * day;
+  db.prepare('UPDATE planners SET remind = 0').run();
+  sent.length = 0;
+  await post('/api/admin/boutique', { action: 'offrir', email: 'rappel@example.test', kind: 'couple' }, admin);
+  let link = linkOf(sent[0]);
+  const api = '/planner/' + link + '/api', mine = () => sent.filter(m => /rappel@|moitie@/.test(m.to[0].email)), ops = async (...list) => (await post(api, { ops: list })).json();
+  const data = await (await get(api)).json();
+  assert.deepEqual(data.remind, { on: true, to: '' }, 'activés par défaut');
+  const task = (id, n, o) => ({ op: 'save', id, l: 'tasks', d: { n, c: 'soiree', o, k: false, w: 'couple' } });
+  await ops(...data.items.map(x => ({ op: 'delete', id: x.id, l: 'tasks', d: { n: x.n, c: x.c, o: x.o, k: x.k, w: x.w } })));
+  sent.length = 0; await cron(at(8)); assert.equal(mine().length, 0, 'rien à dire, aucun email');
+  const pro = { n: 'Saveurs <b>', j: 'Traiteur', t: '', m: '', ct: '', ad: '', no: '', e: 4200, p: 1200, s: 'ok', d: plus(24), h: '', g: true };
+  assert.deepEqual((await ops({ op: 'dates', dates: { mairie: '', eglise: plus(60), soiree: plus(60) }, names: '' }, task('rappel-1', 'Essayer la robe', 48), task('rappel-2', 'Plus tard', 10), task('rappel-3', 'Choisir le DJ', 59), { op: 'save', id: 'rappel-4', l: 'pro', d: pro })).refused, []);
+  await cron(at(5)); assert.equal(mine().length, 0, 'une semaine d’attente');
+  await cron(at(7)); await cron(at(7)); await cron(at(8));
+  assert.equal(mine().length, 1, 'un seul email par semaine');
+  assert.match(mine()[0].subject, /à faire cette semaine/); assert.match(mine()[0].textContent, /cette semaine\n- Essayer la robe, avant le [\s\S]*En retard\n- Choisir le DJ/); assert.doesNotMatch(mine()[0].textContent, /Plus tard|Saveurs/); assert.ok(mine()[0].textContent.includes(link));
+  // Deuxième adresse : validée, un email chacun, retirée quand le lien change.
+  assert.deepEqual((await ops({ op: 'remind', on: true, to: 'pas une adresse' })).refused, ['remind']); assert.deepEqual((await ops({ op: 'remind', on: 'oui', to: '' })).refused, ['remind']);
+  await ops({ op: 'remind', on: true, to: 'Moitie@example.test' }, { op: 'save', id: 'rappel-1', l: 'tasks', d: { n: 'Essayer la robe', c: 'soiree', o: 48, k: true, w: 'couple' } });
+  sent.length = 0; await cron(at(17)); assert.deepEqual(mine().map(m => m.to.map(x => x.email)), [['rappel@example.test'], ['moitie@example.test']]);
+  assert.match(mine()[0].subject, /un paiement approche/); assert.match(mine()[0].textContent, /Saveurs <b> : 3\s000\s€ avant le/); assert.ok(!mine()[0].htmlContent.includes('Saveurs <b>'));
+  sent.length = 0; await cron(at(18)); assert.equal(mine().length, 0); await cron(at(21)); assert.equal(mine().length, 2, 'trois jours avant un paiement');
+  await ops({ op: 'save', id: 'rappel-4', l: 'pro', d: { ...pro, p: 4200 } });
+  assert.equal((await post(api, { action: 'rotate', email: 'rappel@example.test' })).status, 200);
+  link = db.prepare("SELECT token, remind_to FROM planners WHERE email = 'rappel@example.test'").get(); assert.equal(link.remind_to, '');
+  // Cérémonie : 30 jours, 7 jours, la veille. Une panne d'email est rattrapée le lendemain.
+  mailOk = false; await cron(at(30)); mailOk = true;
+  sent.length = 0; await cron(at(31)); assert.equal(mine().length, 1); assert.match(mine()[0].subject, /Église, Soirée : dans 29 jours/);
+  sent.length = 0; await cron(at(53)); assert.match(mine()[0].subject, /dans 7 jours/); await cron(at(59)); assert.match(mine().at(-1).subject, /c’est demain/); await cron(at(61)); await cron(at(70)); assert.equal(mine().length, 2, 'plus rien après la cérémonie');
+  // Arrêtés : aucun email.
+  db.prepare("UPDATE planners SET reminded_at = NULL WHERE email = 'rappel@example.test'").run();
+  assert.deepEqual((await (await post('/planner/' + link.token + '/api', { ops: [{ op: 'remind', on: false, to: '' }] })).json()).refused, []);
+  sent.length = 0; await cron(at(53)); assert.equal(mine().length, 0, 'rappels arrêtés');
+  // Langue du planner et planner homme : pas de deuxième adresse, articles de la dot restants.
+  await post('/api/admin/boutique', { action: 'offrir', email: 'rappel@example.test', kind: 'homme' }, admin);
+  const groom = db.prepare("SELECT id, token FROM planners WHERE email = 'rappel@example.test' AND kind = 'homme'").get();
+  db.prepare("UPDATE planners SET lang = 'de' WHERE id = ?").run(groom.id);
+  r = await (await post('/planner/' + groom.token + '/api', { ops: [{ op: 'remind', on: true, to: 'moitie@example.test' }, { op: 'dates', dates: { fian: '', dot: plus(20) }, names: '' }, { op: 'save', id: 'dot-1', l: 'dot', d: { n: 'Pagne', g: 'pp', q: '', z: '', w: '', e: 0, p: 0, s: 'todo', x: false, m: false } }] })).json();
+  assert.deepEqual(r.refused, ['remind']);
+  sent.length = 0; await cron(at(13)); assert.match(mine()[0].subject, /in 7 Tagen/); assert.match(mine()[0].textContent, /Guten Tag[\s\S]*Brautpreis: 1[\s\S]*Meinen Bräutigam-Planer öffnen/); assert.doesNotMatch(mine()[0].textContent, /avant le|Vous recevez|jours/);
+}
+
 // ——— Langues : toutes les phrases du planner existent dans les trois dictionnaires ———
 const phrases = new Set([...Object.values(content.planGroups), ...content.planModel.flatMap(m => [m.n, m.q]), ...content.planTasks.map(x => x[2]), ...content.planGuidePhrases(content.planGuide), ...content.planGuidePhrases(content.planCoupleGuide), ...content.planCoupleTasks.map(x => x.n), ...content.planTrades, ...Object.values(content.planMoments), ...content.planRun.flatMap(x => [x.n, x.w])]);
 content.planDemoItems(text => { phrases.add(text); return text; });
@@ -359,4 +404,4 @@ for (const [lang, words] of [['en', anglais], ['de', allemand], ['nl', neerlanda
   const demo = JSON.parse(html.match(/id="plan-data"[^>]*>([\s\S]*?)<\/script>/)[1]);
   assert.deepEqual(demo.items.map(x => x.n).filter(n => /Réserver|Entrée|Famille|marié/.test(n)), [], lang);
 }
-console.log('Planner : boutique, achat, lien personnel, enregistrement, corbeille, suppression, admin et langues validés.');
+console.log('Planner : boutique, achat, lien personnel, enregistrement, corbeille, suppression, rappels, admin et langues validés.');
