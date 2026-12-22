@@ -364,8 +364,8 @@ Dans Meta, laisser désactivée la « correspondance avancée automatique ». La
 
 ## Boutique : planners homme et couple (22/12/2026)
 
-Deux produits numériques : planner homme (fiançailles et dot, 9 €), planner couple (mairie, église, soirée, 15 €), et les deux
-ensemble (19 €). Prix dans `PLAN_OFFERS`, contenu de chaque planner dans `PLANS` (`worker/planner.js`). Migration `0025_planner.sql` (`planners`,
+Deux produits numériques : planner homme (fiançailles et dot, 10 €), planner couple (mairie, église, soirée, 15 €), et les deux
+ensemble (20 €). Prix dans `PLAN_OFFERS`, contenu de chaque planner dans `PLANS` (`worker/planner.js`). Migration `0025_planner.sql` (`planners`,
 `planner_items`), appliquée au déploiement. **La vente est fermée par défaut** : `/boutique` répond 404 et rien ne l'annonce.
 
 | Variable (type Secret) | Effet |
@@ -385,7 +385,7 @@ Pour essayer sans payer, même vente fermée : admin → Boutique → « Offrir 
   planner. Gardés sans modification dans le bucket R2 privé des photos (`planner-files/<planner>/<id>`), liste dans `planner_files`. Lus
   seulement par `/planner/<lien>/fichiers/<id>`. Type vérifié sur le contenu du fichier. Retirés : 30 jours dans la corbeille, puis effacés
   par la tâche quotidienne ; « Supprimer mon planner » les efface tout de suite. L'admin n'y a pas accès.
-- Royaume-Uni (îles comprises, pays donné par Cloudflare) : prix en livres, 8 £, 13 £ et 16 £ les deux (taux BCE du 21/12/2026 : 1 € = 0,837 £,
+- Royaume-Uni (îles comprises, pays donné par Cloudflare) : prix en livres, 9 £, 13 £ et 17 £ les deux (taux BCE du 21/12/2026 : 1 € = 0,837 £,
   arrondi à la livre supérieure). Prix fixes dans `PLAN_OFFERS`, à revoir si le taux bouge de plus de 10 %. `/boutique?devise=gbp` ou `?devise=eur`
   montre l'autre devise. Le budget du planner s'affiche dans la devise payée (colonne `currency`, migration `0026_planner_currency.sql`). Stripe
   convertit en euros au versement.
