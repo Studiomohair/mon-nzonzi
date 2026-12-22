@@ -390,6 +390,8 @@ Pour essayer sans payer, même vente fermée : admin → Boutique → « Offrir 
   montre l'autre devise. Le budget du planner s'affiche dans la devise payée (colonne `currency`, migration `0026_planner_currency.sql`). Stripe
   convertit en euros au versement.
 - Un lien ouvert sur un appareil sans choix de langue s'affiche dans la langue de l'achat.
+- Paiement refusé avant la page Stripe : la raison est dans les journaux Cloudflare (Workers → mon-nzonzi → Logs) et, pour une adresse de
+  `PLANNER_TEST_EMAILS`, à l'écran. La version de l'API Stripe est fixée pour les pages de paiement (`STRIPE_CHECKOUT_VERSION`, `worker/payments.js`).
 - Exemples publics : `/boutique/essai` (homme) et `/boutique/essai/couple`.
 - Le lien donne tous les droits : pages non indexées, sans pixel ni compteur extérieur, chemin jamais écrit dans les statistiques.
   Changer le lien ou tout effacer demande l'adresse de l'achat. L'admin ne voit ni les liens ni le contenu.

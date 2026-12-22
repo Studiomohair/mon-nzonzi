@@ -18,6 +18,7 @@ globalThis.fetch = async (url, init = {}) => {
   assert.ok(url.startsWith('https://api.stripe.com/v1/checkout/sessions'), url);
   if (!stripeOk) return new Response(JSON.stringify({ error: { message: 'panne' } }), { status: 500 });
   if (init.method === 'GET') return new Response(JSON.stringify(sessions.get(url.split('/').at(-1))));
+  assert.equal(init.headers['Stripe-Version'], '2026-09-30.endive'); assert.doesNotMatch(decodeURIComponent(init.body), /(^|&)payment_method_types/); assert.match(decodeURIComponent(init.body), /allowed_payment_method_types\[0\]=card/);
   const p = Object.fromEntries(new URLSearchParams(init.body)), id = 'cs_test_' + (sessions.size + 1).toString().padStart(6, '0');
   const session = { id, url: 'https://checkout.stripe.com/c/pay/' + id, status: 'open', payment_status: 'unpaid', payment_intent: 'pi_' + (sessions.size + 1), metadata: { kind: p['metadata[kind]'], planner_id: p['metadata[planner_id]'] }, params: p };
   sessions.set(id, session);
@@ -78,7 +79,12 @@ for (const bad of ['', 'autre', 'constructor']) assert.equal((await order('clien
 assert.equal((await order('client@example.test', env, {}, { Origin: 'https://pirate.example' })).status, 403);
 assert.match(await (await form('/boutique', { planner: 'homme', email: '"><script>x</script>@a.fr', accord: 'oui' })).text(), /&quot;&gt;&lt;script/);
 stripeOk = false;
-assert.equal((await order('client@example.test')).status, 502);
+{ // Raison donnée par Stripe : dans les journaux, et à l'écran seulement pour une adresse de test.
+  const logs = [], real = console.error; console.error = (...x) => logs.push(x.join(' '));
+  r = await order('client@example.test'); html = await r.text(); assert.equal(r.status, 502); assert.match(html, /momentanément indisponible/); assert.doesNotMatch(html, /panne|Détail pour le test/); assert.match(logs[0], /panne/);
+  r = await order('essai@example.test', testEnv); assert.equal(r.status, 502); assert.match(await r.text(), /Détail pour le test : panne/);
+  console.error = real;
+}
 assert.equal(db.prepare('SELECT COUNT(*) AS n FROM planners').get().n, 0);
 stripeOk = true;
 r = await order(' Client@Example.test ');

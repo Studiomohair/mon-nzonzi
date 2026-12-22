@@ -39,6 +39,9 @@ globalThis.fetch = async (url, init = {}) => {
   if (path === '/accounts/acct_nz') return ok({ id: 'acct_nz', details_submitted: accountReady, payouts_enabled: accountReady, capabilities: { transfers: accountReady ? 'active' : 'inactive' }, requirements: { currently_due: accountReady ? [] : ['external_account'] } });
   if (path === '/accounts/acct_nz/login_links') return ok({ url: 'https://connect.stripe.com/express/x' });
   if (path === '/checkout/sessions' && init.method === 'POST') {
+    // Comme Stripe depuis 2026-09-30.endive : payment_method_types est refusé.
+    if (new URLSearchParams(init.body).has('payment_method_types[0]')) return new Response(JSON.stringify({ error: { message: 'Received unknown parameter: payment_method_types' } }), { status: 400 });
+    assert.equal(init.headers['Stripe-Version'], '2026-09-30.endive'); assert.equal(new URLSearchParams(init.body).get('allowed_payment_method_types[0]'), 'card');
     const id = 'cs_test_' + (++sessionCount);
     const session = { id, url: 'https://checkout.stripe.com/c/pay/' + id, status: 'open', payment_status: 'unpaid', metadata: { booking_id: params['metadata[booking_id]'], part: params['metadata[part]'] }, client_reference_id: params.client_reference_id, payment_intent: 'pi_' + sessionCount };
     sessions.set(id, session);
