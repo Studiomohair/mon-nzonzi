@@ -4,6 +4,8 @@
 // {n} remplace un nombre, {x} / {y} / {z} un texte variable (nom, date, montant), lui-même traduit s’il est connu.
 // Choix de vocabulaire : « dot » = dowry, « fiançailles » = engagement, « forfait » = package. « nzonzi » reste tel quel (they).
 export const anglais = {
+  "Les nzonzi : trouver un porte-parole près de chez vous": "Our nzonzi: find a spokesperson near you",
+  "Devenir nzonzi : créer mon profil gratuitement": "Become a nzonzi: create my profile for free",
   "Mon Nzonzi · Trouver un nzonzi pour vos fiançailles et votre dot": "Mon Nzonzi · Find a nzonzi for your engagement and dowry ceremony",
   "Pas encore de compte ? <a href=\"/famille/inscription\">Famille</a> · <a href=\"/partenaire/inscription\">Nzonzi</a>": "No account yet? <a href=\"/famille/inscription\">Family</a> · <a href=\"/partenaire/inscription\">Nzonzi</a>",
   "Aller au contenu": "Skip to content",

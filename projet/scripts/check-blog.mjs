@@ -44,7 +44,7 @@ for (const a of blogArticles) {
   assert.deepEqual(types.map(d => d['@type']), ['Article', 'FAQPage', 'BreadcrumbList']);
   assert.equal(types[1].mainEntity.length, a.faq.length);
   assert.match(html, /Les coutumes varient/);
-  assert.match(html, /href="\/#nzonzi"/);
+  assert.match(html, /href="\/nzonzi"/);
 }
 assert.equal((await visit('/blog/inconnu')).status, 404);
 assert.equal((await visit('/blog', { method: 'POST' })).status, 405);
@@ -90,7 +90,23 @@ const xml = await map.text();
 assert.match(xml, /<loc>https:\/\/mon-nzonzi\.fr\/blog<\/loc>/);
 for (const a of blogArticles) assert.ok(xml.includes(`<loc>https://mon-nzonzi.fr/blog/${a.slug}</loc>`));
 assert.match(xml, /nzonzi\/jean-mavungu/);
-assert.doesNotMatch(xml, /partenaire|api/);
+assert.match(xml, /<loc>https:\/\/mon-nzonzi\.fr\/nzonzi<\/loc>/);
+// Seule l’inscription des nzonzi est ouverte à Google dans /partenaire.
+assert.match(xml, /<loc>https:\/\/mon-nzonzi\.fr\/partenaire\/inscription<\/loc>/);
+assert.doesNotMatch(xml.replace('/partenaire/inscription', ''), /partenaire|api/);
+assert.match(robots, /Allow: \/partenaire\/inscription\n/);
+// Page /nzonzi : annuaire avec sa propre adresse, filtres compris (une seule adresse canonique).
+const list = await (await visit('/nzonzi?ethnie=Kongo')).text();
+assert.match(list, /<title>Les nzonzi : [^<]*<\/title>/);
+assert.match(list, /<h1 id="directory-title">/);
+assert.match(list, /<form class="filters" role="search" action="\/nzonzi"/);
+assert.match(list, /href="\/nzonzi">Effacer les filtres/);
+assert.match(list, /<link rel="canonical" href="https:\/\/mon-nzonzi\.fr\/nzonzi">/);
+assert.match(list, /<meta name="robots" content="index,follow">/);
+assert.deepEqual(jsonLd(list).map(d => d['@type']), ['BreadcrumbList']);
+assert.equal((await visit('/nzonzi', { method: 'POST' })).status, 405);
+// Descriptions courtes : Google coupe au-delà d’environ 155 signes.
+for (const page of [home, list, fiche, faq]) { const text = page.match(/<meta name="description" content="([^"]*)"/)[1]; assert.ok(text.length <= 160, text); }
 
 // Image de partage
 const og = await visit('/assets/partage.png');

@@ -4,6 +4,8 @@
 // {n} remplace un nombre, {x} / {y} / {z} un texte variable (nom, date, montant), lui-même traduit s’il est connu.
 // Choix de vocabulaire : « dot » = bruidsschat, « fiançailles » = verloving, vouvoiement = « u ». « nzonzi » reste tel quel.
 export const neerlandais = {
+  "Les nzonzi : trouver un porte-parole près de chez vous": "De nzonzi: vind een woordvoerder bij u in de buurt",
+  "Devenir nzonzi : créer mon profil gratuitement": "Nzonzi worden: mijn profiel gratis aanmaken",
   "Mon Nzonzi · Trouver un nzonzi pour vos fiançailles et votre dot": "Mon Nzonzi · Vind een nzonzi voor uw verloving en uw bruidsschat",
   "Pas encore de compte ? <a href=\"/famille/inscription\">Famille</a> · <a href=\"/partenaire/inscription\">Nzonzi</a>": "Nog geen account? <a href=\"/famille/inscription\">Familie</a> · <a href=\"/partenaire/inscription\">Nzonzi</a>",
   "Aller au contenu": "Naar de inhoud",

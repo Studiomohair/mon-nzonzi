@@ -185,7 +185,7 @@ for (const text of ['Rendez-vous le 05/12/2026 à 14h30, salle 12', 'Le 05/12/20
 const goes = async path => { const x = await worker.fetch(new Request(origin + path), env); return x.status === 301 ? x.headers.get('Location') : x.status; };
 for (const path of ['/faq', '/contact', '/a-propos', '/cgu', '/nzonzi/' + slug]) assert.equal(await goes(path + '/'), path);
 assert.equal(await goes('/faq/?utm_source=tiktok'), '/faq?utm_source=tiktok');
-assert.equal(await goes('/nzonzi'), '/#nzonzi');
+assert.equal(await goes('/nzonzi/'), '/nzonzi');
 assert.equal(await goes('/'), 200);
 assert.equal(await goes('//evil.example/'), 404);
 assert.equal(await goes('/inconnue/'), 404);
