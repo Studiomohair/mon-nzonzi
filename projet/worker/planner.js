@@ -15,13 +15,22 @@ const PLANS = {
   homme: { name: 'Planner homme', open: 'Ouvrir mon planner homme', events: ['fian', 'dot'], lists: ['tasks', 'dot', 'team', 'bud', 'cot'] },
   couple: { name: 'Planner couple', open: 'Ouvrir notre planner couple', events: ['mairie', 'eglise', 'soiree'], lists: ['tasks', 'pro', 'run', 'team', 'inv', 'bud', 'cot'] },
 };
-// Offres en vente : prix de chaque planner en centimes.
+// Offres en vente : prix de chaque planner en centimes (ou en pence).
+// Prix en livres fixés le 22/12/2026 (1 € = 0,837 £, taux BCE du 21/12), arrondis à la livre supérieure. À revoir si le taux bouge de plus de 10 %.
 const PLAN_OFFERS = {
-  homme: { name: 'Planner homme', plans: { homme: 900 } },
-  couple: { name: 'Planner couple', plans: { couple: 1500 } },
-  deux: { name: 'Les deux planners', plans: { homme: 700, couple: 1200 } },
+  homme: { name: 'Planner homme', plans: { homme: { eur: 900, gbp: 800 } } },
+  couple: { name: 'Planner couple', plans: { couple: { eur: 1500, gbp: 1300 } } },
+  deux: { name: 'Les deux planners', plans: { homme: { eur: 700, gbp: 600 }, couple: { eur: 1200, gbp: 1000 } } },
 };
-const planOfferCents = key => Object.values(PLAN_OFFERS[key].plans).reduce((total, cents) => total + cents, 0);
+const planOfferCents = (key, currency) => Object.values(PLAN_OFFERS[key].plans).reduce((total, price) => total + price[currency], 0);
+// Devise : livres au Royaume-Uni, îles comprises (pays donné par Cloudflare), euros ailleurs. ?devise=eur ou ?devise=gbp : choix du visiteur.
+// La devise affichée est celle du paiement, puis celle du budget dans le planner acheté.
+const planCurrencies = ['eur', 'gbp'];
+const planHomeCurrency = request => ['GB', 'GG', 'JE', 'IM'].includes(String(request.cf?.country || '').toUpperCase()) ? 'gbp' : 'eur';
+const planCurrency = (request, asked = new URL(request.url).searchParams.get('devise')) => planCurrencies.includes(asked) ? asked : planHomeCurrency(request);
+const planPounds = new Intl.NumberFormat('en-GB', { style: 'currency', currency: 'GBP' });
+const planAmount = (cents, currency) => currency === 'gbp' ? planPounds.format(cents / 100) : payEuro(cents);
+const planShort = (cents, currency) => planAmount(cents, currency).replace(/[,.]00/, '');
 const PLAN_KEEP_DAYS = 365;         // gardé au moins un an après la dernière cérémonie et la dernière visite
 const PLAN_WARN_DAYS = 30;          // email envoyé 30 jours avant la suppression
 const PLAN_BIN_DAYS = 30;           // corbeille
@@ -38,7 +47,6 @@ const PLAN_STEPS = { fian: 'Fiançailles', dot: 'Dot', mairie: 'Mairie', eglise:
 const PLAN_LOCALES = { fr: 'fr-FR', en: 'en-GB', de: 'de-DE', nl: 'nl-NL' };
 const planEmail = value => String(value || '').trim().toLowerCase();
 const planEmailOk = value => value.length <= 200 && /^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/.test(value);
-const planPrice = key => payEuro(planOfferCents(key)).replace(/[,.]00/, '');
 const planTr = lang => { const words = plannerDictionary(lang); return text => words[text] || text; };
 const planTestEmails = env => String(env?.PLANNER_TEST_EMAILS || '').split(',').map(planEmail).filter(Boolean);
 const planCanBuy = (env, email) => Boolean(stripeMode(env)) && mailEnabled(env) && (plannerOpen(env) || planTestEmails(env).includes(email));
@@ -123,7 +131,7 @@ const planReadyMail = (rows, origin) => {
     ...rows.map(r => planLink(r, origin)),
     two ? 'Gardez cet email. Partagez à deux le lien du planner couple. Celui du planner homme contient la liste de la dot : gardez-le pour vous et votre famille.' : PLAN_MAIL_CARE,
     !row.gift && 'Lien perdu ? Écrivez-nous, ou redemandez-le sur mon-nzonzi.fr/boutique avec cette adresse email.',
-    !row.gift && `Montant payé : ${payEuro(rows.reduce((total, r) => total + r.amount_cents, 0))}`, !row.gift && `Référence : ${payRef(row.order_id)}`,
+    !row.gift && `Montant payé : ${planAmount(rows.reduce((total, r) => total + r.amount_cents, 0), row.currency)}`, !row.gift && `Référence : ${payRef(row.order_id)}`,
     !row.gift && `Vendeur : ${legalInfo.tradeName}, SIRET ${legalInfo.siret}, mon-nzonzi.fr`,
     !row.gift && 'Comme vous l’avez demandé en payant, l’accès est ouvert tout de suite et vous avez renoncé à votre droit de rétractation de 14 jours.',
     'L’équipe Mon Nzonzi',
@@ -155,7 +163,7 @@ function planReminder(row, items, origin, today) {
   const left = row.kind === 'homme' && dates.dot >= today && dates.dot <= move(today, 30) ? of('dot').filter(x => x.s === 'todo').length : 0;
   return planMail(row, events[0] || (pay.length ? tr('Votre planner : un paiement approche') : tr('Votre planner : à faire cette semaine')), [
     'Bonjour,', ...events,
-    list(tr('À payer'), pay, x => fill(tr('{x} : {y} avant le {z}'), { x: x.name, y: payEuro(Math.round(x.rest * 100)).replace(/[,.]00/, ''), z: show(x.day) })),
+    list(tr('À payer'), pay, x => fill(tr('{x} : {y} avant le {z}'), { x: x.name, y: planShort(Math.round(x.rest * 100), row.currency), z: show(x.day) })),
     list(tr('À faire cette semaine'), soon, dated), list(tr('En retard'), late, dated, 3),
     left && fill(tr('Articles de la dot encore à préparer : {n}'), { n: left }),
     planLink(row, origin),
@@ -171,7 +179,7 @@ export async function planMarkPaid(env, origin, session, ctx) {
   const intent = typeof session.payment_intent === 'string' ? session.payment_intent : session.payment_intent?.id || '';
   const rows = await planOpen(env, id, intent);
   if (!rows) return false;
-  const [row] = rows, price = payEuro(rows.reduce((total, r) => total + r.amount_cents, 0)), names = rows.map(r => PLANS[r.kind].name).join(' + ');
+  const [row] = rows, price = planAmount(rows.reduce((total, r) => total + r.amount_cents, 0), row.currency), names = rows.map(r => PLANS[r.kind].name).join(' + ');
   await payLater(ctx, Promise.all([
     planSendReady(env, rows, origin),
     sendMail(env, { team: true, to: adminEmails(env), subject: `${row.livemode ? '' : '[TEST] '}Planner vendu : ${price}`, text: `Bonjour,\n\nUne vente vient d’être payée : ${names} (${price}, référence ${payRef(id)}).\n\nVoir les ventes : ${origin}/partenaire/admin#boutique\n\nMon Nzonzi` }),
@@ -209,8 +217,8 @@ export async function planRefunded(env, intent, refunded) {
 }
 async function planOrder(request, env, url) {
   const form = new URLSearchParams(await request.text());
-  const email = planEmail(form.get('email')), offer = form.get('planner') || '';
-  const fail = (error, status = 400) => payPage(planShop(request, env, { error, email, offer }), status);
+  const email = planEmail(form.get('email')), offer = form.get('planner') || '', currency = planCurrency(request, form.get('devise'));
+  const fail = (error, status = 400) => payPage(planShop(request, env, { error, email, offer, currency }), status);
   if (form.get('site')) return fail('Votre commande n’a pas pu partir. Réessayez.');
   if (!Object.hasOwn(PLAN_OFFERS, offer)) return fail('Choisissez votre planner.');
   if (!planEmailOk(email)) return fail('Indiquez une adresse email valide.');
@@ -222,16 +230,16 @@ async function planOrder(request, env, url) {
   if (Number(recent?.count) >= 8) return fail('Trop d’essais. Réessayez dans une heure.', 429);
   const id = crypto.randomUUID(), lang = chosenLanguage(request) || 'fr', name = PLAN_OFFERS[offer].name;
   try {
-    for (const [kind, cents] of Object.entries(PLAN_OFFERS[offer].plans)) {
-      await env.DB.prepare('INSERT INTO planners (id, order_id, kind, token, email, lang, livemode, amount_cents, ip_hash, waiver_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-        .bind(crypto.randomUUID(), id, kind, payToken(), email, lang, payLivemode(env), cents, ipHash, now.toISOString(), now.toISOString()).run();
+    for (const [kind, price] of Object.entries(PLAN_OFFERS[offer].plans)) {
+      await env.DB.prepare('INSERT INTO planners (id, order_id, kind, token, email, lang, livemode, amount_cents, currency, ip_hash, waiver_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+        .bind(crypto.randomUUID(), id, kind, payToken(), email, lang, payLivemode(env), price[currency], currency, ipHash, now.toISOString(), now.toISOString()).run();
     }
     const metadata = { kind: 'planner', planner_id: id };
     const session = await stripeCall(env, 'POST', '/checkout/sessions', {
       mode: 'payment', locale: lang, customer_email: email, client_reference_id: id, payment_method_types: ['card'],
       expires_at: Math.floor(now / 1000) + 3600,
-      success_url: url.origin + '/boutique/merci?session={CHECKOUT_SESSION_ID}', cancel_url: url.origin + '/boutique?planner=' + offer + '#acheter',
-      line_items: [{ quantity: 1, price_data: { currency: 'eur', unit_amount: planOfferCents(offer), product_data: { name: planTr(lang)(name), description: 'Mon Nzonzi · ' + payRef(id) } } }],
+      success_url: url.origin + '/boutique/merci?session={CHECKOUT_SESSION_ID}', cancel_url: url.origin + '/boutique?planner=' + offer + (currency === planHomeCurrency(request) ? '' : '&devise=' + currency) + '#acheter',
+      line_items: [{ quantity: 1, price_data: { currency, unit_amount: planOfferCents(offer, currency), product_data: { name: planTr(lang)(name), description: 'Mon Nzonzi · ' + payRef(id) } } }],
       payment_intent_data: { description: `Mon Nzonzi · ${name} · ${payRef(id)}`, receipt_email: email, metadata },
       metadata,
     });
@@ -307,7 +315,7 @@ const planShopCss = planBaseCss + `
 .shop h2{margin-bottom:24px}
 .shop-phones{display:flex;align-items:flex-start;gap:16px;justify-content:center}.shop-phones .shop-phone{margin:0;flex:0 1 250px;min-width:0}.shop-phones .second{margin-top:44px}
 .shop-two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}.shop-two article{display:flex;flex-direction:column}.shop-two h3,.shop-both h3{font-size:26px}.shop-two ul{margin:0 0 24px;padding:0;list-style:none}.shop-two li{border-top:1px solid #382D2020;padding:11px 0;font-weight:300}.shop-two li strong{font-weight:500}.shop-two .shop-price{margin:18px 0}.shop-two .shop-actions{margin-top:auto}.shop-two .homme{background:#F5E6DC;border-color:transparent}.shop-two .couple{background:var(--success);border-color:transparent}
-.shop-both{margin-top:18px;background:var(--card);border:1px solid var(--line);border-radius:24px;padding:clamp(20px,3vw,32px);display:flex;flex-wrap:wrap;gap:16px 32px;align-items:center;justify-content:space-between}.shop-both>div{flex:1 1 300px}.shop-both .shop-price{margin:0}
+.shop-both{margin-top:18px;background:var(--card);border:1px solid var(--line);border-radius:24px;padding:clamp(20px,3vw,32px);display:flex;flex-wrap:wrap;gap:16px 32px;align-items:center;justify-content:space-between}.shop-both>div{flex:1 1 300px}.shop-both .shop-price{margin:0}.shop-money{margin-top:16px;color:var(--muted)}.shop-money a{display:inline-block;padding:10px 0;color:var(--bordeaux)}
 .shop .shop-pick{grid-template-columns:minmax(0,1fr);border:0;margin:0;padding:0;display:grid;gap:8px;min-width:0}.shop-pick legend{font-weight:500;font-size:15px;margin-bottom:8px;padding:0}.shop-pick label{display:flex;gap:12px;align-items:center;min-height:52px;padding:8px 16px;border:1px solid var(--field-border);border-radius:14px;cursor:pointer}.shop-pick label:has(:checked){border-color:var(--bordeaux);background:#F5E6DC}.shop-pick span{flex:1}.shop-pick b{font-weight:500}.shop-pick input{width:20px;height:20px;accent-color:var(--bordeaux);margin:0;flex:none}
 .shop-buy{display:grid;grid-template-columns:1.1fr 1fr;gap:clamp(24px,4vw,56px);align-items:start}.shop-buy form,.shop-lost{display:grid;gap:16px}.shop-box{background:var(--card);border:1px solid var(--line);border-radius:24px;padding:clamp(20px,3vw,32px)}.shop-box h2{font-size:clamp(26px,3vw,36px)}.shop .check a{color:var(--bordeaux)}
 .shop-steps{margin:0;padding:0;list-style:none;display:grid;gap:18px}.shop-steps p{color:var(--muted);font-weight:300;margin-top:4px}
@@ -318,8 +326,10 @@ const planShopCss = planBaseCss + `
 `;
 // Vidéos : un gros bouton de lecture, puis les commandes du navigateur (là dès le départ sans JavaScript).
 // Captures et vidéos : faites sur l'exemple, une version par langue (public/medias/boutique, voir DEPLOIEMENT.md).
-function planShop(request, env, { error = '', lostError = '', email = '', offer = '' } = {}) {
+function planShop(request, env, { error = '', lostError = '', email = '', offer = '', currency = planCurrency(request) } = {}) {
   const open = plannerOpen(env), usable = Boolean(stripeMode(env)) && mailEnabled(env), count = planModel.length, chosen = Object.hasOwn(PLAN_OFFERS, offer) ? offer : 'homme';
+  const planPrice = key => planShort(planOfferCents(key, currency), currency), pounds = currency === 'gbp', home = currency === planHomeCurrency(request);
+  const buy = key => `/boutique?planner=${key}${home ? '' : '&amp;devise=' + currency}#acheter`, demoLink = path => path + (home ? '' : '?devise=' + currency);
   const lang = chosenLanguage(request) || 'fr', media = (name, type) => `/medias/boutique/${name}-${lang}.${type}`;
   const shot = (name, alt, loading = 'lazy') => `<img src="${media(name, 'webp')}" alt="${alt}" width="663" height="1190" loading="${loading}" decoding="async">`;
   const views = [
@@ -354,12 +364,13 @@ function planShop(request, env, { error = '', lostError = '', email = '', offer 
   <div class="shop-actions"><a class="btn" href="#planners">Choisir mon planner</a><a class="btn secondary" href="#videos">Voir les vidéos</a></div></div>
   <div class="shop-phones" aria-hidden="true">${['homme', 'couple'].map((key, i) => `<div class="shop-phone${i ? ' second' : ''}">${shot(key + '-accueil', '', 'eager')}</div>`).join('')}</div></div></div>
   <div class="shell">${views.map(([key, title, text, label, demo, shots], i) => `<section class="shop-view ${key}" ${i ? '' : 'id="videos" '}aria-labelledby="vue-${key}"><div class="shop-film"><div class="shop-phone"><video controls playsinline preload="none" poster="${media(key + '-affiche', 'webp')}" width="720" height="1280" aria-label="${label}"><source src="${media(key, 'mp4')}" type="video/mp4"></video><button type="button" class="shop-play" aria-label="Lancer la vidéo" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5l12 7-12 7z" fill="#fff"/></svg></button></div>
-  <div><h2 id="vue-${key}">${title}</h2><p class="lead">${text}</p><div class="shop-actions"><a class="btn" href="/boutique?planner=${key}#acheter">Acheter</a><a class="btn secondary" href="${demo}">Essayer gratuitement</a></div><p class="muted">Vidéo de 35 secondes, sans son. Exemple avec une famille fictive.</p></div></div>
+  <div><h2 id="vue-${key}">${title}</h2><p class="lead">${text}</p><div class="shop-actions"><a class="btn" href="${buy(key)}">Acheter</a><a class="btn secondary" href="${demoLink(demo)}">Essayer gratuitement</a></div><p class="muted">Vidéo de 35 secondes, sans son. Exemple avec une famille fictive.</p></div></div>
   <ul class="shop-shots" tabindex="0" aria-label="Captures d’écran">${shots.map(([name, line]) => `<li><div class="shop-phone">${shot(key + '-' + name, '')}</div><p>${line}</p></li>`).join('')}</ul></section>`).join('')}
-  <section id="planners" aria-labelledby="shop-planners"><h2 id="shop-planners">Choisissez <strong>votre planner</strong></h2><div class="shop-two">${products.map(([key, text, demo, inside]) => `<article class="shop-box ${key}"><h3>${PLAN_OFFERS[key].name}</h3><p>${text}</p><p class="shop-price"><strong>${planPrice(key)}</strong><span>en une fois</span></p><ul>${inside.map(line => `<li>${line}</li>`).join('')}</ul><div class="shop-actions"><a class="btn" href="/boutique?planner=${key}#acheter">Acheter</a><a class="btn secondary" href="${demo}">Essayer gratuitement</a></div></article>`).join('')}</div>
-  <div class="shop-both"><div><h3>Les deux planners</h3><p>Chacun garde son propre lien : la liste de la dot reste entre vous et votre famille.</p></div><p class="shop-price"><strong>${planPrice('deux')}</strong><span>au lieu de ${payEuro(planOfferCents('homme') + planOfferCents('couple')).replace(/[,.]00/, '')}</span></p><a class="btn" href="/boutique?planner=deux#acheter">Acheter les deux</a></div></section>
+  <section id="planners" aria-labelledby="shop-planners"><h2 id="shop-planners">Choisissez <strong>votre planner</strong></h2><div class="shop-two">${products.map(([key, text, demo, inside]) => `<article class="shop-box ${key}"><h3>${PLAN_OFFERS[key].name}</h3><p>${text}</p><p class="shop-price"><strong>${planPrice(key)}</strong><span>en une fois</span></p><ul>${inside.map(line => `<li>${line}</li>`).join('')}</ul><div class="shop-actions"><a class="btn" href="${buy(key)}">Acheter</a><a class="btn secondary" href="${demoLink(demo)}">Essayer gratuitement</a></div></article>`).join('')}</div>
+  <div class="shop-both"><div><h3>Les deux planners</h3><p>Chacun garde son propre lien : la liste de la dot reste entre vous et votre famille.</p></div><p class="shop-price"><strong>${planPrice('deux')}</strong><span>au lieu de ${planShort(planOfferCents('homme', currency) + planOfferCents('couple', currency), currency)}</span></p><a class="btn" href="${buy('deux')}">Acheter les deux</a></div>
+  ${pounds || planHomeCurrency(request) === 'gbp' || lang === 'en' ? `<p class="shop-money"><span>${pounds ? 'Prix en livres sterling.' : 'Prix en euros.'}</span> <a href="/boutique?devise=${pounds ? 'eur' : 'gbp'}#planners">${pounds ? 'Voir les prix en euros' : 'Voir les prix en livres'}</a></p>` : ''}</section>
   <section class="shop-buy" id="acheter" aria-labelledby="shop-buy"><div class="shop-box"><h2 id="shop-buy">Acheter</h2>
-  ${error ? `<p class="shop-error" role="alert" style="margin-bottom:16px">${error}</p>` : ''}${usable ? `<form method="post" action="/boutique#acheter">
+  ${error ? `<p class="shop-error" role="alert" style="margin-bottom:16px">${error}</p>` : ''}${usable ? `<form method="post" action="/boutique#acheter"><input type="hidden" name="devise" value="${currency}">
   <fieldset class="shop-pick"><legend>Votre planner</legend>${Object.entries(PLAN_OFFERS).map(([key, o]) => `<label for="offre-${key}"><input type="radio" id="offre-${key}" name="planner" value="${key}"${key === chosen ? ' checked' : ''} required><span>${o.name}</span><b>${planPrice(key)}</b></label>`).join('')}</fieldset>
   <label class="field" for="shop-email"><span>Votre email, pour recevoir votre lien</span><input id="shop-email" name="email" type="email" autocomplete="email" required maxlength="200" placeholder="vous@exemple.fr" value="${escapeHtml(email)}"></label>
   <label class="shop-trap" aria-hidden="true">Site<input name="site" tabindex="-1" autocomplete="off"></label>
@@ -407,18 +418,18 @@ const planAppCss = planBaseCss + `
 @media(max-width:720px){.pl .shell{width:calc(100% - 32px)}.pl-card{padding:16px}.pl-hero .shell{padding:20px 0 22px}}
 @media print{.lang-switch,.site-header,footer,.pl-nav,.pl-save,.pl-demo,.pl .btn,.pl-edit small,.pl-chip,#plan-toast{display:none!important}.pl-hero{background:none;color:#000}.pl-pattern{display:none}.pl-card{break-inside:avoid}}
 `;
-function planPageHtml({ lang, kind, row = null, content, files = false }) {
+function planPageHtml({ lang, kind, row = null, content, files = false, currency = row?.currency || 'eur', asked = '' }) {
   const tr = planTr(lang), demo = !row, couple = kind === 'couple', chaptersOf = couple ? planCoupleGuide : planGuide, words = plannerDictionary(lang);
   // Les phrases du guide complet ne sont pas envoyées avec l'exemple.
   const guide = new Set([...planGuidePhrases(planGuide), ...planGuidePhrases(planCoupleGuide)]);
   const data = {
-    demo, kind, id: row?.id || 'exemple', api: row ? `/planner/${row.token}/api` : '', copy: row ? `/planner/${row.token}/copie.csv` : '', docs: row && files ? `/planner/${row.token}/fichiers` : '', locale: PLAN_LOCALES[lang] || PLAN_LOCALES.fr,
+    demo, kind, id: row?.id || 'exemple', api: row ? `/planner/${row.token}/api` : '', copy: row ? `/planner/${row.token}/copie.csv` : '', docs: row && files ? `/planner/${row.token}/fichiers` : '', locale: PLAN_LOCALES[lang] || PLAN_LOCALES.fr, currency,
     ...(couple ? { trades: planTrades, moments: planMoments, run: planRun } : { groups: planGroups, model: planModel.map(({ g, n, q, off, m }) => ({ g, n, q, off, m })) }), words: Object.fromEntries(Object.entries(words).filter(([key]) => !guide.has(key))), ...content,
   };
   const block = ([kind, body]) => kind === 'p' ? `<p>${tr(body)}</p>` : `<${kind}>${body.map(line => `<li>${tr(line)}</li>`).join('')}</${kind}>`;
   const chapters = chaptersOf.map(([title, blocks], i) => demo && i ? `<p class="pl-locked"><span>${tr(title)}</span><small>${tr('Dans la version complète')}</small></p>` : `<details${i ? '' : ' open'}><summary>${tr(title)}</summary><div>${blocks.map(block).join('')}</div></details>`).join('');
   return layout(PLANS[kind].name, `<style>${planAppCss}</style><main class="pl" id="main">
-  ${demo ? `<div class="pl-demo"><div class="shell"><span>${tr('Exemple avec une famille fictive. Touchez à tout : rien n’est gardé.')}</span><a class="btn" href="/boutique?planner=${kind}#acheter">${tr('Acheter le planner')}</a></div></div>` : ''}
+  ${demo ? `<div class="pl-demo"><div class="shell"><span>${tr('Exemple avec une famille fictive. Touchez à tout : rien n’est gardé.')}</span><a class="btn" href="/boutique?planner=${kind}${asked}#acheter">${tr('Acheter le planner')}</a></div></div>` : ''}
   <div class="pl-hero">${PLAN_PATTERN}<div class="shell"><div><h1 id="plan-title">${couple ? tr('Notre mariage') : tr('Ma dot')}</h1><p id="plan-next"></p></div><output id="plan-count"></output></div></div>
   <nav class="pl-nav" aria-label="${escapeHtml(tr('Rubriques du planner'))}"><div class="shell" id="plan-tabs"></div></nav>
   <div class="shell">${demo ? '' : '<p class="pl-save" role="status"><span data-save></span></p>'}<div id="plan-view"></div>
@@ -431,7 +442,8 @@ function planDemo(request, kind) {
   const items = kind === 'couple' ? planCoupleDemo(tr, day) : planDemoItems(tr);
   const files = items.filter(x => x.l === 'pro' && x.s !== 'idee').map((x, i) => ({ id: 'document-' + i, i: x.id, k: x.g ? 'contrat' : 'devis', n: `${tr(PLAN_FILE_KINDS[x.g ? 'contrat' : 'devis'])} ${x.n}.pdf`, s: 184000 + i * 21000, at: day(-20 + i), x: '' }));
   const content = kind === 'couple' ? { items, files, dates: { mairie: day(200), eglise: day(200), soiree: day(200) }, names: tr('Merveille et Jonathan') } : { items, dates: { fian: day(40), dot: day(110) }, names: '' };
-  return payPage(planPageHtml({ lang, kind, content: { files: [], ...content, trash: [] } }));
+  const currency = planCurrency(request);
+  return payPage(planPageHtml({ lang, kind, currency, asked: currency === planHomeCurrency(request) ? '' : '&amp;devise=' + currency, content: { files: [], ...content, trash: [] } }));
 }
 
 // /boutique, /boutique/essai, /boutique/essai/couple, /boutique/merci, /boutique/lien
@@ -467,6 +479,8 @@ export async function plannerRoute(request, env, url) {
   if (api) return planApi(request, env, url, row);
   if (request.method !== 'GET') return new Response(null, { status: request.method === 'HEAD' ? 200 : 405, headers: payHeaders });
   if (match[2]) return planCopy(env, row, chosenLanguage(request) || 'fr');
+  // Lien ouvert sur un nouvel appareil : le planner s'affiche dans la langue de l'achat. « langue=ok » évite une boucle si les cookies sont refusés.
+  if (!chosenLanguage(request) && row.lang !== 'fr' && !url.searchParams.has('langue')) return new Response(null, { status: 303, headers: { ...payHeaders, Location: `/langue/${row.lang}?retour=${encodeURIComponent(`/planner/${row.token}?langue=ok`)}` } });
   return payPage(planPageHtml({ lang: chosenLanguage(request) || 'fr', kind: row.kind, row, content: await planContent(env, row), files: Boolean(env.BUCKET) }));
 }
 // Type du fichier d'après son contenu, jamais d'après ce qu'annonce le navigateur.
@@ -649,10 +663,10 @@ export async function adminPlannerApi(request, env, url) {
   try {
     if (request.method === 'GET') {
       const { results } = await env.DB.prepare("SELECT * FROM planners WHERE status != 'pending' AND (gift = 1 OR livemode = ?) ORDER BY paid_at DESC LIMIT 300").bind(payLivemode(env)).all();
-      const { results: totals } = await env.DB.prepare("SELECT substr(paid_at, 1, 7) AS month, COUNT(DISTINCT order_id) AS sales, SUM(amount_cents - refunded_cents) AS cents FROM planners WHERE status != 'pending' AND gift = 0 AND livemode = ? GROUP BY month ORDER BY month DESC").bind(payLivemode(env)).all();
+      const { results: totals } = await env.DB.prepare("SELECT substr(paid_at, 1, 7) AS month, currency, COUNT(DISTINCT order_id) AS sales, SUM(amount_cents - refunded_cents) AS cents FROM planners WHERE status != 'pending' AND gift = 0 AND livemode = ? GROUP BY month, currency ORDER BY month DESC, currency").bind(payLivemode(env)).all();
       return payJson({
-        open: plannerOpen(env), test: !plannerOpen(env) && plannerVisible(env), live: stripeMode(env) === 'live', months: totals.map(m => ({ month: m.month, sales: Number(m.sales), cents: Number(m.cents) })),
-        planners: results.map(r => ({ id: r.id, name: PLANS[r.kind].name, ref: payRef(r.order_id), email: r.email, gift: Boolean(r.gift), status: r.status, amount: r.amount_cents, refunded: r.refunded_cents, intent: r.stripe_intent, paidAt: r.paid_at, mailed: Boolean(r.mail_at), seenAt: r.seen_at })),
+        open: plannerOpen(env), test: !plannerOpen(env) && plannerVisible(env), live: stripeMode(env) === 'live', months: totals.map(m => ({ month: m.month, currency: m.currency, sales: Number(m.sales), cents: Number(m.cents) })),
+        planners: results.map(r => ({ id: r.id, name: PLANS[r.kind].name, ref: payRef(r.order_id), email: r.email, gift: Boolean(r.gift), status: r.status, amount: r.amount_cents, currency: r.currency, refunded: r.refunded_cents, intent: r.stripe_intent, paidAt: r.paid_at, mailed: Boolean(r.mail_at), seenAt: r.seen_at })),
       });
     }
     const { input, error } = await payReadJson(request, url);
@@ -661,8 +675,9 @@ export async function adminPlannerApi(request, env, url) {
       const email = planEmail(input.email);
       if (!planEmailOk(email)) return payJson({ error: 'Adresse email invalide.' }, 400);
       if (!Object.hasOwn(PLANS, input.kind || '')) return payJson({ error: 'Choisissez le planner à offrir.' }, 400);
+      const lang = Object.hasOwn(PLAN_LOCALES, input.lang || '') ? input.lang : 'fr';
       const id = crypto.randomUUID();
-      await env.DB.prepare("INSERT INTO planners (id, order_id, kind, token, email, lang, gift, livemode, amount_cents, created_at) VALUES (?, ?, ?, ?, ?, 'fr', 1, ?, 0, ?)").bind(id, id, input.kind, payToken(), email, payLivemode(env), new Date().toISOString()).run();
+      await env.DB.prepare("INSERT INTO planners (id, order_id, kind, token, email, lang, gift, livemode, amount_cents, currency, created_at) VALUES (?, ?, ?, ?, ?, ?, 1, ?, 0, ?, ?)").bind(id, id, input.kind, payToken(), email, lang, payLivemode(env), lang === 'en' ? 'gbp' : 'eur', new Date().toISOString()).run();
       return payJson({ sent: await planSendReady(env, await planOpen(env, id), url.origin) });
     }
     if (input.action === 'renvoyer' && typeof input.id === 'string') {
@@ -677,11 +692,13 @@ export function adminPlannerSection() {
   return `<section aria-labelledby="planner-title" class="admin-first"><h2 id="planner-title">Planners</h2>
   <p id="planner-mode" class="muted" role="status">Chargement…</p>
   <div class="kpi-group"><div id="planner-kpis" class="kpi-row"></div></div>
-  <form id="planner-gift" class="admin-actions" style="align-items:end;margin:18px 0"><label class="field" style="flex:1 1 240px;max-width:360px"><span>Offrir un planner (pour essayer, ou pour un nzonzi qui relit)</span><input type="email" name="email" required maxlength="200" placeholder="email@exemple.fr" style="width:100%"></label><label class="field" style="flex:0 1 200px"><span>Lequel</span><select name="kind" style="width:100%"><option value="homme">Planner homme</option><option value="couple">Planner couple</option></select></label><button class="btn" type="submit">Envoyer le lien</button></form>
+  <form id="planner-gift" class="admin-actions" style="align-items:end;margin:18px 0"><label class="field" style="flex:1 1 240px;max-width:360px"><span>Offrir un planner (pour essayer, ou pour un nzonzi qui relit)</span><input type="email" name="email" required maxlength="200" placeholder="email@exemple.fr" style="width:100%"></label><label class="field" style="flex:0 1 200px"><span>Lequel</span><select name="kind" style="width:100%"><option value="homme">Planner homme</option><option value="couple">Planner couple</option></select></label><label class="field" style="flex:0 1 200px"><span>Langue</span><select name="lang" style="width:100%"><option value="fr">Français</option><option value="en">Anglais (en livres)</option><option value="de">Allemand</option><option value="nl">Néerlandais</option></select></label><button class="btn" type="submit">Envoyer le lien</button></form>
   <div id="list-planners" class="admin-list"></div></section>
   <script>
   (() => {
-    const eur = c => new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR' }).format(c / 100);
+    const money = (c, currency) => new Intl.NumberFormat('fr-FR', { style: 'currency', currency, currencyDisplay: 'narrowSymbol' }).format(c / 100);
+    // Euros et livres ne s'additionnent pas : un total par devise.
+    const cash = rows => ['eur', 'gbp'].map(c => [rows.filter(m => m.currency === c).reduce((t, m) => t + m.cents, 0), c]).filter(([cents, c]) => cents || c === 'eur').map(([cents, c]) => money(cents, c)).join(' + ');
     const mk = (tag, text, cls) => { const n = document.createElement(tag); if (text) n.textContent = text; if (cls) n.className = cls; return n; };
     const date = v => v ? new Date(v).toLocaleString('fr-FR', { dateStyle: 'long', timeStyle: 'short' }) : '';
     const mode = document.getElementById('planner-mode');
@@ -692,20 +709,20 @@ export function adminPlannerSection() {
       if (!r || !r.ok) { mode.textContent = 'Ventes indisponibles pour le moment.'; return; }
       const d = await r.json();
       mode.textContent = (d.open ? 'La vente est ouverte à tous.' : d.test ? 'Page en test : seules vos adresses de test peuvent acheter.' : 'La vente est fermée : la boutique n’est pas visible sur le site.') + (d.live ? '' : ' Stripe est en mode test ou coupé.');
-      const sales = d.months.reduce((t, m) => t + m.sales, 0), now = new Date().toISOString().slice(0, 7), month = d.months.find(m => m.month === now) || { sales: 0, cents: 0 };
-      document.getElementById('planner-kpis').replaceChildren(...[[String(month.sales), 'ventes ce mois-ci'], [eur(month.cents), 'encaissés ce mois-ci, avant frais Stripe'], [String(sales), 'ventes en tout'], [eur(d.months.reduce((t, m) => t + m.cents, 0)), 'encaissés en tout, avant frais Stripe']].map(([v, l]) => { const k = mk('div', '', 'kpi'); k.append(mk('strong', v), mk('span', l)); return k; }));
+      const sales = d.months.reduce((t, m) => t + m.sales, 0), now = new Date().toISOString().slice(0, 7), month = d.months.filter(m => m.month === now);
+      document.getElementById('planner-kpis').replaceChildren(...[[String(month.reduce((t, m) => t + m.sales, 0)), 'ventes ce mois-ci'], [cash(month), 'encaissés ce mois-ci, avant frais Stripe'], [String(sales), 'ventes en tout'], [cash(d.months), 'encaissés en tout, avant frais Stripe']].map(([v, l]) => { const k = mk('div', '', 'kpi'); k.append(mk('strong', v), mk('span', l)); return k; }));
       document.getElementById('list-planners').replaceChildren(...(d.planners.length ? d.planners.map(p => {
         const a = mk('article', '', 'panel admin-card'), dl = document.createElement('dl'), actions = mk('div', '', 'admin-actions');
         a.append(mk('span', (states[p.status] || p.status) + (p.gift ? ' · offert' : ''), 'admin-state'), mk('h3', p.email || 'Adresse effacée'));
-        for (const [k, v] of [['Planner', p.name], ['Référence', p.ref], ['Montant', p.gift ? 'Offert' : eur(p.amount) + (p.refunded ? ' · ' + eur(p.refunded) + ' remboursé' : '')], ['Date', date(p.paidAt)], ['Email du lien', p.mailed ? 'Envoyé' : 'Pas encore parti'], ['Dernière visite', date(p.seenAt) || 'Pas encore ouvert']]) dl.append(mk('dt', k), mk('dd', v));
+        for (const [k, v] of [['Planner', p.name], ['Référence', p.ref], ['Montant', p.gift ? 'Offert' : money(p.amount, p.currency) + (p.refunded ? ' · ' + money(p.refunded, p.currency) + ' remboursé' : '')], ['Date', date(p.paidAt)], ['Email du lien', p.mailed ? 'Envoyé' : 'Pas encore parti'], ['Dernière visite', date(p.seenAt) || 'Pas encore ouvert']]) dl.append(mk('dt', k), mk('dd', v));
         if (p.status === 'active') { const b = mk('button', 'Renvoyer le lien', 'btn secondary'); b.type = 'button'; b.onclick = async () => { b.disabled = true; try { mode.textContent = (await post({ action: 'renvoyer', id: p.id })).sent ? 'Lien renvoyé à ' + p.email + '.' : 'L’email n’a pas pu partir.'; } catch (e) { mode.textContent = e.message; } b.disabled = false; }; actions.append(b); }
         if (p.intent) { const l = mk('a', 'Voir ou rembourser dans Stripe', 'btn secondary'); l.href = 'https://dashboard.stripe.com/' + (d.live ? '' : 'test/') + 'payments/' + encodeURIComponent(p.intent); l.target = '_blank'; l.rel = 'noopener'; actions.append(l); }
         a.append(dl, actions); return a;
       }) : [mk('p', 'Aucun planner pour le moment.', 'muted')]));
     }
     document.getElementById('planner-gift').addEventListener('submit', async e => {
-      e.preventDefault(); const f = e.target, b = f.querySelector('button'), email = f.email.value, kind = f.kind.value; b.disabled = true;
-      try { const { sent } = await post({ action: 'offrir', email, kind }); f.reset(); await load(); mode.textContent = sent ? 'Planner offert : le lien est parti à ' + email + '.' : 'Planner créé, mais l’email n’a pas pu partir. Il sera réessayé demain matin.'; } catch (err) { mode.textContent = err.message; }
+      e.preventDefault(); const f = e.target, b = f.querySelector('button'), email = f.email.value, kind = f.kind.value, lang = f.lang.value; b.disabled = true;
+      try { const { sent } = await post({ action: 'offrir', email, kind, lang }); f.reset(); await load(); mode.textContent = sent ? 'Planner offert : le lien est parti à ' + email + '.' : 'Planner créé, mais l’email n’a pas pu partir. Il sera réessayé demain matin.'; } catch (err) { mode.textContent = err.message; }
       b.disabled = false;
     });
     load();

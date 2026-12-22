@@ -385,6 +385,11 @@ Pour essayer sans payer, même vente fermée : admin → Boutique → « Offrir 
   planner. Gardés sans modification dans le bucket R2 privé des photos (`planner-files/<planner>/<id>`), liste dans `planner_files`. Lus
   seulement par `/planner/<lien>/fichiers/<id>`. Type vérifié sur le contenu du fichier. Retirés : 30 jours dans la corbeille, puis effacés
   par la tâche quotidienne ; « Supprimer mon planner » les efface tout de suite. L'admin n'y a pas accès.
+- Royaume-Uni (îles comprises, pays donné par Cloudflare) : prix en livres, 8 £, 13 £ et 16 £ les deux (taux BCE du 21/12/2026 : 1 € = 0,837 £,
+  arrondi à la livre supérieure). Prix fixes dans `PLAN_OFFERS`, à revoir si le taux bouge de plus de 10 %. `/boutique?devise=gbp` ou `?devise=eur`
+  montre l'autre devise. Le budget du planner s'affiche dans la devise payée (colonne `currency`, migration `0026_planner_currency.sql`). Stripe
+  convertit en euros au versement.
+- Un lien ouvert sur un appareil sans choix de langue s'affiche dans la langue de l'achat.
 - Exemples publics : `/boutique/essai` (homme) et `/boutique/essai/couple`.
 - Le lien donne tous les droits : pages non indexées, sans pixel ni compteur extérieur, chemin jamais écrit dans les statistiques.
   Changer le lien ou tout effacer demande l'adresse de l'achat. L'admin ne voit ni les liens ni le contenu.
