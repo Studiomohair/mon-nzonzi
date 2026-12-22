@@ -1,8 +1,12 @@
--- Planner homme (22/12/2026) : achats et contenu du planner (worker/planner.js).
+-- Planners homme et couple (22/12/2026) : achats et contenu du planner (worker/planner.js).
 -- status : pending (paiement commencé), active, refunded (remboursé), deleted (effacé par la personne ou après un an sans visite).
+-- kind : homme (fiançailles + dot) ou couple (mairie, église, soirée). order_id : un achat ; l'offre « Les deux » ouvre deux planners.
+-- dates : JSON, une date par cérémonie ; last_date : la plus tardive (pour la durée de conservation).
 -- token : lien personnel /planner/<token>, remplaçable. gift = 1 : offert depuis l'admin, sans paiement.
 CREATE TABLE planners (
  id TEXT PRIMARY KEY NOT NULL,
+ order_id TEXT NOT NULL,
+ kind TEXT NOT NULL DEFAULT 'homme',
  token TEXT NOT NULL UNIQUE,
  email TEXT NOT NULL,
  lang TEXT NOT NULL DEFAULT 'fr',
@@ -15,8 +19,9 @@ CREATE TABLE planners (
  stripe_intent TEXT,
  ip_hash TEXT NOT NULL DEFAULT '',
  waiver_at TEXT,
- date_fian TEXT NOT NULL DEFAULT '',
- date_dot TEXT NOT NULL DEFAULT '',
+ names TEXT NOT NULL DEFAULT '',
+ dates TEXT NOT NULL DEFAULT '{}',
+ last_date TEXT NOT NULL DEFAULT '',
  created_at TEXT NOT NULL,
  paid_at TEXT,
  mail_at TEXT,
@@ -28,9 +33,11 @@ CREATE TABLE planners (
 --> statement-breakpoint
 CREATE INDEX planners_email ON planners (email, status);
 --> statement-breakpoint
+CREATE INDEX planners_order ON planners (order_id);
+--> statement-breakpoint
 CREATE INDEX planners_intent ON planners (stripe_intent);
 --> statement-breakpoint
--- Une ligne du planner (tâche, article, personne, dépense, cotisation) = une ligne en base : deux personnes peuvent écrire en même temps.
+-- Une ligne du planner (tâche, article, prestataire, invités…) = une ligne en base : deux personnes peuvent écrire en même temps.
 CREATE TABLE planner_items (
  planner_id TEXT NOT NULL,
  id TEXT NOT NULL,

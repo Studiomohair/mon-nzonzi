@@ -361,7 +361,7 @@ export function siteActionOf(request,response){
   if(path==='/'&&SEARCH_PARAMS.some(k=>url.searchParams.get(k)))return 'recherche';
   if(/^\/nzonzi\/[a-z0-9-]{1,80}$/.test(path)&&!url.searchParams.has('envoye'))return 'fiche';
   if(path==='/partenaire/inscription')return 'page_inscription_nzonzi';
-  if(path==='/boutique/essai')return 'essai_planner';
+  if(path.startsWith('/boutique/essai'))return 'essai_planner';
   return '';
  }
  if(request.method!=='POST'||status!==303)return '';
@@ -649,7 +649,7 @@ async route(request,env,ctx){
  if(siteClosed(request,env))return comingSoonResponse(request);
  if(url.pathname==='/stripe/webhook')return stripeWebhook(request,env,ctx);
  if(url.pathname.startsWith('/reservation/'))return bookingRoute(request,env,url.pathname.slice(13),ctx);
- // Planner de la dot : boutique publique et liens personnels (worker/planner.js).
+ // Planners : boutique publique et liens personnels (worker/planner.js).
  if(url.pathname.startsWith('/planner/'))return plannerRoute(request,env,url);
  if(url.pathname==='/boutique'||url.pathname.startsWith('/boutique/')){const shop=await shopRoute(request,env,url,ctx);if(shop)return shop;}
  if(url.pathname.startsWith('/echange/'))return conversationRoute(request,env,url.pathname.slice(9),ctx);

@@ -1,4 +1,4 @@
-// Planner de la dot : boutique, achat (Stripe et Brevo simulés), lien personnel, enregistrement, corbeille, suppression, admin, langues.
+// Planners homme et couple : boutique, achat (Stripe et Brevo simulés), lien personnel, enregistrement, corbeille, suppression, admin, langues.
 import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -35,10 +35,10 @@ const webhook = (event, secret = 'whsec_test') => {
 };
 const linkOf = mail => mail.textContent.match(/\/planner\/([A-Za-z0-9_-]{32})/)?.[1];
 const row = where => db.prepare('SELECT * FROM planners WHERE ' + where).get();
-const order = (email, e = env, extra = {}, headers) => form('/boutique', { email, accord: 'oui', ...extra }, e, headers);
+const order = (email, e = env, extra = {}, headers) => form('/boutique', { planner: 'homme', email, accord: 'oui', ...extra }, e, headers);
 
 // ——— Vente fermée : rien de visible, rien d'achetable ———
-for (const path of ['/boutique', '/boutique/essai']) assert.equal((await get(path, closedEnv)).status, 404, path);
+for (const path of ['/boutique', '/boutique/essai', '/boutique/essai/couple']) assert.equal((await get(path, closedEnv)).status, 404, path);
 assert.equal((await order('client@example.test', closedEnv)).status, 405);
 assert.doesNotMatch(await (await get('/', closedEnv)).text(), /href="\/boutique"/);
 assert.doesNotMatch(await (await get('/sitemap.xml', closedEnv)).text(), /boutique/);
@@ -52,22 +52,26 @@ assert.equal((await order('client@example.test', testEnv)).status, 403);
 assert.equal(sessions.size, 0);
 // ——— Vente ouverte ———
 r = await get('/boutique'); html = await r.text();
-assert.match(html, /19\s€/); assert.match(html, /index,follow/); assert.doesNotMatch(r.headers.get('X-Robots-Tag'), /noindex/);
+assert.match(html, /19\s€/); assert.match(html, /29\s€/); assert.match(html, /39\s€[\s\S]*au lieu de 48\s€/); assert.match(html, /index,follow/); assert.doesNotMatch(r.headers.get('X-Robots-Tag'), /noindex/);
 assert.match(await (await get('/')).text(), /href="\/boutique">Boutique/);
 assert.match(await (await get('/sitemap.xml')).text(), /mon-nzonzi\.fr\/boutique</);
 assert.match(await (await get('/cgu')).text(), /id="planner"[\s\S]*renoncer à ce droit/);
-assert.match(await (await get('/confidentialite')).text(), /Planner de la dot/);
+assert.match(await (await get('/confidentialite')).text(), /<strong>Planners<\/strong>/);
+assert.match(html, /value="homme" checked/); assert.match(await (await get('/boutique?planner=deux')).text(), /value="deux" checked/);
 // Exemple : sans achat, sans adresse d'enregistrement, et sans le guide complet (réservé aux acheteurs).
 html = await (await get('/boutique/essai')).text();
 assert.match(html, /"demo":true/); assert.match(html, /"api":""/);
 assert.match(html, /Les fiançailles<\/strong> : la famille/); assert.doesNotMatch(html, /Remerciez, et ne répondez pas/);
 for (const lang of ['en', 'de', 'nl']) assert.ok(!(await (await get('/boutique/essai', env, { Cookie: 'mnz_langue=' + lang })).text()).includes('Remerciez, et ne répondez pas'), lang);
-// Commande : email, case, origine, robots.
-assert.equal((await form('/boutique', { email: 'pas-un-email', accord: 'oui' })).status, 400);
-assert.equal((await form('/boutique', { email: 'client@example.test' })).status, 400);
+html = await (await get('/boutique/essai/couple')).text();
+assert.match(html, /"kind":"couple"/); assert.match(html, /DJ Mokonzi/); assert.match(html, /"api":""/); assert.doesNotMatch(html, /Un devis écrit, avec la date/);
+// Commande : planner choisi, email, case, origine, robots.
+assert.equal((await form('/boutique', { planner: 'homme', email: 'pas-un-email', accord: 'oui' })).status, 400);
+assert.equal((await form('/boutique', { planner: 'homme', email: 'client@example.test' })).status, 400);
 assert.equal((await order('client@example.test', env, { site: 'x' })).status, 400);
+for (const bad of ['', 'autre', 'constructor']) assert.equal((await order('client@example.test', env, { planner: bad })).status, 400, bad);
 assert.equal((await order('client@example.test', env, {}, { Origin: 'https://pirate.example' })).status, 403);
-assert.match(await (await form('/boutique', { email: '"><script>x</script>@a.fr', accord: 'oui' })).text(), /&quot;&gt;&lt;script/);
+assert.match(await (await form('/boutique', { planner: 'homme', email: '"><script>x</script>@a.fr', accord: 'oui' })).text(), /&quot;&gt;&lt;script/);
 stripeOk = false;
 assert.equal((await order('client@example.test')).status, 502);
 assert.equal(db.prepare('SELECT COUNT(*) AS n FROM planners').get().n, 0);
@@ -92,7 +96,7 @@ planner = row("email = 'client@example.test'");
 assert.equal(planner.status, 'active'); assert.equal(planner.stripe_intent, 'pi_1');
 const client = sent.filter(m => m.to[0].email === 'client@example.test');
 assert.equal(client.length, 1); assert.equal(sent.length, 2);
-assert.match(client[0].subject, /^\[TEST\] Votre planner de la dot est prêt/);
+assert.match(client[0].subject, /^\[TEST\] Votre planner est prêt/);
 assert.match(client[0].textContent, /19,00\s€/); assert.match(client[0].textContent, /renoncé à votre droit de rétractation/);
 assert.ok(!sent.find(m => m.to[0].email === 'admin@example.test').textContent.includes(planner.token), 'le lien ne part pas à l’équipe');
 const token = linkOf(client[0]);
@@ -105,7 +109,7 @@ db.prepare('UPDATE planners SET paid_at = ? WHERE id = ?').run(planner.paid_at, 
 // Retour sur le site avant le webhook : la session est vérifiée auprès de Stripe.
 await order('retour@example.test', env, { ip: 2 });
 sessions.get('cs_test_000002').payment_status = 'paid';
-assert.match(await (await get('/boutique/merci?session=cs_test_000002')).text(), /Ouvrir mon planner/);
+assert.match(await (await get('/boutique/merci?session=cs_test_000002')).text(), /Ouvrir mon planner homme/);
 assert.equal(row("email = 'retour@example.test'").status, 'active');
 
 // ——— Page du planner : privée, sans compteur extérieur ni pixel, tâches écrites d'avance ———
@@ -122,15 +126,15 @@ let s = await state();
 assert.equal(s.items.length, content.planTasks.length); assert.ok(s.items.every(x => x.l === 'tasks' && !x.k));
 // ——— Enregistrement ligne par ligne ———
 const dot = (id, d = {}) => ({ op: 'save', id, l: 'dot', d: { n: 'Chèvre', g: 'mp', q: '1', z: '', w: '', e: 200, p: 0, s: 'todo', x: false, m: false, ...d } });
-r = await post(api, { ops: [dot('ligne1'), dot('ligne2', { n: 'Sel' }), { op: 'dates', fian: '', dot: '2027-04-17' }] });
+r = await post(api, { ops: [dot('ligne1'), dot('ligne2', { n: 'Sel' }), { op: 'dates', dates: { fian: '', dot: '2027-04-17' }, names: '' }] });
 assert.deepEqual(await r.json(), { ok: true, refused: [] });
 await Promise.all([post(api, { ops: [dot('ligne1', { p: 180.5, s: 'ok', m: true })] }), post(api, { ops: [dot('ligne2', { n: 'Sel fin' })] })]);
 s = await state();
 assert.deepEqual(s.items.filter(x => x.l === 'dot').map(x => [x.id, x.n, x.p, x.s]), [['ligne1', 'Chèvre', 180.5, 'ok'], ['ligne2', 'Sel fin', 0, 'todo']]);
 assert.deepEqual(s.dates, { fian: '', dot: '2027-04-17' });
 // Lignes invalides refusées une par une, les bonnes passent ; champs inconnus jetés.
-r = await post(api, { ops: [dot('mal-1', { n: '' }), dot('mal-2', { e: -1 }), dot('mal-3', { g: 'zz' }), dot('mal-4', { s: 'x' }), dot('mal-5', { n: 'a'.repeat(200) }), dot('MAL 6'), { op: 'save', id: 'mal-7', l: 'autre', d: { n: 'x' } }, { op: 'dates', fian: '2027-02-31', dot: '' }, dot('bien-1', { intrus: 1 })] });
-assert.equal((await r.json()).refused.length, 8);
+r = await post(api, { ops: [dot('mal-1', { n: '' }), dot('mal-2', { e: -1 }), dot('mal-3', { g: 'zz' }), dot('mal-4', { s: 'x' }), dot('mal-5', { n: 'a'.repeat(200) }), dot('MAL 6'), { op: 'save', id: 'mal-7', l: 'autre', d: { n: 'x' } }, { op: 'dates', dates: { fian: '2027-02-31', dot: '' }, names: '' }, { op: 'save', id: 'mal-8', l: 'pro', d: { n: 'x', j: 'Salle', t: '', e: 0, p: 0, s: 'ok', d: '', h: '', g: false } }, dot('bien-1', { intrus: 1 })] });
+assert.equal((await r.json()).refused.length, 9);
 assert.ok(!('intrus' in (await state()).items.find(x => x.id === 'bien-1')));
 assert.equal((await state()).dates.dot, '2027-04-17');
 assert.equal((await post(api, { ops: [dot('ligne3')] }, { Origin: 'https://pirate.example' })).status, 403);
@@ -220,6 +224,45 @@ assert.equal((await post(mine, { action: 'destroy', email: 'x@example.test' })).
 assert.equal((await post(mine, { action: 'destroy', email: 'efface@example.test' })).status, 200);
 assert.equal((await get(mine)).status, 404);
 assert.equal(db.prepare("SELECT COUNT(*) AS n FROM planners WHERE email = 'efface@example.test'").get().n, 0);
+// ——— Planner couple : ses listes, ses règles, sa copie ———
+const buy = async (email, extra, ip) => { await order(email, env, { ip, ...extra }); const s = [...sessions.values()].at(-1); s.payment_status = 'paid'; sent.length = 0; await webhook({ type: 'checkout.session.completed', data: { object: s } }); return s; };
+session = await buy('couple@example.test', { planner: 'couple' }, 5);
+assert.equal(session.params['line_items[0][price_data][unit_amount]'], '2900');
+const duo = '/planner/' + linkOf(sent.find(m => m.to[0].email === 'couple@example.test'));
+html = await (await get(duo)).text();
+assert.match(html, /Notre mariage/); assert.match(html, /Un devis écrit, avec la date/); assert.doesNotMatch(html, /Remerciez, et ne répondez pas/);
+const pro = (id, d = {}) => ({ op: 'save', id, l: 'pro', d: { n: '', j: 'Salle', t: '', e: 2000, p: 500, s: 'ok', d: '2027-05-02', h: '10:00', g: true, ...d } });
+const run = (id, d = {}) => ({ op: 'save', id, l: 'run', d: { n: 'Entrée des mariés', h: '20:40', g: 'soiree', w: 'DJ', ...d } });
+const inv = (id, d = {}) => ({ op: 'save', id, l: 'inv', d: { n: 'Collègues', s: 'couple', nb: 12, r: 'oui', tb: '3', ...d } });
+r = await post(duo + '/api', { ops: [pro('pro-1'), run('run-1'), run('run-2', { n: 'Fin', h: '04:00' }), inv('inv-1'), { op: 'dates', dates: { mairie: '2027-06-04', eglise: '', soiree: '2027-06-05' }, names: ' Merveille et Jonathan ' }] });
+assert.deepEqual((await r.json()).refused, []);
+s = await (await get(duo + '/api')).json();
+assert.equal(s.items.filter(x => x.l === 'tasks').length, content.planCoupleTasks.length); assert.ok(s.items.filter(x => x.l === 'tasks').every(x => ['couple', 'lui', 'elle'].includes(x.w)));
+assert.deepEqual([s.dates, s.names], [{ mairie: '2027-06-04', eglise: '', soiree: '2027-06-05' }, 'Merveille et Jonathan']);
+assert.equal(row("email = 'couple@example.test'").last_date, '2027-06-05');
+const wrong = [pro('w1', { j: 'Autre métier' }), pro('w2', { d: 'demain' }), pro('w3', { h: '25:00' }), pro('w4', { s: 'x' }), run('w5', { h: '' }), run('w6', { g: 'dot' }), run('w7', { n: '' }), inv('w8', { nb: 1.5 }), inv('w9', { nb: -1 }), inv('w10', { r: 'x' }), dot('w11'), { op: 'dates', dates: { mairie: 'x' }, names: '' }, { op: 'dates', dates: {}, names: 'a'.repeat(81) }];
+assert.equal((await (await post(duo + '/api', { ops: wrong })).json()).refused.length, wrong.length);
+const table = await (await get(duo + '/copie.csv')).text();
+assert.match(table, /Salle;;;Réservé;Oui;2000;500;2027-05-02;10:00/); assert.match(table, /20:40;Entrée des mariés;DJ[\s\S]*04:00;Fin/); assert.match(table, /Invités du couple;Collègues;12;Confirmé;3/);
+// ——— Les deux planners : un paiement, un email, deux liens séparés ———
+session = await buy('deux@example.test', { planner: 'deux' }, 6);
+assert.equal(session.params['line_items[0][price_data][unit_amount]'], '3900');
+const both = sent.filter(m => m.to[0].email === 'deux@example.test');
+assert.equal(both.length, 1); assert.match(both[0].textContent, /39,00\s€/);
+const pair = db.prepare("SELECT * FROM planners WHERE email = 'deux@example.test' ORDER BY kind DESC").all();
+assert.deepEqual(pair.map(p => [p.kind, p.status, p.amount_cents]), [['homme', 'active', 1600], ['couple', 'active', 2300]]);
+assert.notEqual(pair[0].token, pair[1].token); assert.ok(pair.every(p => p.mail_at && both[0].textContent.includes(p.token)));
+html = await (await get('/boutique/merci?session=' + session.id)).text();
+assert.ok(pair.every(p => html.includes('/planner/' + p.token)));
+await post('/planner/' + pair[0].token + '/api', { ops: [dot('secret-1', { n: 'Costume du père' })] });
+html = await (await get('/planner/' + pair[1].token)).text();
+assert.ok(!html.includes('Costume du père') && !html.includes(pair[0].token), 'la liste de la dot et son lien n’apparaissent pas dans le planner couple');
+const refund = amount => webhook({ type: 'charge.refunded', data: { object: { payment_intent: session.payment_intent, amount_refunded: amount } } });
+await refund(2000);
+assert.ok((await Promise.all(pair.map(p => get('/planner/' + p.token)))).every(x => x.status === 200), 'remboursement partiel : les deux restent ouverts');
+await refund(3900);
+assert.ok((await Promise.all(pair.map(p => get('/planner/' + p.token)))).every(x => x.status === 410));
+assert.equal(db.prepare("SELECT SUM(refunded_cents) AS n FROM planners WHERE email = 'deux@example.test'").get().n, 3900);
 // Trop d'essais depuis une même connexion.
 for (let i = 0; i < 8; i++) await order(`robot${i}@example.test`, env, { ip: 9 });
 assert.equal((await order('robot9@example.test', env, { ip: 9 })).status, 429);
@@ -230,24 +273,28 @@ assert.equal((await get('/api/admin/boutique')).status, 401);
 assert.equal((await get('/api/admin/boutique', env, { ...admin, 'oai-authenticated-user-email': 'x@example.test' })).status, 403);
 assert.match(await (await get('/partenaire/admin', closedEnv, admin)).text(), /data-panel="boutique"/);
 sent.length = 0;
-assert.deepEqual(await (await post('/api/admin/boutique', { action: 'offrir', email: 'ami@example.test' }, admin, closedEnv)).json(), { sent: true });
+assert.equal((await post('/api/admin/boutique', { action: 'offrir', email: 'ami@example.test', kind: 'x' }, admin)).status, 400);
+assert.deepEqual(await (await post('/api/admin/boutique', { action: 'offrir', email: 'ami@example.test', kind: 'couple' }, admin, closedEnv)).json(), { sent: true });
 assert.match(sent[0].textContent, /vous offre/); assert.doesNotMatch(sent[0].textContent, /rétractation|Montant/);
 assert.equal((await get('/planner/' + linkOf(sent[0]), closedEnv)).status, 200, 'un planner offert marche même vente fermée');
 r = await (await get('/api/admin/boutique', env, admin)).json();
-assert.equal(r.months.reduce((t, m) => t + m.sales, 0), 4); assert.equal(r.months.reduce((t, m) => t + m.cents, 0), 3 * 1900);
+assert.equal(r.months.reduce((t, m) => t + m.sales, 0), 6); assert.equal(r.months.reduce((t, m) => t + m.cents, 0), 3 * 1900 + 2900, 'remboursements déduits');
+assert.equal(r.planners.find(p => p.email === 'ami@example.test').name, 'Planner couple');
 assert.ok(!JSON.stringify(r).includes(linkOf(sent[0])), 'l’admin ne voit pas les liens');
 assert.equal((await post('/api/admin/boutique', { action: 'renvoyer', id: r.planners.find(p => p.email === 'ami@example.test').id }, admin)).status, 200);
 assert.equal(sent.length, 2);
 
 // ——— Langues : toutes les phrases du planner existent dans les trois dictionnaires ———
-const phrases = new Set([...Object.values(content.planGroups), ...content.planModel.flatMap(m => [m.n, m.q]), ...content.planTasks.map(x => x[2]), ...content.planGuidePhrases(content.planGuide)]);
+const phrases = new Set([...Object.values(content.planGroups), ...content.planModel.flatMap(m => [m.n, m.q]), ...content.planTasks.map(x => x[2]), ...content.planGuidePhrases(content.planGuide), ...content.planGuidePhrases(content.planCoupleGuide), ...content.planCoupleTasks.map(x => x.n), ...content.planTrades, ...Object.values(content.planMoments), ...content.planRun.flatMap(x => [x.n, x.w])]);
 content.planDemoItems(text => { phrases.add(text); return text; });
+content.planCoupleDemo(text => { phrases.add(text); return text; }, () => '');
+for (const w of ['Planner homme', 'Planner couple', 'Les deux planners']) phrases.add(w); // nom du produit sur la page de paiement Stripe
 for (const file of ['planner-client.js', 'planner.js']) {
   const source = readFileSync(new URL('../worker/' + file, import.meta.url), 'utf8');
   for (const m of source.matchAll(/(?<![\w.])(?:t|tr|table)\('((?:[^'\\]|\\.)*)'/g)) phrases.add(m[1]);
 }
 const browser = readFileSync(new URL('../worker/planner-client.js', import.meta.url), 'utf8');
-for (const name of ['TABS', 'EVENTS', 'STATES', 'MONEY_STATES', 'LISTS']) for (const m of browser.match(new RegExp(`const ${name} = (\\{.*\\})`))[1].matchAll(/'([^']+)'/g)) phrases.add(m[1]);
+for (const name of ['TABS', 'EVENTS', 'STATES', 'MONEY_STATES', 'LISTS', 'WHO', 'PRO_STATES', 'REPLIES', 'SIDES']) for (const m of browser.match(new RegExp(`const ${name} = (.*\\})`))[1].matchAll(/'([^']+)'/g)) phrases.add(m[1]);
 for (const m of browser.matchAll(/titles: \['([^']+)', '([^']+)'\]/g)) { phrases.add(m[1]); phrases.add(m[2]); }
 for (const m of readFileSync(new URL('../worker/planner.js', import.meta.url), 'utf8').matchAll(/table\('[^']+', \[([^\]]+)\]/g)) for (const w of m[1].matchAll(/'([^']+)'/g)) phrases.add(w[1]);
 for (const w of ['Oui']) phrases.add(w);
@@ -258,10 +305,14 @@ for (const [name, words] of [['anglais', anglaisPlanner], ['allemand', allemandP
   assert.deepEqual(Object.keys(words).filter(k => !phrases.has(k)), [], name + ' : phrases inutiles');
   for (const [key, value] of Object.entries(words)) assert.equal(shape(value), shape(key), name + ' : ' + key);
 }
-// Boutique traduite, sans reste de français.
+// Boutique et exemple couple traduits, sans reste de français.
 for (const [lang, words] of [['en', anglais], ['de', allemand], ['nl', neerlandais]]) {
   html = await (await get('/boutique', env, { Cookie: 'mnz_langue=' + lang })).text();
-  assert.ok(html.includes(words['Acheter le planner']), lang);
-  assert.doesNotMatch(html, /Préparez|Acheter|Votre email|Vous (?:essayez|achetez|recevez)|Rien ne se perd|renonce/, lang);
+  assert.ok(html.includes(words['Acheter les deux']), lang);
+  assert.doesNotMatch(html, /Préparez|Acheter|Votre email|Vous (?:essayez|achetez|recevez)|Rien ne se perd|renonce|Pour vous|prestataires|à comparer|au lieu|Traiteur<\/b>.*Contrat/, lang);
+  html = await (await get('/boutique/essai/couple', env, { Cookie: 'mnz_langue=' + lang })).text();
+  assert.doesNotMatch(html.replace(/<script[\s\S]*?<\/script>/g, ''), /Notre mariage|Le guide du mariage|Mairie|Acheter le planner/, lang);
+  const demo = JSON.parse(html.match(/id="plan-data"[^>]*>([\s\S]*?)<\/script>/)[1]);
+  assert.deepEqual(demo.items.map(x => x.n).filter(n => /Réserver|Entrée|Famille|marié/.test(n)), [], lang);
 }
 console.log('Planner : boutique, achat, lien personnel, enregistrement, corbeille, suppression, admin et langues validés.');

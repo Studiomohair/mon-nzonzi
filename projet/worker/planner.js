@@ -1,17 +1,28 @@
 import { SITE_ORIGIN, adminEmails, catalogHeaders, escapeHtml, layout, legalInfo, mailButton, mailEnabled, plannerOpen, plannerVisible, sendMail, sha256 } from './catalog.js';
 import { payChanges, payEuro, payHeaders, payJson, payLater, payLivemode, payPage, payReadJson, payRef, payToken, stripeCall, stripeMode } from './payments.js';
 import { chosenLanguage, plannerDictionary } from './i18n.js';
-import { planDemoItems, planGroups, planGuide, planGuidePhrases, planModel, planTasks } from './planner-content.js';
+import { planCoupleDemo, planCoupleGuide, planCoupleTasks, planDemoItems, planGroups, planGuide, planGuidePhrases, planModel, planMoments, planRun, planTasks, planTrades } from './planner-content.js';
 
-// ——— Boutique : planner homme (fiançailles + dot) ———
-// 1. /boutique : page publique, sans compte. /boutique/essai : exemple à manipuler, rien n'est gardé.
+// ——— Boutique : planner homme (fiançailles + dot) et planner couple (mairie, église, soirée) ———
+// 1. /boutique : page publique, sans compte. /boutique/essai et /boutique/essai/couple : exemples à manipuler, rien n'est gardé.
 // 2. Achat : un email, une case à cocher, puis la page sécurisée de Stripe (paiement unique, tout va sur le compte Mon Nzonzi).
 // 3. Stripe confirme (webhook, ou retour sur /boutique/merci) : le planner s'ouvre et son lien personnel part par email.
+//    « Les deux » : un seul paiement, deux planners (même order_id), chacun avec son lien : la liste de la dot reste privée.
 // 4. /planner/<lien> : le planner. Qui a le lien peut lire et modifier. Aucun compte, aucun cookie.
 // La vente reste fermée tant que PLANNER_ENABLED n'est pas "true" (voir DEPLOIEMENT.md) : /boutique répond 404,
 // ou n'est ouverte qu'aux adresses de PLANNER_TEST_EMAILS. Les planners déjà ouverts marchent toujours.
-export const PLAN_PRICE_CENTS = 1900;
-const PLAN_KEEP_DAYS = 365;         // gardé au moins un an après la dot et la dernière visite
+const PLANS = {
+  homme: { name: 'Planner homme', open: 'Ouvrir mon planner homme', events: ['fian', 'dot'], lists: ['tasks', 'dot', 'team', 'bud', 'cot'] },
+  couple: { name: 'Planner couple', open: 'Ouvrir notre planner couple', events: ['mairie', 'eglise', 'soiree'], lists: ['tasks', 'pro', 'run', 'team', 'inv', 'bud', 'cot'] },
+};
+// Offres en vente : prix de chaque planner en centimes.
+const PLAN_OFFERS = {
+  homme: { name: 'Planner homme', plans: { homme: 1900 } },
+  couple: { name: 'Planner couple', plans: { couple: 2900 } },
+  deux: { name: 'Les deux planners', plans: { homme: 1600, couple: 2300 } },
+};
+const planOfferCents = key => Object.values(PLAN_OFFERS[key].plans).reduce((total, cents) => total + cents, 0);
+const PLAN_KEEP_DAYS = 365;         // gardé au moins un an après la dernière cérémonie et la dernière visite
 const PLAN_WARN_DAYS = 30;          // email envoyé 30 jours avant la suppression
 const PLAN_BIN_DAYS = 30;           // corbeille
 const PLAN_MAX_ITEMS = 1000;
@@ -20,7 +31,7 @@ const PLAN_CLIENT = /* PLANNER_CLIENT */ '';   // worker/planner-client.js, ins�
 const PLAN_LOCALES = { fr: 'fr-FR', en: 'en-GB', de: 'de-DE', nl: 'nl-NL' };
 const planEmail = value => String(value || '').trim().toLowerCase();
 const planEmailOk = value => value.length <= 200 && /^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/.test(value);
-const planPrice = () => payEuro(PLAN_PRICE_CENTS).replace(/[,.]00/, '');
+const planPrice = key => payEuro(planOfferCents(key)).replace(/[,.]00/, '');
 const planTr = lang => { const words = plannerDictionary(lang); return text => words[text] || text; };
 const planTestEmails = env => String(env?.PLANNER_TEST_EMAILS || '').split(',').map(planEmail).filter(Boolean);
 const planCanBuy = (env, email) => Boolean(stripeMode(env)) && mailEnabled(env) && (plannerOpen(env) || planTestEmails(env).includes(email));
@@ -36,25 +47,32 @@ const planItems = async (env, id) => {
   return { items, trash: trash.sort((a, b) => b.at.localeCompare(a.at)) };
 };
 const planDate = value => value === '' || (/^20\d{2}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value + 'T12:00:00Z')) && new Date(value + 'T12:00:00Z').toISOString().startsWith(value)) ? value : null;
+const planDates = row => { let d = {}; try { d = JSON.parse(row.dates); } catch {} return Object.fromEntries(PLANS[row.kind].events.map(k => [k, d[k] || ''])); };
+const planContent = async (env, row) => ({ ...await planItems(env, row.id), dates: planDates(row), names: row.names });
 // Vérifie une ligne envoyée par le navigateur. Seuls les champs connus sont gardés ; null si la ligne est invalide.
-function planClean(list, input) {
+function planClean(kind, list, input) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) return null;
   let bad = false;
   const text = (key, max) => { const v = input[key] ?? ''; if (typeof v !== 'string' || v.length > max) { bad = true; return ''; } return v.trim(); };
   const money = key => { const v = input[key] ?? 0; if (typeof v !== 'number' || !Number.isFinite(v) || v < 0 || v > 1e6) { bad = true; return 0; } return Math.round(v * 100) / 100; };
   const one = (key, allowed) => { if (!allowed.includes(input[key])) bad = true; return input[key]; };
   const n = text('n', 160);
-  if (!n) return null;
+  if (!n && list !== 'pro') return null;
+  const day = key => { const v = planDate(input[key] ?? ''); if (v === null) bad = true; return v || ''; };
+  const hour = key => { const v = input[key] ?? ''; if (v !== '' && !/^([01]\d|2[0-3]):[0-5]\d$/.test(v)) { bad = true; return ''; } return v; };
+  const couple = kind === 'couple';
   const row = {
-    tasks: () => { const o = input.o ?? null; if (o !== null && !(Number.isInteger(o) && Math.abs(o) <= 4000)) bad = true; return { n, c: one('c', ['fian', 'dot']), o, k: Boolean(input.k) }; },
+    tasks: () => { const o = input.o ?? null; if (o !== null && !(Number.isInteger(o) && Math.abs(o) <= 4000)) bad = true; return { n, c: one('c', PLANS[kind].events), o, k: Boolean(input.k), ...(couple ? { w: one('w', ['couple', 'lui', 'elle']) } : {}) }; },
     dot: () => ({ n, g: one('g', Object.keys(planGroups)), q: text('q', 60), z: text('z', 60), w: text('w', 80), e: money('e'), p: money('p'), s: one('s', ['todo', 'ok', 'given']), x: Boolean(input.x), m: Boolean(input.m) }),
     team: () => ({ n, f: text('f', 120), k: Boolean(input.k) }),
     bud: () => ({ n, e: money('e'), p: money('p') }),
     cot: () => ({ n, a: money('a'), k: Boolean(input.k) }),
+    pro: () => ({ n, j: one('j', planTrades), t: text('t', 30), e: money('e'), p: money('p'), s: one('s', ['idee', 'devis', 'ok']), d: day('d'), h: hour('h'), g: Boolean(input.g) }),
+    run: () => { const h = hour('h'); if (!h) bad = true; return { n, h, g: one('g', Object.keys(planMoments)), w: text('w', 80) }; },
+    inv: () => { const nb = input.nb; if (!Number.isInteger(nb) || nb < 0 || nb > 5000) bad = true; return { n, s: one('s', ['elle', 'lui', 'couple']), nb, r: one('r', ['attente', 'oui', 'non']), tb: text('tb', 60) }; },
   }[list]();
   return bad ? null : row;
 }
-const PLAN_LISTS = ['tasks', 'dot', 'team', 'bud', 'cot'];
 // Écrit plusieurs lignes en une seule requête. deleted : date de mise à la corbeille, ou null.
 async function planWrite(env, plannerId, rows, now = new Date().toISOString()) {
   if (!rows.length) return;
@@ -66,7 +84,7 @@ async function planWrite(env, plannerId, rows, now = new Date().toISOString()) {
 // Efface le contenu et l'email ; la ligne de vente (montant, date, référence Stripe) reste pour la comptabilité.
 async function planErase(env, id, status, now = new Date().toISOString()) {
   await env.DB.prepare('DELETE FROM planner_items WHERE planner_id = ?').bind(id).run();
-  await env.DB.prepare("UPDATE planners SET status = ?, email = '', token = ?, ip_hash = '', date_fian = '', date_dot = '', closed_at = COALESCE(closed_at, ?) WHERE id = ?").bind(status, 'x-' + id, now, id).run();
+  await env.DB.prepare("UPDATE planners SET status = ?, email = '', token = ?, ip_hash = '', names = '', dates = '{}', last_date = '', closed_at = COALESCE(closed_at, ?) WHERE id = ?").bind(status, 'x-' + id, now, id).run();
 }
 
 // ——— Emails ———
@@ -76,84 +94,103 @@ function planMail(row, subject, parts, extra = {}) {
   const html = lines.map(p => `<p style="margin:0 0 16px">${p.href ? mailButton(p.label, p.href) : escapeHtml(p)}</p>`).join('');
   return { to: [row.email], subject: (row.gift || row.livemode ? '' : '[TEST] ') + subject, text, html, lang: row.lang, ...extra };
 }
-const planLink = (row, origin) => ({ label: 'Ouvrir mon planner', href: origin + '/planner/' + row.token });
+const planLink = (row, origin) => ({ label: PLANS[row.kind].open, href: origin + '/planner/' + row.token });
 const PLAN_MAIL_CARE = 'Gardez cet email. Toute personne qui a ce lien peut lire et modifier votre planner : ne le partagez qu’avec des proches de confiance.';
-const planReadyMail = (row, origin) => planMail(row, 'Votre planner de la dot est prêt', [
-  'Bonjour,',
-  row.gift ? 'L’équipe Mon Nzonzi vous offre le planner de la dot. Ce lien personnel l’ouvre sur votre téléphone et sur votre ordinateur, sans mot de passe.' : 'Merci pour votre achat. Ce lien personnel ouvre votre planner sur votre téléphone et sur votre ordinateur, sans mot de passe.',
-  planLink(row, origin), PLAN_MAIL_CARE,
-  !row.gift && 'Lien perdu ? Écrivez-nous, ou redemandez-le sur mon-nzonzi.fr/boutique avec cette adresse email.',
-  !row.gift && `Montant payé : ${payEuro(row.amount_cents)}`, !row.gift && `Référence : ${payRef(row.id)}`,
-  !row.gift && `Vendeur : ${legalInfo.tradeName}, SIRET ${legalInfo.siret}, mon-nzonzi.fr`,
-  !row.gift && 'Comme vous l’avez demandé en payant, le planner est ouvert tout de suite et vous avez renoncé à votre droit de rétractation de 14 jours.',
-  'L’équipe Mon Nzonzi',
-]);
-const planAgainMail = (row, origin) => planMail(row, 'Votre lien vers votre planner', ['Bonjour,', 'Voici le lien personnel de votre planner de la dot.', planLink(row, origin), PLAN_MAIL_CARE, 'Si vous n’avez rien demandé, ignorez cet email.', 'L’équipe Mon Nzonzi']);
-const planRotateMail = (row, origin) => planMail(row, 'Le nouveau lien de votre planner', ['Bonjour,', 'Voici le nouveau lien de votre planner de la dot. L’ancien ne marche plus.', planLink(row, origin), PLAN_MAIL_CARE, 'L’équipe Mon Nzonzi']);
-const planWarnMail = (row, origin) => planMail(row, 'Votre planner sera bientôt supprimé', ['Bonjour,', 'Vous n’avez pas ouvert votre planner de la dot depuis longtemps. Sans visite de votre part, il sera supprimé dans 30 jours, avec tout son contenu.', 'Ouvrez-le pour le garder un an de plus, ou pour télécharger votre copie.', planLink(row, origin), 'L’équipe Mon Nzonzi']);
+// rows : les planners d'un même achat (un, ou deux avec l'offre « Les deux planners »).
+const planReadyMail = (rows, origin) => {
+  const [row] = rows, two = rows.length > 1;
+  return planMail(row, two ? 'Vos deux planners sont prêts' : 'Votre planner est prêt', [
+    'Bonjour,',
+    row.gift ? 'L’équipe Mon Nzonzi vous offre ce planner. Votre lien personnel l’ouvre sur votre téléphone et sur votre ordinateur, sans mot de passe.' : two ? 'Merci pour votre achat. Chaque planner a son lien personnel. Il s’ouvre sur votre téléphone et sur votre ordinateur, sans mot de passe.' : 'Merci pour votre achat. Ce lien personnel ouvre votre planner sur votre téléphone et sur votre ordinateur, sans mot de passe.',
+    ...rows.map(r => planLink(r, origin)),
+    two ? 'Gardez cet email. Partagez à deux le lien du planner couple. Celui du planner homme contient la liste de la dot : gardez-le pour vous et votre famille.' : PLAN_MAIL_CARE,
+    !row.gift && 'Lien perdu ? Écrivez-nous, ou redemandez-le sur mon-nzonzi.fr/boutique avec cette adresse email.',
+    !row.gift && `Montant payé : ${payEuro(rows.reduce((total, r) => total + r.amount_cents, 0))}`, !row.gift && `Référence : ${payRef(row.order_id)}`,
+    !row.gift && `Vendeur : ${legalInfo.tradeName}, SIRET ${legalInfo.siret}, mon-nzonzi.fr`,
+    !row.gift && 'Comme vous l’avez demandé en payant, l’accès est ouvert tout de suite et vous avez renoncé à votre droit de rétractation de 14 jours.',
+    'L’équipe Mon Nzonzi',
+  ]);
+};
+const planAgainMail = (row, origin) => planMail(row, 'Votre lien vers votre planner', ['Bonjour,', 'Voici le lien personnel de votre planner.', planLink(row, origin), PLAN_MAIL_CARE, 'Si vous n’avez rien demandé, ignorez cet email.', 'L’équipe Mon Nzonzi']);
+const planRotateMail = (row, origin) => planMail(row, 'Le nouveau lien de votre planner', ['Bonjour,', 'Voici le nouveau lien de votre planner. L’ancien ne marche plus.', planLink(row, origin), PLAN_MAIL_CARE, 'L’équipe Mon Nzonzi']);
+const planWarnMail = (row, origin) => planMail(row, 'Votre planner sera bientôt supprimé', ['Bonjour,', 'Vous n’avez pas ouvert votre planner depuis longtemps. Sans visite de votre part, il sera supprimé dans 30 jours, avec tout son contenu.', 'Ouvrez-le pour le garder un an de plus, ou pour télécharger votre copie.', planLink(row, origin), 'L’équipe Mon Nzonzi']);
 
 // ——— Achat ———
 // Paiement confirmé par Stripe : ouvre le planner une seule fois, même si Stripe prévient plusieurs fois.
 export async function planMarkPaid(env, origin, session, ctx) {
   const id = session?.metadata?.planner_id;
   if (!id || session.payment_status !== 'paid') return false;
-  const row = await env.DB.prepare("SELECT * FROM planners WHERE id = ? AND status = 'pending'").bind(id).first();
-  if (!row) return false;
   const intent = typeof session.payment_intent === 'string' ? session.payment_intent : session.payment_intent?.id || '';
-  const paid = await planOpen(env, row, intent);
-  if (!paid) return false;
+  const rows = await planOpen(env, id, intent);
+  if (!rows) return false;
+  const [row] = rows, price = payEuro(rows.reduce((total, r) => total + r.amount_cents, 0)), names = rows.map(r => PLANS[r.kind].name).join(' + ');
   await payLater(ctx, Promise.all([
-    planSendReady(env, paid, origin),
-    sendMail(env, { team: true, to: adminEmails(env), subject: `${row.livemode ? '' : '[TEST] '}Planner vendu : ${payEuro(row.amount_cents)}`, text: `Bonjour,\n\nUn planner de la dot vient d’être vendu (${payEuro(row.amount_cents)}, référence ${payRef(id)}).\n\nVoir les ventes : ${origin}/partenaire/admin#boutique\n\nMon Nzonzi` }),
+    planSendReady(env, rows, origin),
+    sendMail(env, { team: true, to: adminEmails(env), subject: `${row.livemode ? '' : '[TEST] '}Planner vendu : ${price}`, text: `Bonjour,\n\nUne vente vient d’être payée : ${names} (${price}, référence ${payRef(id)}).\n\nVoir les ventes : ${origin}/partenaire/admin#boutique\n\nMon Nzonzi` }),
   ]));
   return true;
 }
-async function planOpen(env, row, intent = '') {
-  const now = new Date().toISOString(), tr = planTr(row.lang);
-  // Tâches écrites d'avance (identifiants fixes : un second passage n'ajoute rien).
-  await planWrite(env, row.id, planTasks.map(([c, o, n], i) => ({ id: 'tache-' + (i + 1), l: 'tasks', d: { n: tr(n), c, o, k: false } })), now);
-  const done = await env.DB.prepare("UPDATE planners SET status = 'active', paid_at = ?, stripe_intent = ? WHERE id = ? AND status = 'pending'").bind(now, intent, row.id).run();
-  return payChanges(done) ? { ...row, status: 'active', paid_at: now, stripe_intent: intent } : null;
+// Ouvre tous les planners d'un achat, une seule fois. Renvoie les lignes ouvertes, ou null si c'était déjà fait.
+async function planOpen(env, orderId, intent = '') {
+  const { results } = await env.DB.prepare("SELECT * FROM planners WHERE order_id = ? AND status = 'pending' ORDER BY kind DESC").bind(orderId).all();
+  if (!results.length) return null;
+  const now = new Date().toISOString();
+  for (const row of results) {
+    // Tâches écrites d'avance (identifiants fixes : un second passage n'ajoute rien).
+    const tr = planTr(row.lang), tasks = row.kind === 'couple' ? planCoupleTasks.map(({ c, o, n, w }) => ({ n: tr(n), c, o, k: false, w })) : planTasks.map(([c, o, n]) => ({ n: tr(n), c, o, k: false }));
+    await planWrite(env, row.id, tasks.map((d, i) => ({ id: 'tache-' + (i + 1), l: 'tasks', d })), now);
+  }
+  const done = await env.DB.prepare("UPDATE planners SET status = 'active', paid_at = ?, stripe_intent = ? WHERE order_id = ? AND status = 'pending'").bind(now, intent, orderId).run();
+  return payChanges(done) ? results.map(row => ({ ...row, status: 'active', paid_at: now, stripe_intent: intent })) : null;
 }
-async function planSendReady(env, row, origin) {
-  const sent = await sendMail(env, planReadyMail(row, origin));
-  if (sent) await env.DB.prepare('UPDATE planners SET mail_at = ? WHERE id = ?').bind(new Date().toISOString(), row.id).run();
+async function planSendReady(env, rows, origin) {
+  const sent = await sendMail(env, planReadyMail(rows, origin));
+  if (sent) await env.DB.prepare("UPDATE planners SET mail_at = ? WHERE order_id = ? AND status = 'active'").bind(new Date().toISOString(), rows[0].order_id).run();
   return sent;
 }
-// Remboursement fait dans Stripe : total remboursé = le planner se ferme (contenu effacé 30 jours plus tard).
+// Remboursement fait dans Stripe : achat entièrement remboursé = ses planners se ferment (contenu effacé 30 jours plus tard).
 export async function planRefunded(env, intent, refunded) {
-  await env.DB.prepare('UPDATE planners SET refunded_cents = MAX(refunded_cents, ?) WHERE stripe_intent = ?').bind(refunded, intent).run();
-  await env.DB.prepare("UPDATE planners SET status = 'refunded', closed_at = ? WHERE stripe_intent = ? AND status = 'active' AND refunded_cents >= amount_cents").bind(new Date().toISOString(), intent).run();
+  const { results } = await env.DB.prepare('SELECT id, amount_cents FROM planners WHERE stripe_intent = ? ORDER BY kind DESC').bind(intent).all();
+  let left = Math.max(0, Number(refunded) || 0);
+  const full = left >= results.reduce((total, r) => total + r.amount_cents, 0);
+  for (const row of results) {
+    const part = Math.min(left, row.amount_cents); left -= part;
+    await env.DB.prepare('UPDATE planners SET refunded_cents = MAX(refunded_cents, ?) WHERE id = ?').bind(part, row.id).run();
+  }
+  if (full && results.length) await env.DB.prepare("UPDATE planners SET status = 'refunded', closed_at = ? WHERE stripe_intent = ? AND status = 'active'").bind(new Date().toISOString(), intent).run();
 }
 async function planOrder(request, env, url) {
   const form = new URLSearchParams(await request.text());
-  const email = planEmail(form.get('email'));
-  const fail = (error, status = 400) => payPage(planShop(env, { error, email }), status);
+  const email = planEmail(form.get('email')), offer = form.get('planner') || '';
+  const fail = (error, status = 400) => payPage(planShop(env, { error, email, offer }), status);
   if (form.get('site')) return fail('Votre commande n’a pas pu partir. Réessayez.');
+  if (!Object.hasOwn(PLAN_OFFERS, offer)) return fail('Choisissez votre planner.');
   if (!planEmailOk(email)) return fail('Indiquez une adresse email valide.');
   if (form.get('accord') !== 'oui') return fail('Cochez la case pour continuer.');
   if (!planCanBuy(env, email)) return fail('La vente n’est pas encore ouverte.', 403);
   const now = new Date();
   const ipHash = await sha256((request.headers.get('CF-Connecting-IP') || '') + '|' + now.toISOString().slice(0, 10));
-  const recent = await env.DB.prepare('SELECT COUNT(*) AS count FROM planners WHERE (ip_hash = ? OR email = ?) AND created_at > ?').bind(ipHash, email, new Date(now - 36e5).toISOString()).first();
+  const recent = await env.DB.prepare('SELECT COUNT(DISTINCT order_id) AS count FROM planners WHERE (ip_hash = ? OR email = ?) AND created_at > ?').bind(ipHash, email, new Date(now - 36e5).toISOString()).first();
   if (Number(recent?.count) >= 8) return fail('Trop d’essais. Réessayez dans une heure.', 429);
-  const id = crypto.randomUUID(), lang = chosenLanguage(request) || 'fr';
+  const id = crypto.randomUUID(), lang = chosenLanguage(request) || 'fr', name = PLAN_OFFERS[offer].name;
   try {
-    await env.DB.prepare('INSERT INTO planners (id, token, email, lang, livemode, amount_cents, ip_hash, waiver_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
-      .bind(id, payToken(), email, lang, payLivemode(env), PLAN_PRICE_CENTS, ipHash, now.toISOString(), now.toISOString()).run();
+    for (const [kind, cents] of Object.entries(PLAN_OFFERS[offer].plans)) {
+      await env.DB.prepare('INSERT INTO planners (id, order_id, kind, token, email, lang, livemode, amount_cents, ip_hash, waiver_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+        .bind(crypto.randomUUID(), id, kind, payToken(), email, lang, payLivemode(env), cents, ipHash, now.toISOString(), now.toISOString()).run();
+    }
     const metadata = { kind: 'planner', planner_id: id };
     const session = await stripeCall(env, 'POST', '/checkout/sessions', {
       mode: 'payment', locale: lang, customer_email: email, client_reference_id: id, payment_method_types: ['card'],
       expires_at: Math.floor(now / 1000) + 3600,
-      success_url: url.origin + '/boutique/merci?session={CHECKOUT_SESSION_ID}', cancel_url: url.origin + '/boutique#acheter',
-      line_items: [{ quantity: 1, price_data: { currency: 'eur', unit_amount: PLAN_PRICE_CENTS, product_data: { name: planTr(lang)('Planner de la dot'), description: 'Mon Nzonzi · ' + payRef(id) } } }],
-      payment_intent_data: { description: 'Mon Nzonzi · planner de la dot · ' + payRef(id), receipt_email: email, metadata },
+      success_url: url.origin + '/boutique/merci?session={CHECKOUT_SESSION_ID}', cancel_url: url.origin + '/boutique?planner=' + offer + '#acheter',
+      line_items: [{ quantity: 1, price_data: { currency: 'eur', unit_amount: planOfferCents(offer), product_data: { name: planTr(lang)(name), description: 'Mon Nzonzi · ' + payRef(id) } } }],
+      payment_intent_data: { description: `Mon Nzonzi · ${name} · ${payRef(id)}`, receipt_email: email, metadata },
       metadata,
     });
-    await env.DB.prepare('UPDATE planners SET stripe_session = ? WHERE id = ?').bind(session.id, id).run();
+    await env.DB.prepare('UPDATE planners SET stripe_session = ? WHERE order_id = ?').bind(session.id, id).run();
     return new Response(null, { status: 303, headers: { ...payHeaders, Location: session.url } });
   } catch {
-    await env.DB.prepare("DELETE FROM planners WHERE id = ? AND status = 'pending' AND stripe_session IS NULL").bind(id).run().catch(() => {});
+    await env.DB.prepare("DELETE FROM planners WHERE order_id = ? AND status = 'pending' AND stripe_session IS NULL").bind(id).run().catch(() => {});
     return fail('Le paiement est momentanément indisponible. Réessayez dans quelques minutes.', 502);
   }
 }
@@ -174,20 +211,26 @@ async function planLost(request, env, url, ctx) {
 async function planThanks(env, url, ctx) {
   const session = url.searchParams.get('session') || '';
   if (!/^cs_[A-Za-z0-9_]{5,200}$/.test(session)) return new Response(null, { status: 303, headers: { ...payHeaders, Location: '/boutique' } });
-  const load = () => env.DB.prepare('SELECT * FROM planners WHERE stripe_session = ?').bind(session).first();
-  let row = await load();
+  const load = async () => (await env.DB.prepare('SELECT * FROM planners WHERE stripe_session = ? ORDER BY kind DESC').bind(session).all()).results;
+  let rows = await load(), [row] = rows;
   if (row?.status === 'pending' && stripeMode(env)) {
     // Retour de Stripe : la session est vérifiée tout de suite, sans attendre le webhook.
-    try { const checked = await stripeCall(env, 'GET', '/checkout/sessions/' + encodeURIComponent(session)); if (await planMarkPaid(env, url.origin, checked, ctx)) row = await load(); } catch {}
+    try { const checked = await stripeCall(env, 'GET', '/checkout/sessions/' + encodeURIComponent(session)); if (await planMarkPaid(env, url.origin, checked, ctx)) [row] = rows = await load(); } catch {}
   }
   if (!row) return payPage(planNote('Achat introuvable', 'Nous ne retrouvons pas cet achat. Si votre carte a été débitée, écrivez-nous.', '/contact', 'Nous écrire'), 404);
-  if (row.status !== 'active') return payPage(planNote('Paiement en cours de vérification', 'Votre banque n’a pas encore confirmé. Le lien de votre planner partira par email dès la confirmation, en général en quelques minutes.', '/boutique', 'Retour à la boutique'));
+  const open = rows.filter(r => r.status === 'active');
+  if (row.status === 'pending') return payPage(planNote('Paiement en cours de vérification', 'Votre banque n’a pas encore confirmé. Le lien de votre planner partira par email dès la confirmation, en général en quelques minutes.', '/boutique', 'Retour à la boutique'));
   // Le bouton direct disparaît après 24 heures : ensuite, seul l'email donne le lien.
-  const fresh = Date.now() - Date.parse(row.paid_at) < PLAN_DAY;
-  return payPage(planNote('Merci, votre planner est prêt', 'Son lien personnel vient aussi de partir par email. Gardez cet email : il ouvre votre planner sur tous vos appareils.', fresh ? '/planner/' + row.token : '/boutique', fresh ? 'Ouvrir mon planner' : 'Retour à la boutique'));
+  const fresh = open.length && Date.now() - Date.parse(row.paid_at) < PLAN_DAY;
+  const links = fresh ? open.map(r => ['/planner/' + r.token, PLANS[r.kind].open]) : [['/boutique', 'Retour à la boutique']];
+  return payPage(rows.length > 1
+    ? planNote('Merci, vos planners sont prêts', 'Leurs liens personnels viennent aussi de partir par email. Gardez cet email : il ouvre vos planners sur tous vos appareils.', links)
+    : planNote('Merci, votre planner est prêt', 'Son lien personnel vient aussi de partir par email. Gardez cet email : il ouvre votre planner sur tous vos appareils.', links));
 }
-function planNote(title, text, href, label) {
-  return layout(title, `<main class="legal" id="main"><div class="shell"><p class="kicker">Boutique</p><h1>${title}</h1><p>${text}</p><p style="margin-top:22px"><a class="btn" href="${escapeHtml(href)}">${label}</a></p></div></main>`);
+// links : une adresse et son texte, ou une liste [adresse, texte].
+function planNote(title, text, links, label) {
+  const buttons = (Array.isArray(links) ? links : [[links, label]]).map(([href, name], i) => `<a class="btn${i ? ' secondary' : ''}" href="${escapeHtml(href)}">${name}</a>`).join('');
+  return layout(title, `<main class="legal" id="main"><div class="shell"><p class="kicker">Boutique</p><h1>${title}</h1><p>${text}</p><p style="margin-top:22px;display:flex;flex-wrap:wrap;gap:12px">${buttons}</p></div></main>`);
 }
 
 // ——— Pages publiques ———
@@ -210,49 +253,56 @@ const planShopCss = planBaseCss + `
 .shop-actions{display:flex;flex-wrap:wrap;gap:12px}
 .shop-phone{background:#fff;border:1px solid #E6D3C7;box-shadow:0 18px 40px #8C3D2018;border-radius:36px;padding:11px;width:min(320px,100%);margin-inline:auto;color:var(--ink)}.shop-phone>div{border-radius:26px;background:var(--card);overflow:hidden}.shop-phone header{background:var(--success);color:var(--ink);padding:20px 18px}.shop-phone header b{display:block;font-size:40px;font-weight:300;line-height:1}.shop-phone ul{padding:0 12px 14px}
 .shop h2{margin-bottom:24px}
-.shop-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px;margin:0;padding:0;list-style:none}.shop-grid li{background:var(--card);border:1px solid var(--line);border-radius:22px;padding:22px}.shop-grid li:first-child{grid-column:span 2;background:var(--success);border-color:transparent}.shop-grid p{margin-top:8px;color:var(--muted);font-weight:300}
+.shop-phones{display:flex;align-items:flex-start;gap:16px;justify-content:center}.shop-phones .shop-phone{margin:0;flex:0 1 250px;min-width:0}.shop-phones .second{margin-top:44px}.shop-phone.second header{background:#F5E6DC}
+.shop-two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}.shop-two article{display:flex;flex-direction:column}.shop-two h3,.shop-both h3{font-size:26px}.shop-two ul{margin:0 0 24px;padding:0;list-style:none}.shop-two li{border-top:1px solid #382D2020;padding:11px 0;font-weight:300}.shop-two li strong{font-weight:500}.shop-two .shop-price{margin:18px 0}.shop-two .shop-actions{margin-top:auto}.shop-two .homme{background:#F5E6DC;border-color:transparent}.shop-two .couple{background:var(--success);border-color:transparent}
+.shop-both{margin-top:18px;background:var(--card);border:1px solid var(--line);border-radius:24px;padding:clamp(20px,3vw,32px);display:flex;flex-wrap:wrap;gap:16px 32px;align-items:center;justify-content:space-between}.shop-both>div{flex:1 1 300px}.shop-both .shop-price{margin:0}
+.shop .shop-pick{grid-template-columns:minmax(0,1fr);border:0;margin:0;padding:0;display:grid;gap:8px;min-width:0}.shop-pick legend{font-weight:500;font-size:15px;margin-bottom:8px;padding:0}.shop-pick label{display:flex;gap:12px;align-items:center;min-height:52px;padding:8px 16px;border:1px solid var(--field-border);border-radius:14px;cursor:pointer}.shop-pick label:has(:checked){border-color:var(--bordeaux);background:#F5E6DC}.shop-pick span{flex:1}.shop-pick b{font-weight:500}.shop-pick input{width:20px;height:20px;accent-color:var(--bordeaux);margin:0;flex:none}
 .shop-buy{display:grid;grid-template-columns:1.1fr 1fr;gap:clamp(24px,4vw,56px);align-items:start}.shop-buy form,.shop-lost{display:grid;gap:16px}.shop-box{background:var(--card);border:1px solid var(--line);border-radius:24px;padding:clamp(20px,3vw,32px)}.shop-box h2{font-size:clamp(26px,3vw,36px)}.shop .check a{color:var(--bordeaux)}
 .shop-steps{margin:0;padding:0;list-style:none;display:grid;gap:18px}.shop-steps p{color:var(--muted);font-weight:300;margin-top:4px}
 .shop-lost{margin-top:28px;padding-top:22px;border-top:1px solid var(--line)}
 .shop-error{background:#F3E1D9;border-radius:12px;padding:12px 16px;font-weight:500}.shop-test{background:var(--blanc);padding:10px 0;font-size:14px;margin-bottom:16px}
 .shop-trap{position:absolute;left:-9999px}
-@media(max-width:820px){.shop-hero{width:100%;border-radius:0 0 28px 28px}.shop-hero .shell,.shop-buy{grid-template-columns:minmax(0,1fr)}.shop-grid{grid-template-columns:minmax(0,1fr)}.shop-grid li:first-child{grid-column:auto}.shop .btn{width:100%}}
+@media(max-width:820px){.shop-hero{width:100%;border-radius:0 0 28px 28px}.shop-hero .shell,.shop-buy{grid-template-columns:minmax(0,1fr)}.shop-two{grid-template-columns:minmax(0,1fr)}.shop-phones .second{display:none}.shop-phones .shop-phone{flex:0 1 320px}.shop .btn{width:100%}}
 `;
-function planShop(env, { error = '', lostError = '', email = '' } = {}) {
-  const open = plannerOpen(env), usable = Boolean(stripeMode(env)) && mailEnabled(env), count = planModel.length;
-  const demo = [['Costumes homme', 'taille 52 · par Jonathan', true], ['Super wax hollandais', '3 pièces · par Tante Bibiche', true], ['Vin de palme (nsamba)', '1 bidon de 5 L', false], ['Chèvre (ntaba)', 'par Oncle Didier', false]];
-  const inside = [
-    ['La liste de la dot, déjà commencée', `${count} articles courants écrits d’avance, côté papa et côté maman. Vous gardez ceux de votre liste, puis vous cochez chaque achat : qui s’en charge, la taille, le prix.`],
-    ['Vos tâches, au bon moment', 'De l’annonce aux oncles jusqu’à la dot emballée. Elles se placent toutes seules avant vos dates.'],
-    ['Le budget et les cotisations', 'Ce qui est prévu, payé, promis par la famille et déjà reçu.'],
-    ['Votre délégation', 'Qui vient avec vous, qui fait quoi, qui a confirmé.'],
-    ['Le guide de la dot', 'Les étapes, le jour de la dot, les questions à poser aux aînés, les mots à connaître.'],
+function planShop(env, { error = '', lostError = '', email = '', offer = '' } = {}) {
+  const open = plannerOpen(env), usable = Boolean(stripeMode(env)) && mailEnabled(env), count = planModel.length, chosen = Object.hasOwn(PLAN_OFFERS, offer) ? offer : 'homme';
+  const phone = (head, label, rows, extra = '') => `<div class="shop-phone${extra}"><div><header><b>${head}</b>${label}</header><ul class="pl-list">${rows.map(([n, d, on]) => `<li><span class="pl-tick" aria-pressed="${on}"><i><svg viewBox="0 0 16 16" fill="none" stroke-width="2.6"><path d="M2 8.5l4 4 8-9"/></svg></i></span><div><b>${n}</b><small>${d}</small></div></li>`).join('')}</ul></div></div>`;
+  const products = [
+    ['homme', 'Pour le futur marié, des fiançailles au jour de la dot.', '/boutique/essai', [
+      `<strong>La liste de la dot</strong> : ${count} articles courants déjà écrits, côté papa et côté maman. Vous suivez qui achète, la taille, le prix, et ce qui se donne en argent.`,
+      '<strong>Vos tâches</strong> : de l’annonce aux oncles jusqu’à la dot emballée.', '<strong>Votre délégation</strong> : qui vient, qui fait quoi, qui a confirmé.',
+      '<strong>Le budget</strong> : ce qui est prévu, payé, et les cotisations de la famille.', '<strong>Le guide de la dot</strong> : les étapes, les questions à poser aux aînés, les mots à connaître.']],
+    ['couple', 'Pour vous deux, de la mairie à la fin de la soirée.', '/boutique/essai/couple', [
+      '<strong>Les prestataires</strong> : devis à comparer, contrats, acomptes et prochains paiements.', '<strong>Le déroulé du jour J</strong> : un modèle heure par heure, à adapter et à envoyer à l’animateur et au DJ.',
+      '<strong>Les invités</strong> : comptés par famille, avec les réponses et les tables.', '<strong>Vos tâches, le cortège et le budget</strong> : qui fait quoi, mois par mois, avec les cotisations.',
+      '<strong>Le guide du mariage</strong> : la mairie, l’église, les contrats, la soirée congolaise.']],
   ];
   const steps = [
     ['Vous essayez', 'Sur un exemple, sans compte et sans payer.'],
     ['Vous achetez une seule fois', 'Un email suffit. Pas d’abonnement, pas de mot de passe.'],
-    ['Vous recevez votre lien', 'Il ouvre votre planner sur votre téléphone et sur votre ordinateur. Vous pouvez le partager avec un frère ou un oncle qui vous aide.'],
+    ['Vous recevez votre lien', 'Il ouvre votre planner sur votre téléphone et sur votre ordinateur. Vous pouvez le partager avec un proche qui vous aide.'],
     ['Rien ne se perd', 'Chaque changement est enregistré tout de suite. Une ligne effacée par erreur se retrouve pendant 30 jours.'],
   ];
-  return layout('Planner de la dot', `<style>${planShopCss}</style><main class="shop" id="main">
+  return layout('Planners de mariage congolais', `<style>${planShopCss}</style><main class="shop" id="main">
   ${open ? '' : '<div class="shop-test"><div class="shell">Page en test : la vente n’est pas ouverte au public.</div></div>'}
-  <div class="shop-hero">${PLAN_PATTERN}<div class="shell"><div><p class="kicker">Planner homme</p><h1>Préparez votre dot <strong>sans rien oublier</strong></h1>
-  <p class="lead">La liste, les achats, les dates, le budget et votre délégation, au même endroit. Des fiançailles au jour de la dot.</p>
-  <p class="shop-price"><strong>${planPrice()}</strong><span>en une fois</span></p>
-  <div class="shop-actions"><a class="btn" href="#acheter">Acheter le planner</a><a class="btn secondary" href="/boutique/essai">Essayer gratuitement</a></div></div>
-  <div class="shop-phone" aria-hidden="true"><div><header><b>J-62</b>La liste de la dot</header><ul class="pl-list">${demo.map(([n, d, on]) => `<li><span class="pl-tick" aria-pressed="${on}"><i><svg viewBox="0 0 16 16" fill="none" stroke-width="2.6"><path d="M2 8.5l4 4 8-9"/></svg></i></span><div><b>${n}</b><small>${d}</small></div></li>`).join('')}</ul></div></div></div></div>
-  <div class="shell"><section aria-labelledby="shop-inside"><h2 id="shop-inside">Ce qu’il y a <strong>dedans</strong></h2><ul class="shop-grid">${inside.map(([t, p]) => `<li><h3>${t}</h3><p>${p}</p></li>`).join('')}</ul></section>
-  <section class="shop-buy" id="acheter" aria-labelledby="shop-buy"><div class="shop-box"><h2 id="shop-buy">Acheter le planner</h2>
+  <div class="shop-hero">${PLAN_PATTERN}<div class="shell"><div><p class="kicker">Boutique</p><h1>Préparez votre mariage <strong>sans rien oublier</strong></h1>
+  <p class="lead">Deux planners en ligne pensés pour les mariages congolais : un pour la dot, un pour la mairie, l’église et la soirée.</p>
+  <div class="shop-actions"><a class="btn" href="#planners">Choisir mon planner</a></div></div>
+  <div class="shop-phones" aria-hidden="true">${phone('J-62', 'La liste de la dot', [['Costumes homme', 'taille 52 · par Jonathan', true], ['Super wax hollandais', '3 pièces · par Tante Bibiche', true], ['Vin de palme (nsamba)', '1 bidon de 5 L', false], ['Chèvre (ntaba)', 'En argent', false]])}${phone('J-200', 'Les prestataires', [['Salle', 'Contrat signé', true], ['Traiteur', 'Contrat signé', true], ['DJ', '2 à comparer', false], ['Photo', 'Devis demandé', false]], ' second')}</div></div></div>
+  <div class="shell"><section id="planners" aria-labelledby="shop-planners"><h2 id="shop-planners">Choisissez <strong>votre planner</strong></h2><div class="shop-two">${products.map(([key, text, demo, inside]) => `<article class="shop-box ${key}"><h3>${PLAN_OFFERS[key].name}</h3><p>${text}</p><p class="shop-price"><strong>${planPrice(key)}</strong><span>en une fois</span></p><ul>${inside.map(line => `<li>${line}</li>`).join('')}</ul><div class="shop-actions"><a class="btn" href="/boutique?planner=${key}#acheter">Acheter</a><a class="btn secondary" href="${demo}">Essayer gratuitement</a></div></article>`).join('')}</div>
+  <div class="shop-both"><div><h3>Les deux planners</h3><p>Chacun garde son propre lien : la liste de la dot reste entre vous et votre famille.</p></div><p class="shop-price"><strong>${planPrice('deux')}</strong><span>au lieu de ${payEuro(planOfferCents('homme') + planOfferCents('couple')).replace(/[,.]00/, '')}</span></p><a class="btn" href="/boutique?planner=deux#acheter">Acheter les deux</a></div></section>
+  <section class="shop-buy" id="acheter" aria-labelledby="shop-buy"><div class="shop-box"><h2 id="shop-buy">Acheter</h2>
   ${error ? `<p class="shop-error" role="alert" style="margin-bottom:16px">${error}</p>` : ''}${usable ? `<form method="post" action="/boutique#acheter">
+  <fieldset class="shop-pick"><legend>Votre planner</legend>${Object.entries(PLAN_OFFERS).map(([key, o]) => `<label for="offre-${key}"><input type="radio" id="offre-${key}" name="planner" value="${key}"${key === chosen ? ' checked' : ''} required><span>${o.name}</span><b>${planPrice(key)}</b></label>`).join('')}</fieldset>
   <label class="field" for="shop-email"><span>Votre email, pour recevoir votre lien</span><input id="shop-email" name="email" type="email" autocomplete="email" required maxlength="200" placeholder="vous@exemple.fr" value="${escapeHtml(email)}"></label>
   <label class="shop-trap" aria-hidden="true">Site<input name="site" tabindex="-1" autocomplete="off"></label>
   <label class="check" for="shop-ok"><input type="checkbox" id="shop-ok" name="accord" value="oui" required><span>Je veux y accéder tout de suite et je renonce à mon droit de rétractation de 14 jours. J’accepte les <a href="/cgu#planner">conditions de vente</a>.</span></label>
-  <button class="btn" type="submit">Commander et payer ${planPrice()}</button>
+  <button class="btn" type="submit">Commander et payer</button>
   <p class="muted">Paiement par carte sur la page sécurisée de Stripe. Mon Nzonzi ne voit jamais votre numéro de carte.</p></form>` : '<p>Le paiement est momentanément indisponible. Revenez un peu plus tard.</p>'}
-  <form class="shop-lost" id="lien" method="post" action="/boutique/lien"><h3>Vous avez déjà le planner ?</h3>${lostError ? `<p class="shop-error" role="alert">${lostError}</p>` : ''}<label class="field" for="lost-email"><span>Votre email d’achat</span><input id="lost-email" name="email" type="email" autocomplete="email" required maxlength="200"></label><button class="btn secondary" type="submit">Recevoir mon lien</button></form></div>
+  <form class="shop-lost" id="lien" method="post" action="/boutique/lien"><h3>Vous avez déjà un planner ?</h3>${lostError ? `<p class="shop-error" role="alert">${lostError}</p>` : ''}<label class="field" for="lost-email"><span>Votre email d’achat</span><input id="lost-email" name="email" type="email" autocomplete="email" required maxlength="200"></label><button class="btn secondary" type="submit">Recevoir mon lien</button></form></div>
   <div><h2>Comment <strong>ça marche</strong></h2><ol class="shop-steps">${steps.map(([t, p]) => `<li><h3>${t}</h3><p>${p}</p></li>`).join('')}</ol></div></section>
   <section class="shop-box"><h3>Et gratuitement sur Mon Nzonzi</h3><p style="margin:8px 0 18px">Trouvez un nzonzi vérifié pour parler au nom de votre famille, et envoyez-lui votre demande.</p><a class="btn secondary" href="/#nzonzi">Voir les nzonzi</a></section></div></main>`,
-  { seo: open ? { fullTitle: 'Planner de la dot : liste, achats, budget · Mon Nzonzi', path: '/boutique', description: 'Préparez vos fiançailles et votre dot congolaise : liste de la dot à cocher, tâches, budget, cotisations et guide. Essai gratuit, paiement unique.' } : null });
+  { seo: open ? { fullTitle: 'Planner de mariage congolais : dot, église, soirée · Mon Nzonzi', path: '/boutique', description: 'Préparez votre dot et votre mariage congolais : liste de la dot, prestataires, déroulé du jour J, invités, budget et guide. Essai gratuit, paiement unique.' } : null });
 }
 
 // ——— Page du planner (achat ou exemple) ———
@@ -273,7 +323,7 @@ const planAppCss = planBaseCss + `
 .pl-two{display:grid;gap:18px;grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr));align-items:start}
 .pl-hd{display:flex;justify-content:space-between;gap:10px;align-items:baseline;flex-wrap:wrap}.pl-hd span{color:var(--muted);font-size:15px}
 .pl-edit{border:0;background:none;color:inherit;font:inherit;cursor:pointer;text-align:right;min-height:44px;padding:4px 0 4px 8px;white-space:nowrap}.pl-edit small{text-decoration:underline;text-underline-offset:3px}
-.pl-steps{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.pl-steps button{border:0;text-align:left;border-radius:16px;padding:16px;background:var(--blanc);color:var(--ink);font:inherit;cursor:pointer}.pl-steps b,.pl-steps span{display:block}.pl-steps b{font-weight:500}.pl-steps .next{background:#F5E6DC;box-shadow:inset 0 0 0 1.5px var(--bordeaux)}
+.pl-steps{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.pl-steps.three{grid-template-columns:repeat(3,minmax(0,1fr))}.pl-list li.run{grid-template-columns:52px minmax(0,1fr) auto}.pl-list time{font-weight:500}.pl-tel{display:inline-block;padding:8px 0;color:var(--bordeaux)}.pl-steps button{border:0;text-align:left;border-radius:16px;padding:16px;background:var(--blanc);color:var(--ink);font:inherit;cursor:pointer}.pl-steps b,.pl-steps span{display:block}.pl-steps b{font-weight:500}.pl-steps .next{background:#F5E6DC;box-shadow:inset 0 0 0 1.5px var(--bordeaux)}
 .pl-start{background:var(--success);border-color:transparent}.pl-start ol{margin:12px 0 0;padding:0;list-style:none}.pl-start li{display:flex;flex-wrap:wrap;gap:10px 20px;align-items:center;justify-content:space-between;padding:14px 0;border-top:1px solid #382D2026}.pl-start li>div{flex:1 1 240px}.pl-start b{font-weight:500}.pl-start li.ok b::after{content:' ✓';color:var(--olive)}
 .pl details{border-top:1px solid var(--line)}.pl details:first-child{border:0}.pl summary{cursor:pointer;font-size:19px;font-weight:500;padding:14px 0}.pl details>div{padding-bottom:18px;max-width:68ch}.pl details ol,.pl details ul{margin:8px 0;padding-left:22px}.pl details li{margin:6px 0}.pl details p{margin:8px 0}.pl-locked{display:flex;flex-wrap:wrap;gap:2px 14px;justify-content:space-between;border-top:1px solid var(--line);padding:14px 0;font-size:19px;font-weight:500;color:var(--muted)}.pl-locked small{font-weight:400;font-size:15px}
 .pl-dialog{border:0;border-radius:22px;background:var(--card);color:var(--ink);width:min(500px,calc(100vw - 24px));max-height:calc(100dvh - 24px);padding:22px}.pl-dialog::backdrop{background:#382D2066}.pl-dialog form{display:grid;gap:14px}.pl-dialog h2{font-size:28px;font-weight:500}.pl-dialog h3{font-size:18px;margin-top:8px}.pl-dialog .check{font-size:16px}.pl-dialog .check small{color:var(--muted)}.pl-pair{display:grid;grid-template-columns:1fr 1fr;gap:12px;align-items:end}.pl-stick{position:sticky;bottom:-22px;background:var(--card);padding:12px 0 22px;margin-bottom:-22px;border-top:1px solid var(--line)}.pl-error{color:var(--bordeaux-dark);font-weight:500}.pl-error:empty{display:none}
@@ -282,40 +332,41 @@ const planAppCss = planBaseCss + `
 @media(max-width:720px){.pl .shell{width:calc(100% - 32px)}.pl-card{padding:16px}.pl-hero .shell{padding:20px 0 22px}}
 @media print{.lang-switch,.site-header,footer,.pl-nav,.pl-save,.pl-demo,.pl .btn,.pl-edit small,.pl-chip,#plan-toast{display:none!important}.pl-hero{background:none;color:#000}.pl-pattern{display:none}.pl-card{break-inside:avoid}}
 `;
-function planPageHtml({ lang, row = null, content }) {
-  const tr = planTr(lang), demo = !row, words = plannerDictionary(lang);
+function planPageHtml({ lang, kind, row = null, content }) {
+  const tr = planTr(lang), demo = !row, couple = kind === 'couple', chaptersOf = couple ? planCoupleGuide : planGuide, words = plannerDictionary(lang);
   // Les phrases du guide complet ne sont pas envoyées avec l'exemple.
-  const guide = new Set(planGuidePhrases(planGuide));
+  const guide = new Set([...planGuidePhrases(planGuide), ...planGuidePhrases(planCoupleGuide)]);
   const data = {
-    demo, id: row?.id || 'exemple', api: row ? `/planner/${row.token}/api` : '', copy: row ? `/planner/${row.token}/copie.csv` : '', locale: PLAN_LOCALES[lang] || PLAN_LOCALES.fr,
-    groups: planGroups, model: planModel.map(({ g, n, q, off, m }) => ({ g, n, q, off, m })), words: Object.fromEntries(Object.entries(words).filter(([key]) => !guide.has(key))), ...content,
+    demo, kind, id: row?.id || 'exemple', api: row ? `/planner/${row.token}/api` : '', copy: row ? `/planner/${row.token}/copie.csv` : '', locale: PLAN_LOCALES[lang] || PLAN_LOCALES.fr,
+    ...(couple ? { trades: planTrades, moments: planMoments, run: planRun } : { groups: planGroups, model: planModel.map(({ g, n, q, off, m }) => ({ g, n, q, off, m })) }), words: Object.fromEntries(Object.entries(words).filter(([key]) => !guide.has(key))), ...content,
   };
   const block = ([kind, body]) => kind === 'p' ? `<p>${tr(body)}</p>` : `<${kind}>${body.map(line => `<li>${tr(line)}</li>`).join('')}</${kind}>`;
-  const chapters = planGuide.map(([title, blocks], i) => demo && i ? `<p class="pl-locked"><span>${tr(title)}</span><small>${tr('Dans la version complète')}</small></p>` : `<details${i ? '' : ' open'}><summary>${tr(title)}</summary><div>${blocks.map(block).join('')}</div></details>`).join('');
-  return layout('Planner de la dot', `<style>${planAppCss}</style><main class="pl" id="main">
-  ${demo ? `<div class="pl-demo"><div class="shell"><span>${tr('Exemple avec une famille fictive. Touchez à tout : rien n’est gardé.')}</span><a class="btn" href="/boutique#acheter">${tr('Acheter le planner')}</a></div></div>` : ''}
-  <div class="pl-hero">${PLAN_PATTERN}<div class="shell"><div><h1>${tr('Ma dot')}</h1><p id="plan-next"></p></div><output id="plan-count"></output></div></div>
+  const chapters = chaptersOf.map(([title, blocks], i) => demo && i ? `<p class="pl-locked"><span>${tr(title)}</span><small>${tr('Dans la version complète')}</small></p>` : `<details${i ? '' : ' open'}><summary>${tr(title)}</summary><div>${blocks.map(block).join('')}</div></details>`).join('');
+  return layout(PLANS[kind].name, `<style>${planAppCss}</style><main class="pl" id="main">
+  ${demo ? `<div class="pl-demo"><div class="shell"><span>${tr('Exemple avec une famille fictive. Touchez à tout : rien n’est gardé.')}</span><a class="btn" href="/boutique?planner=${kind}#acheter">${tr('Acheter le planner')}</a></div></div>` : ''}
+  <div class="pl-hero">${PLAN_PATTERN}<div class="shell"><div><h1 id="plan-title">${couple ? tr('Notre mariage') : tr('Ma dot')}</h1><p id="plan-next"></p></div><output id="plan-count"></output></div></div>
   <nav class="pl-nav" aria-label="${escapeHtml(tr('Rubriques du planner'))}"><div class="shell" id="plan-tabs"></div></nav>
   <div class="shell">${demo ? '' : '<p class="pl-save" role="status"><span data-save></span></p>'}<div id="plan-view"></div>
-  <div id="plan-guide" hidden><div class="pl-top"><div><h2>${tr('Le guide de la dot')}</h2><p>${tr('L’essentiel pour comprendre et bien préparer. Chaque famille a ses usages : en cas de doute, ce sont vos aînés qui ont raison.')}</p></div></div><div class="pl-card">${chapters}</div></div></div>
+  <div id="plan-guide" hidden><div class="pl-top"><div><h2>${couple ? tr('Le guide du mariage') : tr('Le guide de la dot')}</h2><p>${couple ? tr('De la mairie à la fin de la soirée. Les usages changent selon les familles, les pays et les églises : vérifiez toujours auprès d’eux.') : tr('L’essentiel pour comprendre et bien préparer. Chaque famille a ses usages : en cas de doute, ce sont vos aînés qui ont raison.')}</p></div></div><div class="pl-card">${chapters}</div></div></div>
   </main><dialog class="pl-dialog" id="plan-dialog" aria-labelledby="plan-dialog-title"><form id="plan-form" method="dialog"></form></dialog><div id="plan-toast" role="status" hidden></div>
   <script type="application/json" id="plan-data" data-i18n="off">${JSON.stringify(data).replace(/</g, '\\u003c')}</script><script data-i18n="off">${PLAN_CLIENT}</script>`);
 }
-function planDemo(request) {
-  const lang = chosenLanguage(request) || 'fr', day = n => new Date(Date.now() + n * PLAN_DAY).toISOString().slice(0, 10);
-  return payPage(planPageHtml({ lang, content: { items: planDemoItems(planTr(lang)), trash: [], dates: { fian: day(40), dot: day(110) } } }));
+function planDemo(request, kind) {
+  const lang = chosenLanguage(request) || 'fr', tr = planTr(lang), day = n => new Date(Date.now() + n * PLAN_DAY).toISOString().slice(0, 10);
+  const content = kind === 'couple' ? { items: planCoupleDemo(tr, day), dates: { mairie: day(200), eglise: day(200), soiree: day(200) }, names: tr('Merveille et Jonathan') } : { items: planDemoItems(tr), dates: { fian: day(40), dot: day(110) }, names: '' };
+  return payPage(planPageHtml({ lang, kind, content: { ...content, trash: [] } }));
 }
 
-// /boutique, /boutique/essai, /boutique/merci, /boutique/lien
+// /boutique, /boutique/essai, /boutique/essai/couple, /boutique/merci, /boutique/lien
 export async function shopRoute(request, env, url, ctx) {
   const path = url.pathname.replace(/\/+$/, ''), read = ['GET', 'HEAD'].includes(request.method);
-  if (!env.DB || !['/boutique', '/boutique/essai', '/boutique/merci', '/boutique/lien'].includes(path)) return null;
+  if (!env.DB || !['/boutique', '/boutique/essai', '/boutique/essai/couple', '/boutique/merci', '/boutique/lien'].includes(path)) return null;
   // Retour de paiement et lien perdu : toujours possibles, même si la vente est refermée ensuite.
   if (path === '/boutique/merci' && request.method === 'GET') return planThanks(env, url, ctx);
   if (!plannerVisible(env) && path !== '/boutique/lien') return null;
   if (read) {
     if (path === '/boutique/lien') return new Response(null, { status: 303, headers: { ...payHeaders, Location: '/boutique#lien' } });
-    const response = path === '/boutique/essai' ? planDemo(request) : payPage(planShop(env));
+    const response = path.startsWith('/boutique/essai') ? planDemo(request, path.endsWith('/couple') ? 'couple' : 'homme') : payPage(planShop(env, { offer: url.searchParams.get('planner') || '' }));
     if (path === '/boutique' && plannerOpen(env)) response.headers.set('X-Robots-Tag', catalogHeaders['X-Robots-Tag']);
     return request.method === 'HEAD' ? new Response(null, response) : response;
   }
@@ -338,7 +389,7 @@ export async function plannerRoute(request, env, url) {
   if (api) return planApi(request, env, url, row);
   if (request.method !== 'GET') return new Response(null, { status: request.method === 'HEAD' ? 200 : 405, headers: payHeaders });
   if (match[2]) return planCopy(env, row, chosenLanguage(request) || 'fr');
-  return payPage(planPageHtml({ lang: chosenLanguage(request) || 'fr', row, content: { ...await planItems(env, row.id), dates: { fian: row.date_fian, dot: row.date_dot } } }));
+  return payPage(planPageHtml({ lang: chosenLanguage(request) || 'fr', kind: row.kind, row, content: await planContent(env, row) }));
 }
 async function planApi(request, env, url, row) {
   // Dernière visite, notée une fois par jour : c'est elle qui repousse la suppression.
@@ -347,7 +398,7 @@ async function planApi(request, env, url, row) {
   try {
     if (request.method === 'GET') {
       await seen();
-      return payJson({ ...await planItems(env, row.id), dates: { fian: row.date_fian, dot: row.date_dot } });
+      return payJson(await planContent(env, row));
     }
     const { input, error } = await payReadJson(request, url, 300000);
     if (error) return error;
@@ -367,13 +418,13 @@ async function planApi(request, env, url, row) {
     const known = full ? new Set((await env.DB.prepare('SELECT id FROM planner_items WHERE planner_id = ?').bind(row.id).all()).results.map(r => r.id)) : null;
     for (const op of input.ops) {
       if (op?.op === 'dates') {
-        const fian = planDate(op.fian), dot = planDate(op.dot);
-        if (fian === null || dot === null) refused.push('dates');
-        else await env.DB.prepare('UPDATE planners SET date_fian = ?, date_dot = ? WHERE id = ?').bind(fian, dot, row.id).run();
+        const dates = Object.fromEntries(PLANS[row.kind].events.map(k => [k, planDate(op.dates?.[k] ?? '')])), names = op.names ?? '';
+        if (Object.values(dates).includes(null) || typeof names !== 'string' || names.length > 80) refused.push('dates');
+        else await env.DB.prepare('UPDATE planners SET dates = ?, last_date = ?, names = ? WHERE id = ?').bind(JSON.stringify(dates), Object.values(dates).sort().at(-1), names.trim(), row.id).run();
         continue;
       }
-      const valid = ['save', 'delete'].includes(op?.op) && typeof op.id === 'string' && /^[a-z0-9-]{4,40}$/.test(op.id) && PLAN_LISTS.includes(op.l) && (!known || known.has(op.id));
-      const d = valid && planClean(op.l, op.d);
+      const valid = ['save', 'delete'].includes(op?.op) && typeof op.id === 'string' && /^[a-z0-9-]{4,40}$/.test(op.id) && PLANS[row.kind].lists.includes(op.l) && (!known || known.has(op.id));
+      const d = valid && planClean(row.kind, op.l, op.d);
       if (d) rows.push({ id: op.id, l: op.l, d, deleted: op.op === 'delete' ? now : null }); else refused.push(String(op?.id || '').slice(0, 40));
     }
     await planWrite(env, row.id, rows, now);
@@ -387,18 +438,23 @@ async function planApi(request, env, url, row) {
 async function planCopy(env, row, lang) {
   const tr = planTr(lang), { items } = await planItems(env, row.id), of = l => items.filter(x => x.l === l);
   const cell = value => { let v = typeof value === 'number' ? (lang === 'en' ? String(value) : String(value).replace('.', ',')) : String(value ?? ''); if (/^[=+\-@\t\r]/.test(v)) v = "'" + v; return /[";\n\r]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
-  const state = { todo: 'À acheter', ok: 'Acheté', given: 'Remis' }, money = { todo: 'À préparer', ok: 'Prêt', given: 'Remis' }, step = { fian: 'Fiançailles', dot: 'Dot' };
-  const when = x => { const base = x.c === 'fian' ? row.date_fian : row.date_dot; return base && x.o != null ? new Date(Date.parse(base + 'T12:00:00Z') - x.o * PLAN_DAY).toISOString().slice(0, 10) : ''; };
+  const state = { todo: 'À acheter', ok: 'Acheté', given: 'Remis' }, money = { todo: 'À préparer', ok: 'Prêt', given: 'Remis' }, step = { fian: 'Fiançailles', dot: 'Dot', mairie: 'Mairie', eglise: 'Église', soiree: 'Soirée' };
+  const dates = planDates(row), couple = row.kind === 'couple', who = { couple: 'Les deux', lui: 'Lui', elle: 'Elle' }, booking = { idee: 'À contacter', devis: 'Devis demandé', ok: 'Réservé' }, side = { elle: 'Côté de la mariée', lui: 'Côté du marié', couple: 'Invités du couple' }, reply = { attente: 'En attente', oui: 'Confirmé', non: 'Ne vient pas' };
+  const when = x => { const base = dates[x.c]; return base && x.o != null ? new Date(Date.parse(base + 'T12:00:00Z') - x.o * PLAN_DAY).toISOString().slice(0, 10) : ''; };
   const table = (title, head, rows) => [[tr(title)], head.map(tr), ...rows, []];
   const lines = [
-    ...table('Mes dates', ['Étape', 'Date'], [[tr('Fiançailles'), row.date_fian], [tr('Dot'), row.date_dot]]),
-    ...table('La liste de la dot', ['Partie', 'Article', 'Quantité', 'Taille, pointure', 'Qui s’en charge', 'Prix prévu (€)', 'Prix payé (€)', 'En argent', 'Où en est-on', 'À discuter'], of('dot').map(x => [tr(planGroups[x.g]), x.n, x.q, x.z, x.w, x.e, x.p, x.m ? tr('Oui') : '', tr((x.m ? money : state)[x.s]), x.x ? tr('Oui') : ''])),
-    ...table('Mes tâches', ['Étape', 'Tâche', 'À faire avant le', 'Fait'], of('tasks').map(x => [tr(step[x.c]), x.n, when(x), x.k ? tr('Oui') : ''])),
-    ...table('Ma délégation', ['Nom', 'Son rôle', 'Confirmé'], of('team').map(x => [x.n, x.f, x.k ? tr('Oui') : ''])),
+    ...table('Mes dates', ['Étape', 'Date'], Object.entries(dates).map(([k, v]) => [tr(step[k]), v])),
+    ...(couple ? [
+      ...table('Les prestataires', ['Métier', 'Nom', 'Téléphone', 'Où en est-on', 'Contrat signé', 'Prix total (€)', 'Déjà payé (€)', 'Solde à payer avant le', 'Heure d’arrivée'], of('pro').map(x => [tr(x.j), x.n, x.t, tr(booking[x.s]), x.g ? tr('Oui') : '', x.e, x.p, x.d, x.h])),
+      ...table('Le déroulé du jour J', ['Partie', 'Heure', 'Moment', 'Qui s’en occupe'], Object.keys(planMoments).flatMap(g => of('run').filter(x => x.g === g).sort((a, b) => ((a.h < '06' ? '2' : '1') + a.h).localeCompare((b.h < '06' ? '2' : '1') + b.h))).map(x => [tr(planMoments[x.g]), x.h, x.n, x.w])),
+      ...table('Les invités', ['Côté', 'Nom du groupe ou de la famille', 'Personnes', 'Réponse', 'Tables'], of('inv').map(x => [tr(side[x.s]), x.n, x.nb, tr(reply[x.r]), x.tb])),
+    ] : table('La liste de la dot', ['Partie', 'Article', 'Quantité', 'Taille, pointure', 'Qui s’en charge', 'Prix prévu (€)', 'Prix payé (€)', 'En argent', 'Où en est-on', 'À discuter'], of('dot').map(x => [tr(planGroups[x.g]), x.n, x.q, x.z, x.w, x.e, x.p, x.m ? tr('Oui') : '', tr((x.m ? money : state)[x.s]), x.x ? tr('Oui') : '']))),
+    ...table('Mes tâches', ['Étape', 'Tâche', 'À faire avant le', 'Fait', ...(couple ? ['Pour qui'] : [])], of('tasks').map(x => [tr(step[x.c]), x.n, when(x), x.k ? tr('Oui') : '', ...(couple ? [tr(who[x.w])] : [])])),
+    ...table(couple ? 'Le cortège et les rôles' : 'Ma délégation', ['Nom', 'Son rôle', 'Confirmé'], of('team').map(x => [x.n, x.f, x.k ? tr('Oui') : ''])),
     ...table('Dépenses', ['Dépense', 'Prévu (€)', 'Déjà payé (€)'], of('bud').map(x => [x.n, x.e, x.p])),
     ...table('Cotisations de la famille', ['De la part de', 'Montant (€)', 'Reçu'], of('cot').map(x => [x.n, x.a, x.k ? tr('Oui') : ''])),
   ];
-  return new Response('\ufeff' + lines.map(r => r.map(cell).join(';')).join('\r\n'), { headers: { ...payHeaders, 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': 'attachment; filename="mon-planner-dot.csv"' } });
+  return new Response('\ufeff' + lines.map(r => r.map(cell).join(';')).join('\r\n'), { headers: { ...payHeaders, 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="planner-${row.kind}.csv"` } });
 }
 
 // ——— Tâche quotidienne ———
@@ -407,14 +463,14 @@ export async function planCron(env, origin = SITE_ORIGIN, now = Date.now()) {
   const done = { mails: 0, bin: 0, warned: 0, erased: 0 };
   if (!env?.DB) return done;
   const ago = days => new Date(now - days * PLAN_DAY).toISOString();
-  const { results: unsent } = await env.DB.prepare("SELECT * FROM planners WHERE status = 'active' AND mail_at IS NULL LIMIT 50").bind().all();
-  for (const row of unsent) if (await planSendReady(env, row, origin)) done.mails++;
+  const { results: unsent } = await env.DB.prepare("SELECT * FROM planners WHERE status = 'active' AND mail_at IS NULL ORDER BY order_id, kind DESC LIMIT 50").bind().all();
+  for (const id of new Set(unsent.map(r => r.order_id))) if (await planSendReady(env, unsent.filter(r => r.order_id === id), origin)) done.mails++;
   await env.DB.prepare("DELETE FROM planners WHERE status = 'pending' AND created_at < ?").bind(ago(7)).run();
   done.bin = payChanges(await env.DB.prepare('DELETE FROM planner_items WHERE deleted_at < ?').bind(ago(PLAN_BIN_DAYS)).run());
   const { results: refunded } = await env.DB.prepare("SELECT id FROM planners WHERE status = 'refunded' AND closed_at < ? AND email != '' LIMIT 50").bind(ago(30)).all();
   for (const row of refunded) await planErase(env, row.id, 'refunded');
   const limit = ago(PLAN_KEEP_DAYS - PLAN_WARN_DAYS), day = limit.slice(0, 10);
-  const { results: old } = await env.DB.prepare("SELECT * FROM planners WHERE status = 'active' AND paid_at < ? AND COALESCE(seen_at, paid_at) < ? AND date_dot < ? AND date_fian < ? LIMIT 50").bind(limit, limit, day, day).all();
+  const { results: old } = await env.DB.prepare("SELECT * FROM planners WHERE status = 'active' AND paid_at < ? AND COALESCE(seen_at, paid_at) < ? AND last_date < ? LIMIT 50").bind(limit, limit, day).all();
   for (const row of old) {
     if (!row.warned_at) {
       if (await sendMail(env, planWarnMail(row, origin))) { await env.DB.prepare('UPDATE planners SET warned_at = ? WHERE id = ?').bind(new Date(now).toISOString(), row.id).run(); done.warned++; }
@@ -430,10 +486,10 @@ export async function adminPlannerApi(request, env, url) {
   try {
     if (request.method === 'GET') {
       const { results } = await env.DB.prepare("SELECT * FROM planners WHERE status != 'pending' AND (gift = 1 OR livemode = ?) ORDER BY paid_at DESC LIMIT 300").bind(payLivemode(env)).all();
-      const { results: totals } = await env.DB.prepare("SELECT substr(paid_at, 1, 7) AS month, COUNT(*) AS sales, SUM(amount_cents - refunded_cents) AS cents FROM planners WHERE status != 'pending' AND gift = 0 AND livemode = ? GROUP BY month ORDER BY month DESC").bind(payLivemode(env)).all();
+      const { results: totals } = await env.DB.prepare("SELECT substr(paid_at, 1, 7) AS month, COUNT(DISTINCT order_id) AS sales, SUM(amount_cents - refunded_cents) AS cents FROM planners WHERE status != 'pending' AND gift = 0 AND livemode = ? GROUP BY month ORDER BY month DESC").bind(payLivemode(env)).all();
       return payJson({
-        open: plannerOpen(env), test: !plannerOpen(env) && plannerVisible(env), live: stripeMode(env) === 'live', price: PLAN_PRICE_CENTS, months: totals.map(m => ({ month: m.month, sales: Number(m.sales), cents: Number(m.cents) })),
-        planners: results.map(r => ({ id: r.id, ref: payRef(r.id), email: r.email, gift: Boolean(r.gift), status: r.status, amount: r.amount_cents, refunded: r.refunded_cents, intent: r.stripe_intent, paidAt: r.paid_at, mailed: Boolean(r.mail_at), seenAt: r.seen_at })),
+        open: plannerOpen(env), test: !plannerOpen(env) && plannerVisible(env), live: stripeMode(env) === 'live', months: totals.map(m => ({ month: m.month, sales: Number(m.sales), cents: Number(m.cents) })),
+        planners: results.map(r => ({ id: r.id, name: PLANS[r.kind].name, ref: payRef(r.order_id), email: r.email, gift: Boolean(r.gift), status: r.status, amount: r.amount_cents, refunded: r.refunded_cents, intent: r.stripe_intent, paidAt: r.paid_at, mailed: Boolean(r.mail_at), seenAt: r.seen_at })),
       });
     }
     const { input, error } = await payReadJson(request, url);
@@ -441,24 +497,24 @@ export async function adminPlannerApi(request, env, url) {
     if (input.action === 'offrir') {
       const email = planEmail(input.email);
       if (!planEmailOk(email)) return payJson({ error: 'Adresse email invalide.' }, 400);
-      const now = new Date().toISOString();
-      const row = { id: crypto.randomUUID(), token: payToken(), email, lang: 'fr', gift: 1, livemode: payLivemode(env), amount_cents: 0 };
-      await env.DB.prepare('INSERT INTO planners (id, token, email, lang, gift, livemode, amount_cents, created_at) VALUES (?, ?, ?, ?, 1, ?, 0, ?)').bind(row.id, row.token, email, row.lang, row.livemode, now).run();
-      return payJson({ sent: await planSendReady(env, await planOpen(env, row), url.origin) });
+      if (!Object.hasOwn(PLANS, input.kind || '')) return payJson({ error: 'Choisissez le planner à offrir.' }, 400);
+      const id = crypto.randomUUID();
+      await env.DB.prepare("INSERT INTO planners (id, order_id, kind, token, email, lang, gift, livemode, amount_cents, created_at) VALUES (?, ?, ?, ?, ?, 'fr', 1, ?, 0, ?)").bind(id, id, input.kind, payToken(), email, payLivemode(env), new Date().toISOString()).run();
+      return payJson({ sent: await planSendReady(env, await planOpen(env, id), url.origin) });
     }
     if (input.action === 'renvoyer' && typeof input.id === 'string') {
       const row = await env.DB.prepare("SELECT * FROM planners WHERE id = ? AND status = 'active'").bind(input.id).first();
       if (!row) return payJson({ error: 'Planner introuvable.' }, 404);
-      return payJson({ sent: row.mail_at ? await sendMail(env, planAgainMail(row, url.origin)) : await planSendReady(env, row, url.origin) });
+      return payJson({ sent: row.mail_at ? await sendMail(env, planAgainMail(row, url.origin)) : await planSendReady(env, [row], url.origin) });
     }
     return payJson({ error: 'Requête invalide.' }, 400);
   } catch { return payJson({ error: 'Action impossible pour le moment. Réessayez.' }, 503); }
 }
 export function adminPlannerSection() {
-  return `<section aria-labelledby="planner-title" class="admin-first"><h2 id="planner-title">Planner de la dot</h2>
+  return `<section aria-labelledby="planner-title" class="admin-first"><h2 id="planner-title">Planners</h2>
   <p id="planner-mode" class="muted" role="status">Chargement…</p>
   <div class="kpi-group"><div id="planner-kpis" class="kpi-row"></div></div>
-  <form id="planner-gift" class="admin-actions" style="align-items:end;margin:18px 0"><label class="field" style="flex:1 1 240px;max-width:360px"><span>Offrir un planner (pour essayer, ou pour un nzonzi qui relit)</span><input type="email" name="email" required maxlength="200" placeholder="email@exemple.fr" style="width:100%"></label><button class="btn" type="submit">Envoyer le lien</button></form>
+  <form id="planner-gift" class="admin-actions" style="align-items:end;margin:18px 0"><label class="field" style="flex:1 1 240px;max-width:360px"><span>Offrir un planner (pour essayer, ou pour un nzonzi qui relit)</span><input type="email" name="email" required maxlength="200" placeholder="email@exemple.fr" style="width:100%"></label><label class="field" style="flex:0 1 200px"><span>Lequel</span><select name="kind" style="width:100%"><option value="homme">Planner homme</option><option value="couple">Planner couple</option></select></label><button class="btn" type="submit">Envoyer le lien</button></form>
   <div id="list-planners" class="admin-list"></div></section>
   <script>
   (() => {
@@ -472,21 +528,21 @@ export function adminPlannerSection() {
       const r = await fetch('/api/admin/boutique').catch(() => null);
       if (!r || !r.ok) { mode.textContent = 'Ventes indisponibles pour le moment.'; return; }
       const d = await r.json();
-      mode.textContent = (d.open ? 'La vente est ouverte à tous, à ' + eur(d.price) + '.' : d.test ? 'Page en test : seules vos adresses de test peuvent acheter.' : 'La vente est fermée : la boutique n’est pas visible sur le site.') + (d.live ? '' : ' Stripe est en mode test ou coupé.');
+      mode.textContent = (d.open ? 'La vente est ouverte à tous.' : d.test ? 'Page en test : seules vos adresses de test peuvent acheter.' : 'La vente est fermée : la boutique n’est pas visible sur le site.') + (d.live ? '' : ' Stripe est en mode test ou coupé.');
       const sales = d.months.reduce((t, m) => t + m.sales, 0), now = new Date().toISOString().slice(0, 7), month = d.months.find(m => m.month === now) || { sales: 0, cents: 0 };
       document.getElementById('planner-kpis').replaceChildren(...[[String(month.sales), 'ventes ce mois-ci'], [eur(month.cents), 'encaissés ce mois-ci, avant frais Stripe'], [String(sales), 'ventes en tout'], [eur(d.months.reduce((t, m) => t + m.cents, 0)), 'encaissés en tout, avant frais Stripe']].map(([v, l]) => { const k = mk('div', '', 'kpi'); k.append(mk('strong', v), mk('span', l)); return k; }));
       document.getElementById('list-planners').replaceChildren(...(d.planners.length ? d.planners.map(p => {
         const a = mk('article', '', 'panel admin-card'), dl = document.createElement('dl'), actions = mk('div', '', 'admin-actions');
         a.append(mk('span', (states[p.status] || p.status) + (p.gift ? ' · offert' : ''), 'admin-state'), mk('h3', p.email || 'Adresse effacée'));
-        for (const [k, v] of [['Référence', p.ref], ['Montant', p.gift ? 'Offert' : eur(p.amount) + (p.refunded ? ' · ' + eur(p.refunded) + ' remboursé' : '')], ['Date', date(p.paidAt)], ['Email du lien', p.mailed ? 'Envoyé' : 'Pas encore parti'], ['Dernière visite', date(p.seenAt) || 'Pas encore ouvert']]) dl.append(mk('dt', k), mk('dd', v));
+        for (const [k, v] of [['Planner', p.name], ['Référence', p.ref], ['Montant', p.gift ? 'Offert' : eur(p.amount) + (p.refunded ? ' · ' + eur(p.refunded) + ' remboursé' : '')], ['Date', date(p.paidAt)], ['Email du lien', p.mailed ? 'Envoyé' : 'Pas encore parti'], ['Dernière visite', date(p.seenAt) || 'Pas encore ouvert']]) dl.append(mk('dt', k), mk('dd', v));
         if (p.status === 'active') { const b = mk('button', 'Renvoyer le lien', 'btn secondary'); b.type = 'button'; b.onclick = async () => { b.disabled = true; try { mode.textContent = (await post({ action: 'renvoyer', id: p.id })).sent ? 'Lien renvoyé à ' + p.email + '.' : 'L’email n’a pas pu partir.'; } catch (e) { mode.textContent = e.message; } b.disabled = false; }; actions.append(b); }
         if (p.intent) { const l = mk('a', 'Voir ou rembourser dans Stripe', 'btn secondary'); l.href = 'https://dashboard.stripe.com/' + (d.live ? '' : 'test/') + 'payments/' + encodeURIComponent(p.intent); l.target = '_blank'; l.rel = 'noopener'; actions.append(l); }
         a.append(dl, actions); return a;
       }) : [mk('p', 'Aucun planner pour le moment.', 'muted')]));
     }
     document.getElementById('planner-gift').addEventListener('submit', async e => {
-      e.preventDefault(); const f = e.target, b = f.querySelector('button'), email = f.email.value; b.disabled = true;
-      try { const { sent } = await post({ action: 'offrir', email }); f.reset(); await load(); mode.textContent = sent ? 'Planner offert : le lien est parti à ' + email + '.' : 'Planner créé, mais l’email n’a pas pu partir. Il sera réessayé demain matin.'; } catch (err) { mode.textContent = err.message; }
+      e.preventDefault(); const f = e.target, b = f.querySelector('button'), email = f.email.value, kind = f.kind.value; b.disabled = true;
+      try { const { sent } = await post({ action: 'offrir', email, kind }); f.reset(); await load(); mode.textContent = sent ? 'Planner offert : le lien est parti à ' + email + '.' : 'Planner créé, mais l’email n’a pas pu partir. Il sera réessayé demain matin.'; } catch (err) { mode.textContent = err.message; }
       b.disabled = false;
     });
     load();
