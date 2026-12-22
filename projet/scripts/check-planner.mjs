@@ -58,11 +58,11 @@ assert.equal((await order('client@example.test', testEnv)).status, 403);
 assert.equal(sessions.size, 0);
 // ——— Vente ouverte ———
 r = await get('/boutique'); html = await r.text();
-assert.match(html, />9\s€/); assert.match(html, />15\s€/); assert.match(html, />19\s€[\s\S]*au lieu de 24\s€/); assert.match(html, /index,follow/); assert.doesNotMatch(r.headers.get('X-Robots-Tag'), /noindex/);
+assert.match(html, />10\s€/); assert.match(html, />15\s€/); assert.match(html, />20\s€[\s\S]*au lieu de 25\s€/); assert.match(html, /index,follow/); assert.doesNotMatch(r.headers.get('X-Robots-Tag'), /noindex/);
 // Accueil : bouton à côté de « Se connecter », encart avec les prix, lien en bas de page ; les autres pages ont le bouton sans l'encart.
 html = await (await get('/')).text();
 assert.match(html, /nav-shop" href="\/boutique">Boutique<\/a><details class="nav-login">/); assert.match(html, /<a href="\/boutique">Boutique<\/a><a href="\/blog">/);
-assert.match(html, /<section class="shop-teaser"[\s\S]*Planner homme[\s\S]*>9\s€<[\s\S]*Planner couple[\s\S]*>15\s€<[\s\S]*Découvrir la boutique/);
+assert.match(html, /<section class="shop-teaser"[\s\S]*Planner homme[\s\S]*>10\s€<[\s\S]*Planner couple[\s\S]*>15\s€<[\s\S]*Découvrir la boutique/);
 html = await (await get('/blog')).text();
 assert.match(html, /nav-shop"/); assert.doesNotMatch(html, /<section class="shop-teaser"/);
 for (const lang of ['en', 'de', 'nl']) {
@@ -100,7 +100,7 @@ stripeOk = true;
 r = await order(' Client@Example.test ');
 assert.equal(r.status, 303); assert.match(r.headers.get('Location'), /^https:\/\/checkout\.stripe\.com\//);
 let session = sessions.get('cs_test_000001');
-assert.equal(session.params['line_items[0][price_data][unit_amount]'], '900');
+assert.equal(session.params['line_items[0][price_data][unit_amount]'], '1000');
 assert.equal(session.params.customer_email, 'client@example.test');
 assert.equal(session.params['payment_intent_data[transfer_group]'], undefined);
 let planner = row("email = 'client@example.test'");
@@ -118,7 +118,7 @@ assert.equal(planner.status, 'active'); assert.equal(planner.stripe_intent, 'pi_
 const client = sent.filter(m => m.to[0].email === 'client@example.test');
 assert.equal(client.length, 1); assert.equal(sent.length, 2);
 assert.match(client[0].subject, /^\[TEST\] Votre planner est prêt/);
-assert.match(client[0].textContent, /9,00\s€/); assert.match(client[0].textContent, /renoncé à votre droit de rétractation/);
+assert.match(client[0].textContent, /10,00\s€/); assert.match(client[0].textContent, /renoncé à votre droit de rétractation/);
 assert.ok(!sent.find(m => m.to[0].email === 'admin@example.test').textContent.includes(planner.token), 'le lien ne part pas à l’équipe');
 const token = linkOf(client[0]);
 assert.equal(token, planner.token);
@@ -218,7 +218,7 @@ assert.equal(row(`id = '${keep.id}'`).warned_at, null, 'une visite annule la sup
 db.prepare('UPDATE planners SET warned_at = ?, seen_at = ? WHERE id = ?').run(keep.warned_at, planner.paid_at, keep.id);
 await cron(dotDay + 370 * day);
 const erased = row(`id = '${keep.id}'`);
-assert.equal(erased.status, 'deleted'); assert.equal(erased.email, ''); assert.equal(erased.amount_cents, 900);
+assert.equal(erased.status, 'deleted'); assert.equal(erased.email, ''); assert.equal(erased.amount_cents, 1000);
 assert.equal(db.prepare('SELECT COUNT(*) AS n FROM planner_items WHERE planner_id = ?').get(keep.id).n, 0);
 
 // Remboursement dans Stripe, suppression par la personne, email de lien réessayé.
@@ -231,7 +231,7 @@ assert.equal(sent.filter(m => m.to[0].email === 'rembourse@example.test').length
 const back = row("email = 'rembourse@example.test'").token;
 await webhook({ type: 'charge.refunded', data: { object: { payment_intent: session.payment_intent, amount_refunded: 500 } } });
 assert.equal((await get('/planner/' + back)).status, 200);
-await webhook({ type: 'charge.refunded', data: { object: { payment_intent: session.payment_intent, amount_refunded: 900 } } });
+await webhook({ type: 'charge.refunded', data: { object: { payment_intent: session.payment_intent, amount_refunded: 1000 } } });
 assert.equal((await get('/planner/' + back)).status, 410);
 await order('efface@example.test', env, { ip: 4 }, { Cookie: 'mnz_langue=nl' });
 session = [...sessions.values()].at(-1); session.payment_status = 'paid'; sent.length = 0;
@@ -306,11 +306,11 @@ assert.equal((await erase({ ...env, BUCKET: { ...BUCKET, list: async () => { thr
 assert.equal((await erase(env)).status, 200); assert.deepEqual([...files.keys()], ['planner-files/autre/x']);
 // ——— Les deux planners : un paiement, un email, deux liens séparés ———
 session = await buy('deux@example.test', { planner: 'deux' }, 6);
-assert.equal(session.params['line_items[0][price_data][unit_amount]'], '1900');
+assert.equal(session.params['line_items[0][price_data][unit_amount]'], '2000');
 const both = sent.filter(m => m.to[0].email === 'deux@example.test');
-assert.equal(both.length, 1); assert.match(both[0].textContent, /19,00\s€/);
+assert.equal(both.length, 1); assert.match(both[0].textContent, /20,00\s€/);
 const pair = db.prepare("SELECT * FROM planners WHERE email = 'deux@example.test' ORDER BY kind DESC").all();
-assert.deepEqual(pair.map(p => [p.kind, p.status, p.amount_cents]), [['homme', 'active', 700], ['couple', 'active', 1200]]);
+assert.deepEqual(pair.map(p => [p.kind, p.status, p.amount_cents]), [['homme', 'active', 800], ['couple', 'active', 1200]]);
 assert.notEqual(pair[0].token, pair[1].token); assert.ok(pair.every(p => p.mail_at && both[0].textContent.includes(p.token)));
 html = await (await get('/boutique/merci?session=' + session.id)).text();
 assert.ok(pair.every(p => html.includes('/planner/' + p.token)));
@@ -320,9 +320,9 @@ assert.ok(!html.includes('Costume du père') && !html.includes(pair[0].token), '
 const refund = amount => webhook({ type: 'charge.refunded', data: { object: { payment_intent: session.payment_intent, amount_refunded: amount } } });
 await refund(1000);
 assert.ok((await Promise.all(pair.map(p => get('/planner/' + p.token)))).every(x => x.status === 200), 'remboursement partiel : les deux restent ouverts');
-await refund(1900);
+await refund(2000);
 assert.ok((await Promise.all(pair.map(p => get('/planner/' + p.token)))).every(x => x.status === 410));
-assert.equal(db.prepare("SELECT SUM(refunded_cents) AS n FROM planners WHERE email = 'deux@example.test'").get().n, 1900);
+assert.equal(db.prepare("SELECT SUM(refunded_cents) AS n FROM planners WHERE email = 'deux@example.test'").get().n, 2000);
 // Trop d'essais depuis une même connexion.
 for (let i = 0; i < 8; i++) await order(`robot${i}@example.test`, env, { ip: 9 });
 assert.equal((await order('robot9@example.test', env, { ip: 9 })).status, 429);
@@ -338,7 +338,7 @@ assert.deepEqual(await (await post('/api/admin/boutique', { action: 'offrir', em
 assert.match(sent[0].textContent, /vous offre/); assert.doesNotMatch(sent[0].textContent, /rétractation|Montant/);
 assert.equal((await get('/planner/' + linkOf(sent[0]), closedEnv)).status, 200, 'un planner offert marche même vente fermée');
 r = await (await get('/api/admin/boutique', env, admin)).json();
-assert.equal(r.months.reduce((t, m) => t + m.sales, 0), 6); assert.equal(r.months.reduce((t, m) => t + m.cents, 0), 3 * 900 + 1500, 'remboursements déduits');
+assert.equal(r.months.reduce((t, m) => t + m.sales, 0), 6); assert.equal(r.months.reduce((t, m) => t + m.cents, 0), 3 * 1000 + 1500, 'remboursements déduits');
 assert.equal(r.planners.find(p => p.email === 'ami@example.test').name, 'Planner couple');
 assert.ok(!JSON.stringify(r).includes(linkOf(sent[0])), 'l’admin ne voit pas les liens');
 assert.equal((await post('/api/admin/boutique', { action: 'renvoyer', id: r.planners.find(p => p.email === 'ami@example.test').id }, admin)).status, 200);
@@ -394,24 +394,24 @@ assert.equal(sent.length, 2);
   const from = (country, path, headers = {}, init = {}) => { const q = new Request(origin + path, { redirect: 'manual', ...init, headers: { 'User-Agent': 'Mozilla/5.0 test', ...headers } }); Object.defineProperty(q, 'cf', { value: { country } }); return worker.fetch(q, env); };
   const en = { Cookie: 'mnz_langue=en' }, boot = page => JSON.parse(page.match(/id="plan-data"[^>]*>([^<]*)</)[1]);
   html = await (await from('GB', '/boutique', en)).text();
-  for (const price of [/>£8</, />£13</, />£16</, /£21</, /Prices in pounds sterling/, /name="devise" value="gbp"/, /devise=eur#planners/]) assert.match(html, price);
+  for (const price of [/>£9</, />£13</, />£17</, /£22</, /Prices in pounds sterling/, /name="devise" value="gbp"/, /devise=eur#planners/]) assert.match(html, price);
   assert.doesNotMatch(html.replace(/<style[\s\S]*?<\/style>/g, ''), /\d\s?€/);
-  for (const country of ['FR', 'BE', 'DE', 'US', 'XX']) { html = await (await from(country, '/boutique')).text(); assert.match(html, />9\s€/); assert.doesNotMatch(html, /£|devise=gbp/); }
+  for (const country of ['FR', 'BE', 'DE', 'US', 'XX']) { html = await (await from(country, '/boutique')).text(); assert.match(html, />10\s€/); assert.doesNotMatch(html, /£|devise=gbp/); }
   assert.match(await (await from('FR', '/boutique', en)).text(), /Prices in euros[\s\S]*devise=gbp#planners/);
   // Choix du visiteur : gardé dans les liens de la page et de l'exemple. Une devise inconnue est ignorée.
-  html = await (await from('GB', '/boutique?devise=eur')).text(); assert.match(html, />9\s€/); assert.match(html, /planner=couple&amp;devise=eur#acheter/); assert.match(html, /essai\/couple\?devise=eur"/);
-  assert.match(await (await from('FR', '/boutique?devise=usd')).text(), />9\s€/);
+  html = await (await from('GB', '/boutique?devise=eur')).text(); assert.match(html, />10\s€/); assert.match(html, /planner=couple&amp;devise=eur#acheter/); assert.match(html, /essai\/couple\?devise=eur"/);
+  assert.match(await (await from('FR', '/boutique?devise=usd')).text(), />10\s€/);
   html = await (await from('GB', '/boutique/essai/couple', en)).text(); assert.equal(boot(html).currency, 'gbp'); assert.equal(boot(await (await from('FR', '/boutique/essai')).text()).currency, 'eur');
   // Paiement : la devise affichée est la devise payée, puis celle du planner, de l'email et de l'admin.
   const pay = (country, data, headers) => from(country, '/boutique', { Origin: origin, 'Content-Type': 'application/x-www-form-urlencoded', 'CF-Connecting-IP': '192.0.2.77', ...headers }, { method: 'POST', body: new URLSearchParams({ accord: 'oui', ...data }) });
   assert.equal((await pay('GB', { email: 'uk@example.test', planner: 'deux', devise: 'gbp' }, en)).status, 303);
-  const paid = [...sessions.values()].at(-1); assert.equal(paid.params['line_items[0][price_data][currency]'], 'gbp'); assert.equal(paid.params['line_items[0][price_data][unit_amount]'], '1600');
+  const paid = [...sessions.values()].at(-1); assert.equal(paid.params['line_items[0][price_data][currency]'], 'gbp'); assert.equal(paid.params['line_items[0][price_data][unit_amount]'], '1700');
   paid.payment_status = 'paid'; sent.length = 0; assert.equal((await webhook({ type: 'checkout.session.completed', data: { object: paid } })).status, 200);
-  const mail = to => sent.find(m => m.to[0].email === to); assert.match(mail('uk@example.test').textContent, /£16\.00/); assert.match(mail('admin@example.test').subject, /£16\.00/); assert.doesNotMatch(mail('uk@example.test').textContent, /€/);
-  const uk = db.prepare("SELECT * FROM planners WHERE email = 'uk@example.test' ORDER BY kind DESC").all(); assert.deepEqual(uk.map(p => [p.kind, p.currency, p.amount_cents]), [['homme', 'gbp', 600], ['couple', 'gbp', 1000]]);
+  const mail = to => sent.find(m => m.to[0].email === to); assert.match(mail('uk@example.test').textContent, /£17\.00/); assert.match(mail('admin@example.test').subject, /£17\.00/); assert.doesNotMatch(mail('uk@example.test').textContent, /€/);
+  const uk = db.prepare("SELECT * FROM planners WHERE email = 'uk@example.test' ORDER BY kind DESC").all(); assert.deepEqual(uk.map(p => [p.kind, p.currency, p.amount_cents]), [['homme', 'gbp', 700], ['couple', 'gbp', 1000]]);
   const own = '/planner/' + uk[1].token; assert.equal(boot(await (await get(own, env, en)).text()).currency, 'gbp');
   await pay('GB', { email: 'uk2@example.test', planner: 'homme', devise: 'eur' }); assert.equal([...sessions.values()].at(-1).params['line_items[0][price_data][currency]'], 'eur'); assert.match([...sessions.values()].at(-1).params.cancel_url, /devise=eur#acheter/);
-  const books = await (await get('/api/admin/boutique', env, admin)).json(); assert.ok(books.months.some(m => m.currency === 'gbp' && m.cents === 1600 && m.sales === 1)); assert.ok(books.months.some(m => m.currency === 'eur'));
+  const books = await (await get('/api/admin/boutique', env, admin)).json(); assert.ok(books.months.some(m => m.currency === 'gbp' && m.cents === 1700 && m.sales === 1)); assert.ok(books.months.some(m => m.currency === 'eur'));
   // Lien ouvert sur un appareil sans choix de langue : langue de l'achat, sans boucle si les cookies sont refusés.
   r = await get(own); assert.equal(r.status, 303); assert.equal(r.headers.get('Location'), `/langue/en?retour=${encodeURIComponent(own + '?langue=ok')}`);
   r = await get(r.headers.get('Location')); assert.equal(r.headers.get('Location'), own + '?langue=ok'); assert.match(r.headers.get('Set-Cookie'), /mnz_langue=en/);
