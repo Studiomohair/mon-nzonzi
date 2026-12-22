@@ -1984,6 +1984,7 @@ export const anglaisPlanner = {
   "Ajouter un article": "Add an item",
   "Articles courants": "Common items",
   "Copier pour WhatsApp": "Copy for WhatsApp",
+  "Copie votre liste en texte, à coller dans WhatsApp : ce qui est prêt, ce qui reste à faire, les tailles et qui s’en charge. Les prix ne sont pas copiés.": "Copies your list as text to paste into WhatsApp: what is ready, what is left to do, the sizes and who is taking care of it. Prices are not copied.",
   "encore à prévoir": "still to budget",
   "{x} prévus": "{x} planned",
   "Aucun article ici.": "No items here.",

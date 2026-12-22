@@ -1984,6 +1984,7 @@ export const neerlandaisPlanner = {
   "Ajouter un article": "Een artikel toevoegen",
   "Articles courants": "Gangbare artikelen",
   "Copier pour WhatsApp": "Kopiëren voor WhatsApp",
+  "Copie votre liste en texte, à coller dans WhatsApp : ce qui est prêt, ce qui reste à faire, les tailles et qui s’en charge. Les prix ne sont pas copiés.": "Kopieert uw lijst als tekst om in WhatsApp te plakken: wat klaar is, wat nog moet gebeuren, de maten en wie ervoor zorgt. De prijzen worden niet gekopieerd.",
   "encore à prévoir": "nog te voorzien",
   "{x} prévus": "{x} gepland",
   "Aucun article ici.": "Geen artikelen hier.",

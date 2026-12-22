@@ -1986,6 +1986,7 @@ export const allemandPlanner = {
   "Ajouter un article": "Artikel hinzufügen",
   "Articles courants": "Häufige Artikel",
   "Copier pour WhatsApp": "Für WhatsApp kopieren",
+  "Copie votre liste en texte, à coller dans WhatsApp : ce qui est prêt, ce qui reste à faire, les tailles et qui s’en charge. Les prix ne sont pas copiés.": "Kopiert Ihre Liste als Text zum Einfügen in WhatsApp: was bereit ist, was noch zu tun ist, die Größen und wer sich darum kümmert. Preise werden nicht kopiert.",
   "encore à prévoir": "noch einzuplanen",
   "{x} prévus": "{x} geplant",
   "Aucun article ici.": "Hier gibt es keine Artikel.",

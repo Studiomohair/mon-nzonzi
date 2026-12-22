@@ -266,7 +266,7 @@ const planAppCss = planBaseCss + `
 .pl-save:has([data-save=off]){position:sticky;top:55px;z-index:4;background:var(--paper);padding:8px 0;border-bottom:1px solid var(--line)}
 #plan-view,#plan-guide{display:grid;gap:22px;padding:14px 0 64px}
 .pl-top{display:flex;flex-wrap:wrap;gap:14px 24px;justify-content:space-between;align-items:end}.pl-top p{color:var(--muted);max-width:60ch;margin-top:8px}
-.pl-card{background:var(--card);border:1px solid var(--line);border-radius:20px;padding:20px;min-width:0}.pl-gap{display:grid;gap:14px}.pl-space{margin:6px 0 14px}.pl-none{color:var(--muted);margin-top:8px}.pl-cash{border-top:1px solid var(--line);padding-top:12px}
+.pl-card{background:var(--card);border:1px solid var(--line);border-radius:20px;padding:20px;min-width:0}.pl-gap{display:grid;gap:14px}.pl-space{margin:6px 0 14px}.pl-none{color:var(--muted);margin-top:8px}.pl-note{color:var(--muted);font-size:14.5px;line-height:1.45;max-width:70ch}.pl-cash{border-top:1px solid var(--line);padding-top:12px}
 .pl-row{display:flex;flex-wrap:wrap;gap:8px}.pl .btn,.pl-dialog .btn{min-height:46px;padding:9px 20px}
 .pl-chip{border:0;border-radius:99px;min-height:44px;padding:8px 16px;background:var(--blanc);color:var(--ink);font:inherit;font-size:16px;cursor:pointer}.pl-chip[aria-pressed=true]{background:#F5E6DC;color:var(--bordeaux-dark);font-weight:500;box-shadow:inset 0 0 0 1.5px var(--bordeaux)}
 .pl-figs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}.pl-figs b{display:block;font-size:clamp(20px,4.6vw,34px);font-weight:500;line-height:1.1;white-space:nowrap}.pl-figs span{color:var(--muted);font-size:15px;line-height:1.3;display:block}
