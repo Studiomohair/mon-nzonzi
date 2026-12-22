@@ -2397,7 +2397,7 @@ export function adminPage(extra = '') {
     <p class="muted">D’après les tarifs affichés en ce moment par les nzonzi en ligne. Votre commission est de 15 % du prix payé par la famille.</p>
     <div class="kpi-group money"><div id="estimate-kpis" class="kpi-row"></div>
     <label class="field estimate-count"><span>Réservations par mois (votre hypothèse)</span><input type="number" id="estimate-count" min="0" max="1000" step="1" value="4" inputmode="numeric"></label></div>
-    <div class="estimate-table"><table><thead><tr><th scope="col">Nzonzi</th><th scope="col">Reçoit</th><th scope="col">Prix famille</th><th scope="col">Votre commission</th></tr></thead><tbody id="estimate-rows"></tbody></table></div>
+    <div class="estimate-table"><table><thead><tr><th scope="col">Nzonzi</th><th scope="col">Reçoit</th><th scope="col">Prix famille</th><th scope="col">Votre commission</th></tr></thead><tbody id="estimate-rows"></tbody><tfoot id="estimate-total"></tfoot></table></div>
     <p id="estimate-note" class="muted visits-note"></p></section>
     <div>${extra}</div></div>` : ''}
 
@@ -2472,6 +2472,7 @@ export function adminPage(extra = '') {
 .kpi.alert strong{color:var(--bordeaux)}.kpi-group.money strong{font-size:22px}.kpi-group.money .kpi-row{grid-template-columns:1fr 1fr}
 .estimate .kpi-group{margin-top:14px}.estimate #estimate-note{margin-top:14px}@media(min-width:641px){.estimate .kpi-group.money .kpi-row{grid-template-columns:repeat(3,1fr)}}.estimate-count{margin:18px 0 0;max-width:320px}.estimate-table{margin-top:16px;overflow-x:auto;background:var(--card);border:1px solid var(--line);border-radius:18px}
 .estimate-table table{width:100%;border-collapse:collapse;font-size:15px}.estimate-table th,.estimate-table td{padding:12px 16px;text-align:right;white-space:nowrap;border-top:1px solid var(--line)}.estimate-table thead th{border-top:0;color:var(--muted);font-size:13px;font-weight:600;white-space:normal}.estimate-table th:first-child,.estimate-table td:first-child{text-align:left;white-space:normal}.estimate-table td:last-child{font-weight:650;color:var(--bordeaux)}
+.estimate-table tfoot th,.estimate-table tfoot td{border-top:2px solid var(--brun);font-weight:650}
 @media(max-width:640px){.estimate-table th,.estimate-table td{padding:10px 8px;font-size:14px}.estimate-table thead th{font-size:12px}}
 .admin-tools{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(220px,1fr))}.admin-tools a{display:grid;align-content:start;gap:4px;padding:16px 20px;border-radius:18px;background:var(--card);border:1px solid var(--line);color:var(--ink);text-decoration:none}.admin-tools a:hover{border-color:var(--bordeaux)}.admin-tools strong{color:var(--bordeaux);font-weight:600}.admin-tools strong::after{content:' ↗'}.admin-tools span{font-size:14px;color:var(--muted)}
 .activity{list-style:none;margin:0;padding:0;display:grid;gap:0;background:var(--card);border:1px solid var(--line);border-radius:18px;overflow:hidden}
@@ -2834,8 +2835,10 @@ function renderEstimate() {
   const kpis = [['Par réservation, en moyenne', average], ['Par mois', average * count], ['Par an', average * count * 12]];
   document.getElementById('estimate-kpis').replaceChildren(...kpis.map(([label, value]) => { const k = el('div', '', 'kpi'); k.append(el('strong', rows.length ? (label.startsWith('Par réservation') ? eur(Math.round(value)) : '≈ ' + new Intl.NumberFormat('fr-FR').format(Math.round(value / 100)) + ' €') : '–'), el('span', label)); return k; }));
   document.getElementById('estimate-rows').replaceChildren(...(rows.length ? rows.map(r => { const tr = el('tr'); tr.append(el('td', r.name), el('td', eur(r.net)), el('td', eur(r.price)), el('td', eur(r.fee))); return tr; }) : [(() => { const tr = el('tr'), td = el('td', 'Aucun nzonzi en ligne avec un tarif.'); td.colSpan = 4; tr.append(td); return tr; })()]));
+  const sum = key => rows.reduce((total, r) => total + r[key], 0);
+  document.getElementById('estimate-total').replaceChildren(...(rows.length > 1 ? [(() => { const tr = el('tr'), th = el('th', 'Total'); th.scope = 'row'; tr.append(th, ...['net', 'price', 'fee'].map(key => el('td', eur(sum(key))))); return tr; })()] : []));
   const without = state.profiles.filter(p => p.published && !(p.publishedRate > 0)).length;
-  document.getElementById('estimate-note').textContent = 'Une réservation = un forfait complet (fiançailles et dot). La moyenne suppose que chaque nzonzi reçoit autant de réservations. Estimation avant les frais Stripe, vos cotisations et les impôts, et hors frais de déplacement ajoutés par le nzonzi. Les commissions réellement gagnées sont plus bas.' + (without ? ' ' + plural(without, 'nzonzi') + ' en ligne sans tarif : pas compté ici.' : '');
+  document.getElementById('estimate-note').textContent = 'Une réservation = un forfait complet (fiançailles et dot). Total = une réservation avec chaque nzonzi. La moyenne suppose que chaque nzonzi reçoit autant de réservations. Estimation avant les frais Stripe, vos cotisations et les impôts, et hors frais de déplacement ajoutés par le nzonzi. Les commissions réellement gagnées sont plus bas.' + (without ? ' ' + plural(without, 'nzonzi') + ' en ligne sans tarif : pas compté ici.' : '');
 }
 document.getElementById('estimate-count')?.addEventListener('input', renderEstimate);
 
