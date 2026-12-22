@@ -1,0 +1,43 @@
+-- Planner homme (22/12/2026) : achats et contenu du planner (worker/planner.js).
+-- status : pending (paiement commencé), active, refunded (remboursé), deleted (effacé par la personne ou après un an sans visite).
+-- token : lien personnel /planner/<token>, remplaçable. gift = 1 : offert depuis l'admin, sans paiement.
+CREATE TABLE planners (
+ id TEXT PRIMARY KEY NOT NULL,
+ token TEXT NOT NULL UNIQUE,
+ email TEXT NOT NULL,
+ lang TEXT NOT NULL DEFAULT 'fr',
+ status TEXT NOT NULL DEFAULT 'pending',
+ gift INTEGER NOT NULL DEFAULT 0,
+ livemode INTEGER NOT NULL DEFAULT 0,
+ amount_cents INTEGER NOT NULL,
+ refunded_cents INTEGER NOT NULL DEFAULT 0,
+ stripe_session TEXT,
+ stripe_intent TEXT,
+ ip_hash TEXT NOT NULL DEFAULT '',
+ waiver_at TEXT,
+ date_fian TEXT NOT NULL DEFAULT '',
+ date_dot TEXT NOT NULL DEFAULT '',
+ created_at TEXT NOT NULL,
+ paid_at TEXT,
+ mail_at TEXT,
+ resent_at TEXT,
+ seen_at TEXT,
+ warned_at TEXT,
+ closed_at TEXT
+);
+--> statement-breakpoint
+CREATE INDEX planners_email ON planners (email, status);
+--> statement-breakpoint
+CREATE INDEX planners_intent ON planners (stripe_intent);
+--> statement-breakpoint
+-- Une ligne du planner (tâche, article, personne, dépense, cotisation) = une ligne en base : deux personnes peuvent écrire en même temps.
+CREATE TABLE planner_items (
+ planner_id TEXT NOT NULL,
+ id TEXT NOT NULL,
+ list TEXT NOT NULL,
+ data TEXT NOT NULL,
+ created_at TEXT NOT NULL,
+ updated_at TEXT NOT NULL,
+ deleted_at TEXT,
+ PRIMARY KEY (planner_id, id)
+);

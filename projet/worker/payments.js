@@ -1,5 +1,6 @@
 import { CEREMONY_TYPES, PAYMENT_RULES, SITE_ORIGIN, adminEmails, bookingsActiveFor, ceremonyDates, ceremonyPhrase, ceremonyType, conversationToken, mailColors, maskContacts, regionCountry, stripeKeyMode, catalogHeaders, escapeHtml, formatDate, icon, layout, mailButton, mailDetails, paymentRulesHtml, paymentStepsHtml, sendMail } from './catalog.js';
 import { chosenLanguage } from './i18n.js';
+import { planMarkPaid, planRefunded } from './planner.js';
 
 // ——— Réservation et paiement sur la plateforme (Stripe Connect, comptes Express) ———
 // 1. La famille envoie une demande depuis la fiche (formulaire existant).
@@ -39,7 +40,7 @@ const BOOKING_STATES = {
 const DEPOSIT_BOOKING_STATES = { ...BOOKING_STATES, accepted: 'Acceptée · en attente de l’acompte', paid: 'Payée · solde bloqué jusqu’à la cérémonie' };
 const PAY_REFUND_REASONS = ['Absence ou annulation du nzonzi', 'Annulation par la famille', 'Rétractation de la famille', 'Litige sur la prestation', 'Paiement en double', 'Autre'];
 const payEuroFormat = new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR' });
-const payEuro = cents => payEuroFormat.format(cents / 100);
+export const payEuro = cents => payEuroFormat.format(cents / 100);
 const payFee = cents => Math.round(cents * PAY_COMMISSION);
 const PARTS = ['deposit', 'balance'];
 const PART_LABEL = { deposit: 'Acompte', balance: 'Solde' };
@@ -57,29 +58,29 @@ const partLabel = (b, part) => part === 'balance' && payFull(b) ? 'Paiement' : P
 const payPaidSomething = b => Boolean((b.deposit_paid_at || b.balance_paid_at) && b.status !== 'refunded');
 // Acompte versé au nzonzi après le délai de rétractation, ou le jour de la cérémonie si elle a lieu avant.
 const depositDueAt = b => Math.min(new Date(b.deposit_paid_at).getTime() + DEPOSIT_RELEASE_DAYS * PAY_DAY_MS, payDay(b.ceremony_date) - 12 * 3600 * 1000);
-const payChanges = result => Number(result?.meta?.changes ?? result?.changes ?? 0);
-const payHeaders = { ...catalogHeaders, 'X-Robots-Tag': 'noindex, nofollow' };
-const payRef = id => String(id).slice(0, 8).toUpperCase();
+export const payChanges = result => Number(result?.meta?.changes ?? result?.changes ?? 0);
+export const payHeaders = { ...catalogHeaders, 'X-Robots-Tag': 'noindex, nofollow' };
+export const payRef = id => String(id).slice(0, 8).toUpperCase();
 const payDay = value => /^\d{4}-\d{2}-\d{2}$/.test(value || '') ? new Date(value + 'T12:00:00Z').getTime() : NaN;
 const payToday = (now = Date.now()) => new Date(now).toISOString().slice(0, 10);
 const payOpensOn = date => new Date(payDay(date) - PAY_WINDOW_DAYS * PAY_DAY_MS).toISOString().slice(0, 10);
 const payWindowOpen = (date, now = Date.now()) => payDay(date) - now <= PAY_WINDOW_DAYS * PAY_DAY_MS;
 const payCeremonyPassed = (date, now = Date.now()) => payToday(now) > date;
 const payFmtDay = date => formatDate.format(new Date(payDay(date)));
-function payJson(data, status = 200) {
+export function payJson(data, status = 200) {
   return new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' } });
 }
-function payPage(html, status = 200) {
+export function payPage(html, status = 200) {
   return new Response(html, { status, headers: { ...payHeaders, 'Content-Type': 'text/html; charset=utf-8' } });
 }
-function payToken() {
+export function payToken() {
   const bytes = crypto.getRandomValues(new Uint8Array(24));
   return btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 function payText(lines) {
   return lines.filter(line => line !== null && line !== undefined && line !== false).filter((line, i, all) => line !== '' || all[i - 1] !== '').join('\n');
 }
-async function payLater(ctx, promise) {
+export async function payLater(ctx, promise) {
   const safe = Promise.resolve(promise).catch(() => false);
   if (ctx?.waitUntil) ctx.waitUntil(safe); else await safe;
 }
@@ -113,7 +114,7 @@ function stripeForm(data, prefix = '', out = new URLSearchParams()) {
   }
   return out;
 }
-async function stripeCall(env, method, path, params, idempotencyKey) {
+export async function stripeCall(env, method, path, params, idempotencyKey) {
   const body = stripeForm(params).toString();
   const headers = { Authorization: 'Bearer ' + env.STRIPE_SECRET_KEY };
   if (method === 'POST') headers['Content-Type'] = 'application/x-www-form-urlencoded';
@@ -353,7 +354,7 @@ function payBookingState(b, labelled = false) {
   return `<div class="booking-state" data-state="${escapeHtml(b.status)}"><strong>${labelled ? escapeHtml(CEREMONY_TYPES[ceremonyType(b.ceremony_type)]) + ' · ' : ''}${escapeHtml(DEPOSIT_BOOKING_STATES[b.status] || b.status)}</strong><span>${escapeHtml(lines[b.status] || '')}</span>${b.note ? `<span class="note">Votre message : ${escapeHtml(b.note)}</span>` : ''}${cancel}</div>`;
 }
 
-async function payReadJson(request, url, max = 4000) {
+export async function payReadJson(request, url, max = 4000) {
   if (request.method !== 'POST') return { error: payJson({ error: 'Méthode non autorisée.' }, 405) };
   if (request.headers.get('Origin') !== url.origin) return { error: payJson({ error: 'Origine non autorisée.' }, 403) };
   if (!(request.headers.get('Content-Type') || '').startsWith('application/json')) return { error: payJson({ error: 'Format non autorisé.' }, 415) };
@@ -967,7 +968,8 @@ export async function stripeWebhook(request, env, ctx) {
   const object = event.data?.object || {};
   try {
     if (event.type === 'checkout.session.completed' || event.type === 'checkout.session.async_payment_succeeded') {
-      await payMarkPaid(env, new URL(request.url).origin, object, ctx);
+      if (object.metadata?.kind === 'planner') await planMarkPaid(env, new URL(request.url).origin, object, ctx);
+      else await payMarkPaid(env, new URL(request.url).origin, object, ctx);
     } else if (event.type === 'charge.refunded' && object.payment_intent) {
       const intent = typeof object.payment_intent === 'string' ? object.payment_intent : object.payment_intent.id;
       const refunded = Number(object.amount_refunded || 0);
@@ -977,6 +979,7 @@ export async function stripeWebhook(request, env, ctx) {
       // Tout l'argent payé est rendu (remboursement fait dans Stripe) : la réservation est close, plus d'email à la famille.
       await env.DB.prepare(`UPDATE bookings SET status = 'refunded' WHERE (deposit_intent = ? OR balance_intent = ?) AND status IN ('reserved', 'paid', 'disputed')
         AND deposit_refunded + balance_refunded >= (CASE WHEN deposit_paid_at IS NULL THEN 0 ELSE deposit_cents END) + (CASE WHEN balance_paid_at IS NULL THEN 0 ELSE balance_cents END)`).bind(intent, intent).run();
+      await planRefunded(env, intent, refunded);
     }
   } catch {
     return new Response('Erreur temporaire', { status: 500 });   // Stripe réessaiera

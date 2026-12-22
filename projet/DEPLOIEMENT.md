@@ -361,3 +361,30 @@ en pied de page ; après un refus, les cookies des pixels sont effacés. Pixels 
 (jamais `/partenaire`, `/famille`, `/reservation`, `/echange`, `/avis`, admin). Événement de conversion « Lead »
 (Meta `Lead`, TikTok `SubmitForm`, GA4 `generate_lead`, Pinterest `lead`) quand une famille vient d'envoyer une demande.
 Dans Meta, laisser désactivée la « correspondance avancée automatique ». La CSP est élargie aux seules plateformes actives.
+
+## Boutique : planner de la dot (22/12/2026)
+
+Produit numérique payant (19 €, `PLAN_PRICE_CENTS` dans `worker/planner.js`). Migration `0025_planner.sql` (`planners`,
+`planner_items`), appliquée au déploiement. **La vente est fermée par défaut** : `/boutique` répond 404 et rien ne l'annonce.
+
+| Variable (type Secret) | Effet |
+| --- | --- |
+| `PLANNER_TEST_EMAILS` | Adresses séparées par des virgules : la page `/boutique` existe à son adresse (non référencée, sans lien), et seules ces adresses peuvent acheter |
+| `PLANNER_ENABLED` = `true` | Vente ouverte à tous : lien « Boutique » en bas de page, sitemap, référencement |
+
+`PLANNER_ENABLED` se règle uniquement avec l'accord du propriétaire. Stripe : même clé et même webhook que les réservations
+(`checkout.session.completed`, `charge.refunded`), rien à ajouter. Attention, avec la clé live un achat de test est un vrai paiement.
+Pour essayer sans payer, même vente fermée : admin → Boutique → « Offrir un planner ».
+
+- Achat : email + case (accès immédiat, renonciation aux 14 jours, date gardée dans `waiver_at`) → Stripe Checkout → webhook ou
+  retour `/boutique/merci` → planner ouvert une seule fois, lien `/planner/<32 caractères>` par email. Aucun compte, aucun cookie.
+- Le lien donne tous les droits : pages non indexées, sans pixel ni compteur extérieur, chemin jamais écrit dans les statistiques.
+  Changer le lien ou tout effacer demande l'adresse de l'achat. L'admin ne voit ni les liens ni le contenu.
+- Enregistrement : une ligne = une ligne en base (`POST /planner/<lien>/api`), validée champ par champ ; hors connexion, le navigateur
+  garde les changements et les renvoie. Relecture toutes les 30 secondes pour voir les changements d'un proche.
+- Tâche quotidienne (`planCron`) : lien non parti réessayé, corbeille vidée après 30 jours, email puis suppression quand la dot et la
+  dernière visite datent de plus d'un an. Remboursement : dans Stripe ; un remboursement total ferme le planner.
+- Avant d'ouvrir : faire relire par un nzonzi `worker/planner-content.js` (articles, guide) ; voir avec un comptable la TVA des
+  produits numériques vendus à l'étranger (surtout Royaume-Uni) ; indiquer le médiateur de la consommation dans les CGU.
+
+Contrôle : `check-planner` (vérifie aussi que chaque phrase du planner existe dans les trois langues). Aperçus : `apercus/planner-homme/`.

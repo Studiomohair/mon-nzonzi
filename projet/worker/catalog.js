@@ -1107,9 +1107,9 @@ function blogTeaser() {
 </div></section>`;
 }
 // Plan du site pour les moteurs de recherche (pages publiques seulement).
-function sitemap(profiles) {
+function sitemap(profiles, env) {
   const latest = blogArticles.map(article => article.updated || article.published).sort().at(-1);
-  const entries = [['/', null], ['/a-propos', null], ['/faq', null], ['/contact', null], ['/blog', latest], ...blogArticles.map(article => ['/blog/' + article.slug, article.updated || article.published]), ...profiles.map(profile => ['/nzonzi/' + profile.slug, null])];
+  const entries = [['/', null], ['/a-propos', null], ['/faq', null], ['/contact', null], ...(plannerOpen(env) ? [['/boutique', null]] : []), ['/blog', latest], ...blogArticles.map(article => ['/blog/' + article.slug, article.updated || article.published]), ...profiles.map(profile => ['/nzonzi/' + profile.slug, null])];
   return `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
 ${entries.map(([path, date]) => `  <url><loc>${SITE_ORIGIN}${escapeHtml(path)}</loc>${date ? `<lastmod>${date}</lastmod>` : ''}</url>`).join('\n')}
@@ -1952,6 +1952,23 @@ export const FAMILY_WELCOME_LINE = 'Bienvenue sur Mon Nzonzi ! Votre compte fami
 export function paymentsPublic(env) {
   return env?.PAYMENTS_ENABLED === 'true' && Boolean(env?.STRIPE_SECRET_KEY);
 }
+// Boutique : planner de la dot (worker/planner.js). Ouverte à tous seulement avec PLANNER_ENABLED="true" ;
+// PLANNER_TEST_EMAILS rend la page visible par son adresse, sans lien ni référencement, et limite l'achat à ces adresses.
+export const plannerOpen = env => env?.PLANNER_ENABLED === 'true' && Boolean(stripeKeyMode(env));
+export const plannerVisible = env => plannerOpen(env) || Boolean(String(env?.PLANNER_TEST_EMAILS || '').trim());
+function plannerTerms(env) {
+  if (!plannerVisible(env)) return '';
+  return `<h2 id="planner">Planner de la dot : conditions de vente</h2>
+  <ul>
+    <li><strong>Ce que vous achetez</strong> : l’accès à un planner en ligne pour préparer vos fiançailles et votre dot, vendu par ${publisherName()}. Il s’utilise avec un navigateur récent, sur téléphone ou ordinateur, avec une connexion internet.</li>
+    <li><strong>Prix</strong> : le prix affiché sur la page Boutique, payé en une fois par carte, sur la page sécurisée de Stripe. Il n’y a pas d’abonnement.</li>
+    <li><strong>Livraison</strong> : le lien personnel arrive par email dès que le paiement est confirmé. Toute personne qui a ce lien peut lire et modifier le planner.</li>
+    <li><strong>Droit de rétractation</strong> : vous avez en principe 14 jours pour changer d’avis. Comme le planner s’ouvre tout de suite, nous vous demandons avant le paiement d’accepter cet accès immédiat et de renoncer à ce droit.</li>
+    <li><strong>Durée</strong> : le planner reste accessible au moins un an après la date de la dot et après votre dernière visite. Nous vous écrivons 30 jours avant de le supprimer.</li>
+    <li><strong>Garantie</strong> : si le planner ne marche pas, écrivez à ${contactLink()}. Vous bénéficiez de la garantie légale de conformité des contenus et services numériques : nous corrigeons le problème ou, si ce n’est pas possible, nous vous remboursons.</li>
+    <li><strong>Contenu</strong> : les articles, les prix et le guide sont des repères. Chaque famille a ses usages, et la liste remise par la famille passe toujours en premier.</li>
+  </ul>`;
+}
 export const PAYMENT_RULES = {
   depositPercent: 30,     // ancien acompte (réservations créées avant le 05/12/2026) ; les nouvelles n'en ont plus
   balanceDays: 80,        // paiement possible à partir de 80 jours avant la cérémonie (Stripe : fonds conservés 90 jours au plus)
@@ -1989,7 +2006,7 @@ export function paymentRulesHtml() {
 }
 
 // Informations légales. Les valeurs vides s'affichent « à compléter ».
-const legalInfo = {
+export const legalInfo = {
   publisher: '',          // Nom et prénom de l'entrepreneur (suivis de « EI ») ; vide = ligne masquée, à la demande du propriétaire
   tradeName: 'MiAgency',  // Nom commercial
   legalForm: 'Entrepreneur individuel (EI), micro-entreprise',
@@ -2042,7 +2059,7 @@ export function trackingConfig(env) {
 export const trackingActive = env => Object.keys(trackingConfig(env)).length > 0;
 // Pages où les pixels peuvent être chargés (après accord) : pages publiques uniquement.
 export function trackedPath(pathname) {
-  return !/^\/(partenaire|famille|reservation|echange|stripe|api|avis|photo)(\/|$)/.test(pathname);
+  return !/^\/(partenaire|famille|reservation|echange|stripe|api|avis|photo|planner|boutique\/merci)(\/|$)/.test(pathname);
 }
 // CSP élargie aux seules plateformes actives.
 export function trackingCsp(base, config) {
@@ -2148,6 +2165,7 @@ ${legalInfo.publisher ? `    <dt>Entrepreneur</dt><dd>${escapeHtml(legalInfo.pub
     <li><strong>Nzonzi</strong> : email de connexion, prénom, nom, email et téléphone de contact, ville, région, langues, présentation, prestations, tarif, conditions, ethnie (facultative) et photo (facultative). Elles servent à créer, vérifier et publier votre fiche.</li>
     <li><strong>Avis</strong> : si une famille donne son avis, nous conservons sa note, son commentaire, le nom affiché qu’elle a choisi, son email et la date de la cérémonie. L’email sert uniquement à l’inviter à donner son avis et à la prévenir si l’avis n’est pas publié ; il n’est jamais affiché.</li>
     <li><strong>Formulaire « Contactez-nous »</strong> : nom, email, téléphone (facultatif), motif et message. Ils nous sont envoyés par email pour vous répondre et ne sont pas enregistrés sur le site.</li>
+    ${plannerVisible(env) ? '<li><strong>Planner de la dot</strong> : votre email d’achat, et ce que vous écrivez dans votre planner (dates, liste, prénoms, tailles, budget). Ces informations servent uniquement à faire marcher votre planner (exécution du contrat, article 6.1.b du RGPD). L’équipe Mon Nzonzi voit les ventes, pas le contenu des planners. Demandez l’accord de vos proches avant de noter leurs informations.</li>' : ''}
     <li><strong>Langue</strong> : si vous consultez le site dans une autre langue que le français, nous gardons ce choix avec votre adresse email pour vous écrire dans cette langue.</li>
     <li><strong>Données techniques</strong> : adresse IP et journaux techniques, utilisés pour la sécurité du site et contre les envois abusifs. L’adresse IP liée à une demande est conservée sous une forme non lisible (empreinte).</li>
   </ul>
@@ -2175,6 +2193,7 @@ ${legalInfo.publisher ? `    <dt>Entrepreneur</dt><dd>${escapeHtml(legalInfo.pub
     <li>Compte famille : tant que vous l’utilisez. Vous pouvez le supprimer à tout moment depuis votre espace famille (« Supprimer mon compte »).</li>
     <li>Avis : tant que la fiche du nzonzi est en ligne, ou jusqu’à ce que la famille demande leur retrait. Une invitation restée sans réponse expire au bout de 90 jours.</li>
     <li>Profils des nzonzi : tant que le compte est actif. Sur demande, le profil est retiré puis supprimé sous 30 jours.</li>
+    ${plannerVisible(env) ? '<li>Planner de la dot : au moins un an après la dot et après votre dernière visite, puis suppression 30 jours après un email de rappel. Vous pouvez tout effacer à tout moment dans « Mes données ». La trace de la vente (montant, date, référence, sans votre email) est gardée pour la comptabilité.</li>' : ''}
     <li>Journaux techniques : quelques jours, selon les règles de notre hébergeur.</li>
   </ul>
   ${cookiesSection(env)}
@@ -2215,6 +2234,7 @@ ${legalInfo.publisher ? `    <dt>Entrepreneur</dt><dd>${escapeHtml(legalInfo.pub
     <li><strong>Signaler un avis</strong> : un nzonzi ou une famille peut signaler un avis à ${contactLink()}. Une famille peut aussi demander le retrait de son propre avis.</li>
   </ul>
   ${paymentsPublic(env) ? `<h2 id="paiement">Paiement, annulation et remboursement</h2>${paymentRulesHtml()}` : ''}
+  ${plannerTerms(env)}
   <h2>5. Responsabilité</h2>
   <p>Mon Nzonzi vérifie les profils avant publication mais ne peut pas garantir le déroulement d’une cérémonie. En cas de désaccord entre une famille et un nzonzi, la solution se trouve d’abord entre eux. Vous pouvez nous signaler tout problème à ${contactLink()}.</p>
   <h2>6. Données personnelles</h2>
@@ -2304,7 +2324,7 @@ export async function catalog(request, env, regions) {
   }
   if (pathname === '/robots.txt' || pathname === '/sitemap.xml') {
     if (!isRead) return new Response(null, { status: 405, headers: catalogHeaders });
-    const body = pathname === '/robots.txt' ? robotsTxt() : sitemap(await listedProfiles(env));
+    const body = pathname === '/robots.txt' ? robotsTxt() : sitemap(await listedProfiles(env), env);
     return new Response(request.method === 'HEAD' ? null : body, { headers: { ...catalogHeaders, 'Cache-Control': 'public, max-age=3600', 'Content-Type': pathname === '/robots.txt' ? 'text/plain; charset=utf-8' : 'application/xml; charset=utf-8' } });
   }
   if (pathname === '/blog' || pathname === '/blog/' || pathname.startsWith('/blog/')) {
@@ -2348,14 +2368,14 @@ export async function catalog(request, env, regions) {
 
 // Page d'administration : liste des profils et validation avant publication.
 // Le contenu est inséré avec textContent côté navigateur (aucun HTML venant des profils).
-export function adminPage(extra = '') {
+export function adminPage(extra = '', shop = '') {
   const payments = Boolean(extra);
   const tab = (id, label) => `<a href="#${id}" data-tab="${id}">${label}<span class="count" data-count="${id}" hidden></span></a>`;
   return layout('Tableau de bord', `<main class="profile admin" id="main"><div class="shell">
   <p class="kicker">Administration</p>
   <h1>Tableau de bord</h1>
   <p id="admin-status" class="muted" role="status" aria-live="polite">Chargement…</p>
-  <nav class="space-tabs admin-tabs" aria-label="Administration">${tab('apercu', 'Vue d’ensemble')}${tab('nzonzi', 'Nzonzi')}${tab('familles', 'Familles')}${tab('demandes', 'Demandes')}${payments ? tab('paiements', 'Paiements') : ''}${tab('avis', 'Avis')}${tab('visites', 'Visites')}</nav>
+  <nav class="space-tabs admin-tabs" aria-label="Administration">${tab('apercu', 'Vue d’ensemble')}${tab('nzonzi', 'Nzonzi')}${tab('familles', 'Familles')}${tab('demandes', 'Demandes')}${payments ? tab('paiements', 'Paiements') : ''}${shop ? tab('boutique', 'Boutique') : ''}${tab('avis', 'Avis')}${tab('visites', 'Visites')}</nav>
 
   <div class="admin-panel" data-panel="apercu">
     <section aria-labelledby="todo-title" class="admin-first"><h2 id="todo-title">À faire</h2><ul id="todo" class="admin-todo"></ul></section>
@@ -2400,6 +2420,8 @@ export function adminPage(extra = '') {
     <div class="estimate-table"><table><thead><tr><th scope="col">Nzonzi</th><th scope="col">Reçoit</th><th scope="col">Prix famille</th><th scope="col">Votre commission</th></tr></thead><tbody id="estimate-rows"></tbody><tfoot id="estimate-total"></tfoot></table></div>
     <p id="estimate-note" class="muted visits-note"></p></section>
     <div>${extra}</div></div>` : ''}
+
+  ${shop ? `<div class="admin-panel" data-panel="boutique" hidden>${shop}</div>` : ''}
 
   <div class="admin-panel" data-panel="avis" hidden>
   <section id="avis-section" aria-labelledby="reviews-title" class="admin-first"><h2 id="reviews-title">Avis des familles</h2><p class="muted">Les familles qui ont contacté un nzonzi reçoivent un lien par email 2 jours après la date de leur cérémonie (45 jours après leur demande si elles n’ont pas donné de date). Un avis n’est publié qu’après votre accord. En cas de refus ou de retrait, la famille reçoit le motif par email.</p>
