@@ -550,7 +550,10 @@ export async function plannerRoute(request, env, url) {
   if (match[2]?.startsWith('/fichiers')) return match[3] ? planFileRead(request, env, row, match[3]) : planFileAdd(request, env, url, row);
   if (api) return planApi(request, env, url, row);
   if (request.method !== 'GET') return new Response(null, { status: request.method === 'HEAD' ? 200 : 405, headers: payHeaders });
-  if (match[2]) return planCopy(env, row, chosenLanguage(request) || 'fr');
+  if (match[2]) {
+    try { await planSeen(env, row); } catch { /* la copie part quand même */ }
+    return planCopy(env, row, chosenLanguage(request) || 'fr');
+  }
   // Lien ouvert sur un nouvel appareil : le planner s'affiche dans la langue de l'achat. « langue=ok » évite une boucle si les cookies sont refusés.
   if (!chosenLanguage(request) && row.lang !== 'fr' && !url.searchParams.has('langue')) return new Response(null, { status: 303, headers: { ...payHeaders, Location: `/langue/${row.lang}?retour=${encodeURIComponent(`/planner/${row.token}?langue=ok`)}` } });
   return payPage(planPageHtml({ lang: chosenLanguage(request) || 'fr', kind: row.kind, row, content: await planContent(env, row), files: Boolean(env.BUCKET) }));
@@ -598,13 +601,14 @@ async function planFileRead(request, env, row, id) {
   if (!object) return payPage(planNote('Document introuvable', 'Il a peut-être été retiré. Regardez dans la corbeille, dans « Mes données ».', `/planner/${row.token}#donnees`, 'Retour au planner'), 404);
   return new Response(object.body, { headers: { ...payHeaders, 'Content-Type': file.type, 'X-Content-Type-Options': 'nosniff', 'Cross-Origin-Resource-Policy': 'same-origin', 'Referrer-Policy': 'no-referrer', 'Content-Disposition': `inline; filename*=UTF-8''${encodeURIComponent(file.name.toWellFormed()).replace(/['()*]/g, c => '%' + c.charCodeAt(0).toString(16))}` } });
 }
+// Dernière visite, notée une fois par jour : c'est elle qui repousse la suppression. Appelée par l'enregistrement, la lecture
+// (la page la demande dès son ouverture, planner-client.js) et la copie ; pas par la page seule, que les robots des messageries ouvrent aussi.
+const planSeen = (env, row) => !row.seen_at || Date.now() - Date.parse(row.seen_at) > PLAN_DAY || row.warned_at
+  ? env.DB.prepare('UPDATE planners SET seen_at = ?, warned_at = NULL WHERE id = ?').bind(new Date().toISOString(), row.id).run() : null;
 async function planApi(request, env, url, row) {
-  // Dernière visite, notée une fois par jour : c'est elle qui repousse la suppression.
-  const seen = () => !row.seen_at || Date.now() - Date.parse(row.seen_at) > PLAN_DAY || row.warned_at
-    ? env.DB.prepare('UPDATE planners SET seen_at = ?, warned_at = NULL WHERE id = ?').bind(new Date().toISOString(), row.id).run() : null;
   try {
     if (request.method === 'GET') {
-      await seen();
+      await planSeen(env, row);
       return payJson(await planContent(env, row));
     }
     const { input, error } = await payReadJson(request, url, 300000);
@@ -647,7 +651,7 @@ async function planApi(request, env, url, row) {
       if (d) rows.push({ id: op.id, l: op.l, d, deleted: op.op === 'delete' ? now : null }); else refused.push(String(op?.id || '').slice(0, 40));
     }
     await planWrite(env, row.id, rows, now);
-    await seen();
+    await planSeen(env, row);
     return payJson({ ok: true, refused });
   } catch {
     return payJson({ error: 'Enregistrement impossible pour le moment.' }, 503);
@@ -660,7 +664,7 @@ async function planCopy(env, row, lang) {
   const state = { todo: 'À acheter', ok: 'Acheté', given: 'Remis' }, money = { todo: 'À préparer', ok: 'Prêt', given: 'Remis' }, step = PLAN_STEPS;
   const dates = planDates(row), couple = row.kind === 'couple', who = { couple: 'Les deux', lui: 'Lui', elle: 'Elle' }, booking = { idee: 'À contacter', devis: 'Devis demandé', ok: 'Réservé' }, side = { elle: 'Côté de la mariée', lui: 'Côté du marié', couple: 'Invités du couple' }, reply = { attente: 'En attente', oui: 'Confirmé', non: 'Ne vient pas' };
   const when = x => { const base = dates[x.c]; return base && x.o != null ? new Date(Date.parse(base + 'T12:00:00Z') - x.o * PLAN_DAY).toISOString().slice(0, 10) : ''; };
-  const table = (title, head, rows) => [[tr(title)], head.map(tr), ...rows, []];
+  const table = (title, head, rows) => [[tr(title)], head.map(label => row.currency === 'gbp' ? tr(label).replace('(€)', '(£)') : tr(label)), ...rows, []];
   const lines = [
     ...table('Mes dates', ['Étape', 'Date'], Object.entries(dates).map(([k, v]) => [tr(step[k]), v])),
     ...(couple ? [

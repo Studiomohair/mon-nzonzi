@@ -225,6 +225,11 @@ assert.equal(sent.filter(m => m.to[0].email === 'client@example.test' && /bient�
 const keep = row("email = 'client@example.test'");
 await get('/planner/' + next + '/api');
 assert.equal(row(`id = '${keep.id}'`).warned_at, null, 'une visite annule la suppression');
+// La copie compte aussi comme une visite. La page seule ne compte pas (robots des messageries) : c'est son code qui lit les données dès l'ouverture.
+db.prepare('UPDATE planners SET warned_at = ?, seen_at = NULL WHERE id = ?').run(keep.warned_at, keep.id);
+assert.match(await (await get('/planner/' + next)).text(), /draw\(\); flush\(\); pull\(\);/); assert.equal(row(`id = '${keep.id}'`).seen_at, null);
+await get('/planner/' + next + '/copie.csv');
+assert.deepEqual([row(`id = '${keep.id}'`).warned_at, Boolean(row(`id = '${keep.id}'`).seen_at)], [null, true], 'la copie annule la suppression');
 db.prepare('UPDATE planners SET warned_at = ?, seen_at = ? WHERE id = ?').run(keep.warned_at, planner.paid_at, keep.id);
 await cron(dotDay + 370 * day);
 const erased = row(`id = '${keep.id}'`);
@@ -420,6 +425,9 @@ assert.equal(sent.length, 2);
   const mail = to => sent.find(m => m.to[0].email === to); assert.match(mail('uk@example.test').textContent, /£17\.00/); assert.match(mail('admin@example.test').subject, /£17\.00/); assert.doesNotMatch(mail('uk@example.test').textContent, /€/);
   const uk = db.prepare("SELECT * FROM planners WHERE email = 'uk@example.test' ORDER BY kind DESC").all(); assert.deepEqual(uk.map(p => [p.kind, p.currency, p.amount_cents]), [['homme', 'gbp', 700], ['couple', 'gbp', 1000]]);
   const own = '/planner/' + uk[1].token; assert.equal(boot(await (await get(own, env, en)).text()).currency, 'gbp');
+  // Copie à télécharger : colonnes dans la devise payée, dans les deux planners.
+  for (const p of uk) for (const headers of [{}, en]) { const copy = await (await get('/planner/' + p.token + '/copie.csv', env, headers)).text(); assert.match(copy, /\(£\)/); assert.doesNotMatch(copy, /€/); }
+  assert.match(table, /Prix total \(€\)/); assert.doesNotMatch(table, /£/);
   await pay('GB', { email: 'uk2@example.test', planner: 'homme', devise: 'eur' }); assert.equal([...sessions.values()].at(-1).params['line_items[0][price_data][currency]'], 'eur'); assert.match([...sessions.values()].at(-1).params.cancel_url, /devise=eur#acheter/);
   const books = await (await get('/api/admin/boutique', env, admin)).json(); assert.ok(books.months.some(m => m.currency === 'gbp' && m.cents === 1700 && m.sales === 1)); assert.ok(books.months.some(m => m.currency === 'eur'));
   // Lien ouvert sur un appareil sans choix de langue : langue de l'achat, sans boucle si les cookies sont refusés.
