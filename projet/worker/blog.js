@@ -91,6 +91,7 @@ export const blogArticles = [
     kicker: 'Fiançailles',
     lead: 'Avant la dot, il y a les fiançailles : la première visite officielle de la famille du futur marié. Un moment court, mais décisif pour la suite.',
     published: '2026-12-09',
+    updated: '2026-12-23',
     minutes: 6,
     art: 'door',
     takeaways: [
@@ -105,19 +106,23 @@ export const blogArticles = [
 <p>C’est la <strong>première rencontre officielle</strong> entre les deux familles. Le futur marié ne vient pas seul : il est accompagné de membres de sa famille et, souvent, de son <a href="/blog/c-est-quoi-un-nzonzi">nzonzi</a>. La famille de la future mariée les reçoit, écoute la demande et y répond.</p>
 <p>Les fiançailles ne sont pas encore le mariage. Elles engagent les deux familles à préparer la <a href="/blog/la-dot-c-est-quoi">dot</a>, qui reste l’étape du mariage coutumier. L’<a href="https://acp.cd/culture/rdc-la-pre-dot-est-une-etape-preparatoire-et-non-un-mariage-analyse/" rel="noopener">Agence congolaise de presse</a> le rappelait en 2026 : la pré-dot est une étape préparatoire, pas un mariage.</p>
 
+<h2>Tout commence par une lettre</h2>
+<p>Avant toute visite, le futur marié écrit une <strong>lettre</strong> aux parents de sa fiancée pour leur annoncer son intention. Il la remet à sa fiancée, qui la transmet à ses parents.</p>
+<p>Selon leur réponse, une <strong>date</strong> est ensuite fixée pour la présentation des deux familles.</p>
+
 <h2>Comment se déroulent les fiançailles ?</h2>
 <p>Le déroulé varie, mais on retrouve souvent ces étapes :</p>
 <ol>
   <li><strong>L’arrivée et les salutations</strong> : la famille du futur marié se présente, les nzonzi échangent les premières paroles.</li>
   <li><strong>La demande</strong> : le nzonzi du futur marié explique la raison de la visite et présente le prétendant et sa famille.</li>
   <li><strong>La réponse</strong> : la famille de la future mariée se concerte. On demande souvent à la jeune femme si elle accepte.</li>
-  <li><strong>Les présents</strong> : la famille du futur marié remet ce qui a été prévu, souvent une lettre, des boissons ou une enveloppe, selon les coutumes.</li>
+  <li><strong>Les présents</strong> : la famille du futur marié remet ce qui a été prévu, souvent des boissons ou une enveloppe, selon les coutumes.</li>
   <li><strong>La suite</strong> : selon les familles, la liste de la dot est remise ce jour-là ou plus tard, et une date est fixée pour la dot.</li>
 </ol>
 <p>La rencontre se termine en général par un moment partagé : un repas, des boissons, des échanges plus détendus entre les deux familles.</p>
 
 <h2>Que faut-il apporter ?</h2>
-<p>Il n’existe pas de liste unique pour les fiançailles. Le plus souvent, la famille du futur marié apporte une <strong>lettre de demande</strong> et des <strong>présents symboliques</strong> : boissons, parfois une enveloppe. Certaines familles communiquent à l’avance ce qu’elles attendent. Le plus simple est de poser la question par l’intermédiaire des nzonzi : c’est précisément leur rôle.</p>
+<p>La <strong>lettre</strong> a déjà été remise avant la rencontre. Pour le jour de la présentation, il n’existe pas de liste unique : la famille du futur marié apporte le plus souvent des <strong>présents symboliques</strong>, comme des boissons et parfois une enveloppe. Certaines familles communiquent à l’avance ce qu’elles attendent. Le plus simple est de poser la question par l’intermédiaire des nzonzi : c’est précisément leur rôle.</p>
 
 <h2>Le rôle du nzonzi aux fiançailles</h2>
 <ul>
@@ -248,19 +253,19 @@ export const blogArticles = [
     kicker: 'Mariage',
     lead: 'Un mariage congolais se vit en plusieurs temps. Voici les grandes étapes les plus courantes, de la première visite à la fête.',
     published: '2026-11-26',
-    updated: '2026-12-09',
+    updated: '2026-12-23',
     minutes: 6,
     art: 'steps',
     takeaways: [
       'Le mariage se fait souvent en trois temps : coutumier, civil, religieux.',
-      'Tout commence par la présentation et la remise de la liste de la dot.',
+      'Tout commence par une lettre aux parents, puis la présentation des deux familles.',
       'L’ordre et le détail des étapes changent selon les familles.',
     ],
     body: `
 <p>Chaque famille a ses habitudes, et l’ordre des étapes peut changer, surtout dans la diaspora. Voici le déroulé le plus courant, pour vous repérer.</p>
 
 <h2>1. La présentation ou les fiançailles : « frapper à la porte »</h2>
-<p>Le futur marié, accompagné de quelques membres de sa famille, se présente à la famille de la future mariée pour demander officiellement sa main. On dit souvent qu’il vient « frapper à la porte ». Il apporte en général une lettre et un présent, comme des boissons. C’est la première rencontre officielle entre les deux familles. On parle aussi de <a href="/blog/fiancailles-congolaises-pre-dot">fiançailles ou de pré-dot</a>.</p>
+<p>Tout commence par une lettre : le futur marié la remet à sa fiancée, pour ses parents, afin de leur annoncer son intention. Selon leur réponse, une date est fixée. Accompagné de quelques membres de sa famille, il se présente alors à la famille de la future mariée pour demander officiellement sa main. On dit souvent qu’il vient « frapper à la porte », avec un présent, comme des boissons. C’est la première rencontre officielle entre les deux familles. On parle aussi de <a href="/blog/fiancailles-congolaises-pre-dot">fiançailles ou de pré-dot</a>.</p>
 
 <h2>2. La remise de la liste de la dot</h2>
 <p>Si la demande est acceptée, la famille de la future mariée se réunit et prépare la <a href="/blog/la-dot-c-est-quoi">liste de la dot</a>. Elle la remet ensuite à la famille du futur marié, parfois lors d’une rencontre dédiée. Les deux familles fixent aussi une date pour la cérémonie.</p>
