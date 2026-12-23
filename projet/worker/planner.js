@@ -337,6 +337,23 @@ const planBaseCss = `
 .pl-tag{display:inline-block;border-radius:6px;padding:1px 8px;font-size:13.5px;background:var(--blanc);margin-top:4px}.pl-tag.money{background:var(--success)}.pl-tag.strong{background:var(--bordeaux);color:#fff}
 .pl-bar{height:12px;border-radius:9px;background:var(--blanc);overflow:hidden;display:flex}.pl-bar i{background:var(--olive)}.pl-bar i.over{background:var(--bordeaux)}
 `;
+// Fiches produit pour Google (données structurées de /boutique), à garder d'accord avec les conditions de vente (/cgu#planner) :
+// envoi par email dès le paiement, sans frais ; pas de retour, l'acheteur renonce aux 14 jours avant de payer.
+// Jamais de note ni d'avis ici tant que de vrais acheteurs n'en ont pas laissé (Google signale ces champs comme facultatifs).
+const planGoogleText = {
+  homme: 'Planner en ligne pour le futur marié : liste de la dot, tâches, délégation, budget et guide, des fiançailles au jour de la dot.',
+  couple: 'Planner en ligne pour le mariage congolais : professionnels et contrats, déroulé du jour J, invités, budget et guide, de la mairie à la soirée.',
+};
+const planGoogleCountries = ['FR', 'BE', 'CH', 'LU', 'DE', 'GB'];
+function planGoogleDelivery(currency) {
+  const sameDay = { '@type': 'QuantitativeValue', minValue: 0, maxValue: 0, unitCode: 'DAY' };
+  return {
+    shippingDetails: { '@type': 'OfferShippingDetails', shippingRate: { '@type': 'MonetaryAmount', value: 0, currency: currency.toUpperCase() },
+      shippingDestination: planGoogleCountries.map(addressCountry => ({ '@type': 'DefinedRegion', addressCountry })),
+      deliveryTime: { '@type': 'ShippingDeliveryTime', handlingTime: sameDay, transitTime: sameDay } },
+    hasMerchantReturnPolicy: { '@type': 'MerchantReturnPolicy', applicableCountry: planGoogleCountries, returnPolicyCategory: 'https://schema.org/MerchantReturnNotPermitted' },
+  };
+}
 const planShopCss = planBaseCss + `
 .shop{padding-bottom:72px}.shop section{margin-top:clamp(44px,6vw,72px)}
 .shop-hero{width:min(1400px,calc(100% - 32px));margin:0 auto;border-radius:36px;background:#F5E6DC;color:var(--ink);position:relative;overflow:hidden;padding:clamp(28px,5vw,64px) 0}
@@ -427,8 +444,8 @@ function planShop(request, env, { error = '', lostError = '', email = '', offer 
   </script>`,
   { seo: open ? { fullTitle: 'Planner de mariage congolais : dot, église, soirée · Mon Nzonzi', path: '/boutique', description: 'Préparez votre dot et votre mariage congolais : liste de la dot, prestataires, déroulé du jour J, invités, budget et guide. Essai gratuit, paiement unique.', jsonLd: [
     breadcrumbs([['Accueil', '/'], ['Boutique', '/boutique']]),
-    ...products.map(([key]) => ({ '@context': 'https://schema.org', '@type': 'Product', name: PLAN_OFFERS[key].name + ' · mariage congolais', image: SITE_ORIGIN + media(key + '-affiche', 'webp'), brand: { '@type': 'Brand', name: 'Mon Nzonzi' },
-      offers: { '@type': 'Offer', url: SITE_ORIGIN + '/boutique', price: (planOfferCents(key, currency) / 100).toFixed(2), priceCurrency: currency.toUpperCase(), availability: 'https://schema.org/InStock' } })),
+    ...products.map(([key]) => ({ '@context': 'https://schema.org', '@type': 'Product', name: PLAN_OFFERS[key].name + ' · mariage congolais', description: planGoogleText[key], image: SITE_ORIGIN + media(key + '-affiche', 'webp'), brand: { '@type': 'Brand', name: 'Mon Nzonzi' },
+      offers: { '@type': 'Offer', url: SITE_ORIGIN + '/boutique', price: (planOfferCents(key, currency) / 100).toFixed(2), priceCurrency: currency.toUpperCase(), availability: 'https://schema.org/InStock', ...planGoogleDelivery(currency) } })),
   ] } : null });
 }
 
