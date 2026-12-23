@@ -71,7 +71,16 @@ for (const lang of ['en', 'de', 'nl']) {
 }
 html = await (await get('/boutique')).text();
 assert.match(await (await get('/sitemap.xml')).text(), /mon-nzonzi\.fr\/boutique</);
-assert.match(await (await get('/boutique')).text(), /"@type":"Product","name":"Planner homme[^}]*\}[^}]*"price":"10\.00","priceCurrency":"EUR"/);
+// Fiches produit pour Google : prix, description, envoi par email sans frais, pas de retour, et jamais d'avis inventé.
+{
+  const sheets = [...(await (await get('/boutique')).text()).matchAll(/<script type="application\/ld\+json">(.*?)<\/script>/gs)].map(m => JSON.parse(m[1])).filter(d => d['@type'] === 'Product');
+  assert.deepEqual(sheets.map(d => [d.offers.price, d.offers.priceCurrency]), [['10.00', 'EUR'], ['15.00', 'EUR']]);
+  for (const d of sheets) {
+    assert.ok(d.description.length > 50); assert.equal(d.review, undefined); assert.equal(d.aggregateRating, undefined);
+    assert.equal(d.offers.shippingDetails.shippingRate.value, 0); assert.equal(d.offers.shippingDetails.shippingRate.currency, 'EUR');
+    assert.match(d.offers.hasMerchantReturnPolicy.returnPolicyCategory, /MerchantReturnNotPermitted$/);
+  }
+}
 assert.match(await (await get('/cgu')).text(), /id="planner"[\s\S]*renoncer à ce droit/);
 assert.match(await (await get('/confidentialite')).text(), /<strong>Planners<\/strong>/);
 assert.match(html, /value="homme" checked/); assert.match(await (await get('/boutique?planner=deux')).text(), /value="deux" checked/);
