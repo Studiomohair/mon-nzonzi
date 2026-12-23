@@ -22,8 +22,8 @@ export const planModel = [
 ].map(([g, n, q, e, off]) => ({ g, n, q, e, off: Boolean(off), m: planMoney.test(n) }));
 // [étape, nombre de jours avant, tâche] : écrites d'avance dans chaque planner, modifiables.
 export const planTasks = [
-  ['fian', 75, 'Prévenir mon père et mes oncles'], ['fian', 55, 'Choisir mon nzonzi'], ['fian', 30, 'Demander à l’autre famille ce qu’elle attend'],
-  ['fian', 21, 'Décider qui m’accompagne'], ['fian', 14, 'Écrire la lettre de demande'], ['fian', 7, 'Acheter les boissons et le présent'],
+  ['fian', 75, 'Prévenir mon père et mes oncles'], ['fian', 70, 'Écrire la lettre de demande'], ['fian', 55, 'Choisir mon nzonzi'], ['fian', 30, 'Demander à l’autre famille ce qu’elle attend'],
+  ['fian', 21, 'Décider qui m’accompagne'], ['fian', 7, 'Acheter les boissons et le présent'],
   ['dot', 65, 'Recevoir la liste de la dot'], ['dot', 60, 'Relire la liste avec mon nzonzi'], ['dot', 55, 'Demander les tailles des parents'],
   ['dot', 50, 'Répartir les achats dans ma famille'], ['dot', 45, 'Relancer les cotisations'], ['dot', 30, 'Choisir ma tenue'],
   ['dot', 14, 'Commander les boissons'], ['dot', 7, 'Prévoir une voiture pour transporter la dot'], ['dot', 3, 'Emballer et étiqueter la dot'],
@@ -44,7 +44,7 @@ export function planDemoItems(tr) {
 // Guide : [titre, blocs]. Bloc : ['p', texte] ou ['ol' | 'ul', lignes]. Seul le premier chapitre est lisible dans l'exemple.
 export const planGuide = [
   ['Dans quel ordre se passent les étapes ?', [
-    ['ol', ['<strong>Les fiançailles</strong> : la famille du futur marié vient se présenter et demander la main.', '<strong>La liste</strong> : la famille de la future mariée la prépare et la remet.', '<strong>La dot</strong>, ou mariage coutumier : les nzonzi parlent, la dot est présentée et acceptée.', '<strong>La mairie</strong> : en France, c’est le seul mariage reconnu par la loi.', '<strong>L’église et la fête</strong>, si vous le souhaitez.']],
+    ['ol', ['<strong>Les fiançailles</strong> : vous remettez une lettre à votre fiancée, pour ses parents. Selon leur réponse, une date est fixée et les deux familles se rencontrent.', '<strong>La liste</strong> : la famille de la future mariée la prépare et la remet.', '<strong>La dot</strong>, ou mariage coutumier : les nzonzi parlent, la dot est présentée et acceptée.', '<strong>La mairie</strong> : en France, c’est le seul mariage reconnu par la loi.', '<strong>L’église et la fête</strong>, si vous le souhaitez.']],
     ['p', 'En RDC, le Code de la famille fait de la dot une condition du mariage. En France, elle n’a pas de valeur légale.']]],
   ['Que faire quand vous recevez la liste ?', [
     ['ol', ['Remerciez, et ne répondez pas tout de suite sur le contenu.', 'Recopiez chaque ligne dans l’onglet « La dot », avec un prix estimé.', 'Lisez-la avec votre père, vos oncles et votre nzonzi. Marquez ce qui est à discuter.', 'Laissez votre nzonzi parler à l’autre famille. Ne négociez pas vous-même.', 'N’achetez les grosses pièces qu’une fois la liste confirmée.', 'Demandez les tailles et les pointures pour les tenues des parents.']]]],

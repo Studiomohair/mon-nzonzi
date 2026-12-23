@@ -78,7 +78,7 @@ assert.match(html, /value="homme" checked/); assert.match(await (await get('/bou
 // Exemple : sans achat, sans adresse d'enregistrement, et sans le guide complet (réservé aux acheteurs).
 html = await (await get('/boutique/essai')).text();
 assert.match(html, /"demo":true/); assert.match(html, /"api":""/);
-assert.match(html, /Les fiançailles<\/strong> : la famille/); assert.doesNotMatch(html, /Remerciez, et ne répondez pas/);
+assert.match(html, /Les fiançailles<\/strong> : vous remettez une lettre/); assert.doesNotMatch(html, /Remerciez, et ne répondez pas/);
 for (const lang of ['en', 'de', 'nl']) assert.ok(!(await (await get('/boutique/essai', env, { Cookie: 'mnz_langue=' + lang })).text()).includes('Remerciez, et ne répondez pas'), lang);
 html = await (await get('/boutique/essai/couple')).text();
 assert.match(html, /"kind":"couple"/); assert.match(html, /DJ Mokonzi/); assert.match(html, /"api":""/); assert.doesNotMatch(html, /Un devis écrit, avec la date/);
