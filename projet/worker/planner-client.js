@@ -511,5 +511,6 @@
     setInterval(pull, 30000);
     status(t('Enregistré'), 'ok');
   }
-  draw(); flush();
+  // Lecture dès l'ouverture : c'est elle qui compte la visite (planSeen, planner.js), même si la page est vite refermée.
+  draw(); flush(); pull();
 })();
