@@ -181,6 +181,26 @@ async function adminSiteSources(env,fromDay,toDay){
  }catch{return [];}
 }
 // Pays des visiteurs (compteur du site, table site_countries_daily) sur la période.
+// Détail des 15 premiers pays (provenance, pages, réseaux : 6 premiers de chaque) et robots écartés, sur la période.
+async function adminCountryDetails(env,fromDay,toDay,countries){
+ const out={};
+ if(!env.DB||!countries.length)return out;
+ try{
+  const list=countries.slice(0,15);
+  const {results}=await env.DB.prepare('SELECT country, kind, value, SUM(n) AS n FROM site_country_details_daily WHERE day >= ? AND day <= ? AND country IN ('+list.map(()=>'?').join(',')+') GROUP BY country, kind, value ORDER BY n DESC, value').bind(fromDay,toDay,...list).all();
+  for(const r of results){const c=out[r.country]||(out[r.country]={source:[],page:[],reseau:[]});const rows=c[r.kind];if(rows&&rows.length<6)rows.push({value:r.value,n:Number(r.n)||0});}
+ }catch{}
+ return out;
+}
+async function adminRobots(env,fromDay,toDay){
+ const empty={total:0,reasons:[],countries:[],networks:[]};
+ if(!env.DB)return empty;
+ try{
+  const q=async(col,limit)=>(await env.DB.prepare('SELECT '+col+' AS value, SUM(hits) AS n FROM site_robots_daily WHERE day >= ? AND day <= ? GROUP BY '+col+' ORDER BY n DESC, value LIMIT '+limit).bind(fromDay,toDay).all()).results.map(r=>({value:r.value,n:Number(r.n)||0}));
+  const reasons=await q('reason',5);
+  return {total:reasons.reduce((t,r)=>t+r.n,0),reasons,countries:await q('country',8),networks:await q('network',8)};
+ }catch{return empty;}
+}
 async function adminSiteCountries(env,fromDay,toDay){
  if(!env.DB)return [];
  try{
@@ -222,7 +242,8 @@ export async function adminVisitsApi(request,env,now=Date.now()){
  const site=await siteLiveVisits(env,now);
  // ?direct=1 : seulement le compteur du site (actualisé toutes les 15 secondes par l'onglet), sans appel à Cloudflare.
  if(new URL(request.url).searchParams.get('direct')==='1')return json({site});
- const base={period,months,range:{from:fromDay,to:toDay},fiches:await adminProfileVisits(env,fromDay,toDay),site,siteSources:await adminSiteSources(env,fromDay,toDay),siteCountries:await adminSiteCountries(env,fromDay,toDay),sitePages:await adminSitePages(env,fromDay,toDay),siteActions:await adminSiteActions(env,fromDay,toDay)};
+ const siteCountries=await adminSiteCountries(env,fromDay,toDay);
+ const base={period,months,range:{from:fromDay,to:toDay},fiches:await adminProfileVisits(env,fromDay,toDay),site,siteSources:await adminSiteSources(env,fromDay,toDay),siteCountries,countryDetails:await adminCountryDetails(env,fromDay,toDay,siteCountries.map(r=>r.country)),robots:await adminRobots(env,fromDay,toDay),sitePages:await adminSitePages(env,fromDay,toDay),siteActions:await adminSiteActions(env,fromDay,toDay)};
  const account=String(env.CF_ACCOUNT_ID||'').trim();
  if(!String(env.CF_ANALYTICS_API_TOKEN||'').trim()||!HEX32.test(account))return json({configured:false,...base});
  try{
@@ -296,12 +317,32 @@ async function daySalt(env,day){
  }
  return row.salt;
 }
-const humanPageView=request=>{
- if(request.method!=='GET')return false;
+// Réseaux d'hébergeurs (serveurs loués, clouds, VPN commerciaux) : une vraie personne y navigue rarement, les robots
+// qui se font passer pour un navigateur très souvent. Numéros d'AS donnés par Cloudflare (request.cf.asn). Pas
+// Cloudflare, Akamai ni Fastly : iCloud Private Relay (vrais utilisateurs d'iPhone) passe par eux.
+const HOSTING_ASNS=new Set([16509,14618,8987,396982,19527,8075,8068,14061,16276,24940,213230,63949,45102,37963,132203,45090,136907,55990,31898,20473,51167,40021,60781,28753,9009,12876,60068,212238,21859,135377,36352,53667,62240,46606,47583,202425,206264,49505,57523,200019,210644,43357,174,3223,35916,8100,46844,138915,141995,152194,149440]);
+const HOSTING_NAMES=/amazon|aws|google cloud|microsoft|azure|digitalocean|ovh|hetzner|linode|alibaba|aliyun|tencent|huawei|oracle|vultr|choopa|contabo|leaseweb|m247|scaleway|datacamp|cdn77|zenlayer|ucloud|colocrossing|frantech|clouvider|hostinger|kamatera|netcup|psychz|quadranet|g-core|gcore|hosting|datacenter|data center|servers?\b|vps|dedicated/i;
+export function hostingNetwork(request){
+ const asn=Number(request.cf?.asn)||0;const name=String(request.cf?.asOrganization||'');
+ return HOSTING_ASNS.has(asn)||(name&&HOSTING_NAMES.test(name)&&!/cloudflare|akamai|fastly|apple/i.test(name));
+}
+// Pourquoi une requête ressemble à un robot ('' si elle ressemble à une vraie personne) :
+// agent = se présente comme un robot ou un outil ; entetes = pas de langue (Accept-Language), qu'un vrai navigateur envoie
+// toujours ; hebergeur = vient d'un serveur loué, d'un cloud ou d'un VPN commercial.
+export function robotReason(request){
  const agent=request.headers.get('User-Agent')||'';
- if(!/^Mozilla\//.test(agent)||BOT_AGENT.test(agent))return false;
- return !/prefetch|prerender/i.test((request.headers.get('Sec-Purpose')||'')+(request.headers.get('Purpose')||'')+(request.headers.get('X-Purpose')||''));
-};
+ if(!/^Mozilla\//.test(agent)||BOT_AGENT.test(agent))return 'agent';
+ if(!(request.headers.get('Accept-Language')||'').trim())return 'entetes';
+ if(hostingNetwork(request))return 'hebergeur';
+ return '';
+}
+const prefetched=request=>/prefetch|prerender/i.test((request.headers.get('Sec-Purpose')||'')+(request.headers.get('Purpose')||'')+(request.headers.get('X-Purpose')||''));
+const humanPageView=request=>request.method==='GET'&&!robotReason(request)&&!prefetched(request);
+// Nom du réseau d'un visiteur (fournisseur d'accès ou hébergeur, donné par Cloudflare), pour les statistiques par pays.
+export function visitNetwork(request){
+ const name=String(request.cf?.asOrganization||'').replace(/[^\p{L}\p{N} .,&()'-]/gu,'').trim().slice(0,60);
+ return name||(request.cf?.asn?'AS'+Number(request.cf.asn):'Réseau inconnu');
+}
 // Compteur de visiteurs du site en temps réel (migration 0017), pour l'onglet Visites de l'admin. Pages publiques
 // seulement (pas l'admin, l'espace nzonzi, l'API ni les paiements), sans robots ni préchargements, et pas l'admin
 // connectée (cookie Cloudflare Access). Une personne = une empreinte du jour (sel + IP + navigateur), jamais l'IP.
@@ -378,8 +419,7 @@ export function siteActionOf(request,response){
 }
 export async function recordSiteAction(request,env,action,now=Date.now()){
  if(!env?.DB||!SITE_ACTIONS[action])return false;
- const agent=request.headers.get('User-Agent')||'';
- if(!/^Mozilla\//.test(agent)||BOT_AGENT.test(agent)||/(^|;\s*)CF_Authorization=/.test(request.headers.get('Cookie')||''))return false;
+ if(robotReason(request)||/(^|;\s*)CF_Authorization=/.test(request.headers.get('Cookie')||''))return false;
  try{
   const day=parisDay(now);const hash=await siteVisitorHash(request,env,day);
   const fresh=changed(await env.DB.prepare('INSERT OR IGNORE INTO site_action_seen (hash, day, action) VALUES (?, ?, ?)').bind(hash,day,action).run());
@@ -402,20 +442,29 @@ async function siteActionRoute(request,env,url){
 // Script des pages publiques : signale les clics vers WhatsApp, les réseaux, un téléphone ou un email (aucune donnée personnelle).
 export const SITE_ACTION_SCRIPT='<script>document.addEventListener("click",function(e){var a=e.target&&e.target.closest&&e.target.closest("a[href]");if(!a)return;var h=String(a.href||"").toLowerCase(),k="";if(h.indexOf("tel:")===0)k="telephone";else if(h.indexOf("mailto:")===0)k="email";else if(h.indexOf("wa.me/")>-1||h.indexOf("whatsapp.")>-1)k="whatsapp";else if(h.indexOf("instagram.com")>-1)k="instagram";else if(h.indexOf("tiktok.com")>-1)k="tiktok";else if(h.indexOf("facebook.com")>-1||h.indexOf("fb.me")>-1)k="facebook";else if(h.indexOf("//x.com")>-1||h.indexOf("twitter.com")>-1)k="x";if(!k)return;try{fetch("/suivi",{method:"POST",keepalive:true,headers:{"Content-Type":"application/json"},body:JSON.stringify({a:k})}).catch(function(){});}catch(_){}},true);</script>';
 export async function recordSiteVisit(request,env,response,now=Date.now()){
- if(!env?.DB||!humanPageView(request))return false;
+ if(!env?.DB||request.method!=='GET'||prefetched(request))return false;
  if(!(response.status===200||(response.status===503&&siteClosed(request,env)))||!(response.headers.get('Content-Type')||'').startsWith('text/html'))return false;
  const url=new URL(request.url);
  if(SITE_VISIT_SKIP.test(url.pathname)||/(^|;\s*)CF_Authorization=/.test(request.headers.get('Cookie')||''))return false;
+ const robot=robotReason(request);
+ if(robot){
+  // Non comptée comme visite, mais notée (pays, raison, réseau) pour que l'admin voie ce qui a été écarté.
+  await env.DB.prepare('INSERT INTO site_robots_daily (day, country, reason, network, hits) VALUES (?, ?, ?, ?, 1) ON CONFLICT(day, country, reason, network) DO UPDATE SET hits = hits + 1').bind(parisDay(now),visitCountry(request),robot,visitNetwork(request)).run().catch(()=>{});
+  return false;
+ }
  try{
-  const day=parisDay(now);
+  const day=parisDay(now);const country=visitCountry(request);
+  const detail=(kind,value)=>env.DB.prepare('INSERT INTO site_country_details_daily (day, country, kind, value, n) VALUES (?, ?, ?, ?, 1) ON CONFLICT(day, country, kind, value) DO UPDATE SET n = n + 1').bind(day,country,kind,value).run().catch(()=>{});
   const hash=await siteVisitorHash(request,env,day);
   const path=url.pathname.slice(0,200);
   const fresh=changed(await env.DB.prepare('INSERT OR IGNORE INTO site_presence (hash, day, last_at, path) VALUES (?, ?, ?, ?)').bind(hash,day,now,path).run());
   if(!fresh)await env.DB.prepare('UPDATE site_presence SET last_at = ?, path = ? WHERE hash = ?').bind(now,path,hash).run();
   else{
    await env.DB.prepare('INSERT INTO site_sources_daily (day, source, visitors) VALUES (?, ?, 1) ON CONFLICT(day, source) DO UPDATE SET visitors = visitors + 1').bind(day,visitSource(request)).run().catch(()=>{});
-   await env.DB.prepare('INSERT INTO site_countries_daily (day, country, visitors) VALUES (?, ?, 1) ON CONFLICT(day, country) DO UPDATE SET visitors = visitors + 1').bind(day,visitCountry(request)).run().catch(()=>{});
+   await env.DB.prepare('INSERT INTO site_countries_daily (day, country, visitors) VALUES (?, ?, 1) ON CONFLICT(day, country) DO UPDATE SET visitors = visitors + 1').bind(day,country).run().catch(()=>{});
+   await detail('source',visitSource(request));await detail('reseau',visitNetwork(request));
   }
+  await detail('page',pagePath(url.pathname));
   await env.DB.prepare('INSERT INTO site_pages_daily (day, path, views, entries) VALUES (?, ?, 1, ?) ON CONFLICT(day, path) DO UPDATE SET views = views + 1, entries = entries + excluded.entries').bind(day,pagePath(url.pathname),fresh?1:0).run().catch(()=>{});
   await env.DB.prepare('INSERT INTO site_visits_daily (day, visitors, views) VALUES (?, ?, 1) ON CONFLICT(day) DO UPDATE SET visitors = visitors + excluded.visitors, views = views + 1').bind(day,fresh?1:0).run();
   return true;
@@ -443,7 +492,7 @@ export const SIGNUP_FUNNEL_FROM='2026-12-16';
 export async function recordSignupStep(request,env,step,now=Date.now()){
  if(!env?.DB||!SIGNUP_STEPS.includes(step))return false;
  const agent=request.headers.get('User-Agent')||'';
- if(!/^Mozilla\//.test(agent)||BOT_AGENT.test(agent)||/prefetch|prerender/i.test((request.headers.get('Sec-Purpose')||'')+(request.headers.get('Purpose')||'')))return false;
+ if(robotReason(request)||prefetched(request))return false;
  if(/(^|;\s*)CF_Authorization=/.test(request.headers.get('Cookie')||''))return false;
  try{
   const day=parisDay(now);
@@ -535,9 +584,8 @@ async function widgetRoute(request,env){
 }
 export async function recordProfileView(request,env,slug,now=Date.now()){
  if(!env?.DB||request.method!=='GET')return false;
+ if(robotReason(request)||prefetched(request))return false;
  const agent=request.headers.get('User-Agent')||'';
- if(!/^Mozilla\//.test(agent)||BOT_AGENT.test(agent))return false;
- if(/prefetch|prerender/i.test((request.headers.get('Sec-Purpose')||'')+(request.headers.get('Purpose')||'')+(request.headers.get('X-Purpose')||'')))return false;
  try{
   const owner=await env.DB.prepare('SELECT user_id FROM nzozi_profiles WHERE slug = ? AND published_json IS NOT NULL').bind(slug).first();
   if(!owner)return false;
