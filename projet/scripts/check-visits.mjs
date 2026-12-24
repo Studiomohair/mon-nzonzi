@@ -2,7 +2,7 @@
 // aucune adresse IP en base, empreintes effacées le lendemain, affichage dans l'espace nzonzi.
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
-import worker, { parisDay, profileVisits, recordProfileView, siteLiveVisits, siteActionOf, visitCountry, visitSource } from '../worker/index.js';
+import worker, { parisDay, profileVisits, recordProfileView, robotReason, siteLiveVisits, siteActionOf, visitCountry, visitSource } from '../worker/index.js';
 import { createTestDb } from './d1-test-db.mjs';
 
 const { db, DB } = createTestDb();
@@ -17,7 +17,7 @@ db.prepare('INSERT INTO nzonzi_sessions (token_hash, account_id, created_at, exp
 const browser = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1';
 const pending = [];
 const ctx = { waitUntil: p => pending.push(p) };
-const visit = async (path, headers = {}) => { const r = await worker.fetch(new Request('https://example.test' + path, { headers: { 'User-Agent': browser, 'CF-Connecting-IP': '203.0.113.7', ...headers } }), env, ctx); await Promise.all(pending.splice(0)); return r; };
+const visit = async (path, headers = {}) => { const r = await worker.fetch(new Request('https://example.test' + path, { headers: { 'User-Agent': browser, 'Accept-Language': 'fr-FR,fr;q=0.9', 'CF-Connecting-IP': '203.0.113.7', ...headers } }), env, ctx); await Promise.all(pending.splice(0)); return r; };
 const count = () => db.prepare("SELECT COALESCE(SUM(visits), 0) AS n FROM profile_views WHERE profile_slug = 'jean-mavungu'").get().n;
 
 assert.equal((await visit('/nzonzi/jean-mavungu')).status, 200);
@@ -32,7 +32,7 @@ await visit('/nzonzi/jean-mavungu', { 'Sec-Purpose': 'prefetch', 'CF-Connecting-
 await visit('/nzonzi/jean-mavungu?envoye=1', { 'CF-Connecting-IP': '192.0.2.251' });
 await visit('/nzonzi/jean-mavungu', { Cookie: 'mnz_nzonzi=' + token, 'CF-Connecting-IP': '192.0.2.252' }); // le nzonzi lui-même
 await visit('/nzonzi/inconnu', { 'CF-Connecting-IP': '192.0.2.253' });
-assert.equal((await worker.fetch(new Request('https://example.test/nzonzi/jean-mavungu', { method: 'HEAD', headers: { 'User-Agent': browser, 'CF-Connecting-IP': '192.0.2.254' } }), env, ctx)).status, 200);
+assert.equal((await worker.fetch(new Request('https://example.test/nzonzi/jean-mavungu', { method: 'HEAD', headers: { 'User-Agent': browser, 'Accept-Language': 'fr-FR,fr;q=0.9', 'CF-Connecting-IP': '192.0.2.254' } }), env, ctx)).status, 200);
 await Promise.all(pending.splice(0));
 assert.equal(count(), 2);
 assert.equal(db.prepare('SELECT COUNT(*) AS n FROM profile_views').get().n, 1);
@@ -44,7 +44,7 @@ assert.equal(db.prepare('SELECT COUNT(*) AS n FROM profile_view_salts').get().n,
 
 // Le lendemain : nouveau sel, anciennes empreintes et ancien sel effacés, la même personne compte à nouveau.
 const tomorrow = Date.now() + 864e5;
-const request = new Request('https://example.test/nzonzi/jean-mavungu', { headers: { 'User-Agent': browser, 'CF-Connecting-IP': '203.0.113.7' } });
+const request = new Request('https://example.test/nzonzi/jean-mavungu', { headers: { 'User-Agent': browser, 'Accept-Language': 'fr-FR,fr;q=0.9', 'CF-Connecting-IP': '203.0.113.7' } });
 assert.equal(await recordProfileView(request, env, 'jean-mavungu', tomorrow), true);
 assert.deepEqual(db.prepare('SELECT DISTINCT day FROM profile_view_seen').all().map(r => r.day), [parisDay(tomorrow)]);
 assert.deepEqual(db.prepare('SELECT day FROM profile_view_salts').all().map(r => r.day), [parisDay(tomorrow)]);
@@ -141,7 +141,7 @@ assert.deepEqual(db.prepare('SELECT source, visitors FROM site_sources_daily ORD
 const withSources = await (await worker.fetch(new Request('https://example.test/api/admin/visites', { headers: admin }), adminEnv, ctx)).json();
 assert.deepEqual(withSources.siteSources, [{ source: 'Instagram', visitors: 2 }, { source: 'Accès direct', visitors: 1 }]);
 // Pays des visiteurs : code Cloudflare (request.cf.country), compté une fois par visiteur et par jour.
-const withCountry = (path, ip, country) => { const r = new Request('https://example.test' + path, { headers: { 'User-Agent': browser, 'CF-Connecting-IP': ip } }); if (country !== undefined) Object.defineProperty(r, 'cf', { value: { country } }); return r; };
+const withCountry = (path, ip, country) => { const r = new Request('https://example.test' + path, { headers: { 'User-Agent': browser, 'Accept-Language': 'fr-FR,fr;q=0.9', 'CF-Connecting-IP': ip } }); if (country !== undefined) Object.defineProperty(r, 'cf', { value: { country } }); return r; };
 assert.equal(visitCountry(withCountry('/', '1', 'be')), 'BE');
 assert.equal(visitCountry(withCountry('/', '1', 'T1')), 'XX');
 assert.equal(visitCountry(withCountry('/', '1')), 'XX');
@@ -182,7 +182,7 @@ assert.equal(act('POST', '/famille/connexion', 303, { Location: '/famille/connex
 assert.equal(act('POST', '/avis/abc', 303, { Location: '/avis/abc' }), 'avis');
 assert.equal(act('POST', '/reservation/R1', 303, { Location: 'https://checkout.stripe.com/c/pay/x' }), 'paiement');
 assert.equal(act('POST', '/reservation/R1', 303, { Location: '/reservation/R1' }), '');
-const click = (body, headers = {}) => worker.fetch(new Request('https://example.test/suivi', { method: 'POST', headers: { 'User-Agent': browser, 'CF-Connecting-IP': '203.0.113.83', Origin: 'https://example.test', 'Content-Type': 'application/json', ...headers }, body }), env, ctx);
+const click = (body, headers = {}) => worker.fetch(new Request('https://example.test/suivi', { method: 'POST', headers: { 'User-Agent': browser, 'Accept-Language': 'fr-FR,fr;q=0.9', 'CF-Connecting-IP': '203.0.113.83', Origin: 'https://example.test', 'Content-Type': 'application/json', ...headers }, body }), env, ctx);
 assert.equal((await click('{"a":"whatsapp"}')).status, 204);
 assert.equal((await click('{"a":"whatsapp"}')).status, 204);
 assert.equal((await click('{"a":"whatsapp"}', { 'CF-Connecting-IP': '203.0.113.84' })).status, 204);
@@ -194,4 +194,28 @@ const withActions = await (await worker.fetch(new Request('https://example.test/
 assert.deepEqual(withActions.siteActions.map(r => [r.action, r.people, r.total]), [['whatsapp', 2, 3], ['recherche', 1, 2]]);
 assert.equal(withActions.siteActions[0].label, 'Clic vers WhatsApp');
 assert.deepEqual(withActions.sitePages.find(r => r.path === '/faq'), { path: '/faq', views: 3, entries: 2 });
+// Robots déguisés : sans langue, ou depuis un hébergeur (AS d'un cloud / VPN) ; notés à part, avec pays et réseau.
+const req = (headers, cf) => { const r = new Request('https://example.test/', { headers: { 'User-Agent': browser, ...headers } }); if (cf) Object.defineProperty(r, 'cf', { value: cf }); return r; };
+assert.equal(robotReason(req({ 'Accept-Language': 'fr' })), '');
+assert.equal(robotReason(req({})), 'entetes');
+assert.equal(robotReason(req({ 'Accept-Language': 'fr', 'User-Agent': 'curl/8' })), 'agent');
+assert.equal(robotReason(req({ 'Accept-Language': 'fr' }, { asn: 16509, asOrganization: 'Amazon.com, Inc.' })), 'hebergeur');
+assert.equal(robotReason(req({ 'Accept-Language': 'fr' }, { asn: 99999, asOrganization: 'Hetzner Online GmbH' })), 'hebergeur');
+assert.equal(robotReason(req({ 'Accept-Language': 'fr' }, { asn: 13335, asOrganization: 'Cloudflare, Inc.' })), '', 'iCloud Private Relay');
+assert.equal(robotReason(req({ 'Accept-Language': 'ar' }, { asn: 42003, asOrganization: 'Touch' })), '');
+db.exec('DELETE FROM site_robots_daily; DELETE FROM site_country_details_daily; DELETE FROM site_countries_daily; DELETE FROM site_presence;');
+const hit = async (ip, headers, cf, path = '/') => { const r = new Request('https://example.test' + path, { headers: { 'User-Agent': browser, 'CF-Connecting-IP': ip, ...headers } }); Object.defineProperty(r, 'cf', { value: cf }); await worker.fetch(r, env, ctx); await Promise.all(pending.splice(0)); };
+await hit('203.0.113.90', {}, { country: 'LB', asn: 42003, asOrganization: 'Touch' });
+await hit('203.0.113.91', { 'Accept-Language': 'en' }, { country: 'LB', asn: 24940, asOrganization: 'Hetzner Online GmbH' });
+await hit('203.0.113.91', { 'Accept-Language': 'en' }, { country: 'LB', asn: 24940, asOrganization: 'Hetzner Online GmbH' }, '/faq');
+await hit('203.0.113.92', { 'Accept-Language': 'ar', Referer: 'https://www.tiktok.com/' }, { country: 'LB', asn: 42003, asOrganization: 'Touch' });
+await hit('203.0.113.92', { 'Accept-Language': 'ar' }, { country: 'LB', asn: 42003, asOrganization: 'Touch' }, '/faq');
+assert.deepEqual(db.prepare('SELECT country, reason, network, hits FROM site_robots_daily ORDER BY reason').all().map(r => [r.country, r.reason, r.network, r.hits]), [['LB', 'entetes', 'Touch', 1], ['LB', 'hebergeur', 'Hetzner Online GmbH', 2]]);
+assert.deepEqual(db.prepare('SELECT country, visitors FROM site_countries_daily').all().map(r => [r.country, r.visitors]), [['LB', 1]]);
+assert.deepEqual(db.prepare('SELECT kind, value, n FROM site_country_details_daily ORDER BY kind, value').all().map(r => [r.kind, r.value, r.n]), [['page', '/', 1], ['page', '/faq', 1], ['reseau', 'Touch', 1], ['source', 'TikTok', 1]]);
+const withDetails = await (await worker.fetch(new Request('https://example.test/api/admin/visites', { headers: admin }), adminEnv, ctx)).json();
+assert.deepEqual(withDetails.countryDetails.LB, { source: [{ value: 'TikTok', n: 1 }], page: [{ value: '/', n: 1 }, { value: '/faq', n: 1 }], reseau: [{ value: 'Touch', n: 1 }] });
+assert.equal(withDetails.robots.total, 3);
+assert.deepEqual(withDetails.robots.countries, [{ value: 'LB', n: 3 }]);
+assert.deepEqual(withDetails.robots.networks[0], { value: 'Hetzner Online GmbH', n: 2 });
 console.log('Visites du site (temps réel) et des fiches : 1 par personne et par jour, robots, préchargements et nzonzi exclus, aucune IP en base, effacement le lendemain, affichage dans l’espace nzonzi : OK.');
