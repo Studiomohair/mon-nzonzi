@@ -585,6 +585,21 @@ footer a{text-underline-offset:3px}
 .article-body li+li{margin-top:8px}
 .article-body a,.article-note a{color:var(--bordeaux);font-weight:500;text-underline-offset:3px}
 .article-body>p:first-child{margin-top:28px}
+/* Encarts vers les planners dans les articles (blogPlanner, planner.js). */
+.blog-planner{display:grid;grid-template-columns:1fr 200px;gap:clamp(20px,4vw,40px);align-items:center;margin:32px 0;padding:0 clamp(20px,4vw,36px);background:#F5E6DC;border-radius:28px;overflow:hidden}
+.blog-planner.wide{grid-template-columns:1fr}
+.blog-planner>div{padding:clamp(24px,4vw,36px) 0}
+.blog-planner .kicker{color:var(--bordeaux);font-weight:600}
+.blog-planner h3{font-size:clamp(22px,2.6vw,28px);margin:8px 0 10px}
+.blog-planner .kicker+h3+p{margin-top:0}
+.blog-planner .blog-planner-price{margin:14px 0 18px}
+.blog-planner-price strong{font-size:26px;font-weight:500;margin-right:8px}
+.blog-planner .blog-planner-gift{margin:0 0 18px}
+.blog-planner .shop-teaser-actions a.btn{color:#fff}
+.blog-planner .shop-teaser-actions a.btn.secondary{color:var(--ink)}
+.blog-planner .shop-teaser-actions a.btn.secondary:hover{color:var(--paper)}
+.blog-planner img{width:100%;height:auto;align-self:end;margin:32px 0 -60px;background:#fff;border:1px solid #E6D3C7;border-radius:24px;padding:6px;box-shadow:0 18px 40px #8C3D2018}
+@media(max-width:640px){.blog-planner{grid-template-columns:1fr}.blog-planner img{display:none}.blog-planner .btn{width:100%}}
 .faq h3{font-size:19px;margin:24px 0 6px}
 .faq p{color:var(--muted)}
 .article-note{margin-top:36px;padding-top:18px;border-top:1px solid var(--line);color:var(--muted);font-size:14px;font-weight:300}
@@ -1087,6 +1102,7 @@ const homeFaq = [
 // Blog pédagogique : /blog et /blog/<slug> (contenu dans worker/blog.js).
 const blogDate = new Intl.DateTimeFormat('fr-FR', { dateStyle: 'long', timeZone: 'Europe/Paris' });
 const blogArt = {
+  calendar: '<rect x="110" y="60" width="180" height="150" rx="14"/><path d="M110 100h180M150 46v28M250 46v28"/><path d="M138 126h16m20 0h16m20 0h16m20 0h16M138 154h16m20 0h16M138 182h16m20 0h16"/><path d="M238 192c-14-10-24-18-24-28a12 12 0 0 1 24-4 12 12 0 0 1 24 4c0 10-10 18-24 28Z"/>',
   voices: '<circle cx="132" cy="150" r="34"/><circle cx="268" cy="150" r="34"/><path d="M84 240c0-40 22-62 48-62s48 22 48 62M220 240c0-40 22-62 48-62s48 22 48 62"/><path d="M150 52h100a20 20 0 0 1 20 20v18a20 20 0 0 1-20 20h-38l-12 14-12-14h-38a20 20 0 0 1-20-20V72a20 20 0 0 1 20-20Z"/><path d="M168 81h12m14 0h12m14 0h12"/>',
   circle: '<circle cx="200" cy="130" r="88" stroke-dasharray="2 10"/><circle cx="200" cy="130" r="56"/><circle cx="200" cy="42" r="14"/><circle cx="200" cy="218" r="14"/><circle cx="112" cy="130" r="14"/><circle cx="288" cy="130" r="14"/><path d="M186 124h28M186 136h18"/>',
   gift: '<rect x="128" y="96" width="144" height="112" rx="10"/><path d="M118 96h164v-26H118zM200 70v138"/><path d="M200 70c-10-26-46-34-50-12-3 16 26 16 50 12Zm0 0c10-26 46-34 50-12 3 16-26 16-50 12Z"/><path d="M80 210h240"/>',
@@ -1094,7 +1110,7 @@ const blogArt = {
   door: '<path d="M150 214V64a10 10 0 0 1 10-10h80a10 10 0 0 1 10 10v150"/><path d="M120 214h160"/><circle cx="228" cy="138" r="6"/><path d="M170 84h60v40h-60zM170 150h60v40h-60"/><path d="M290 110c14 8 22 20 22 34M306 92c22 12 34 32 34 54"/>',
   people: '<circle cx="200" cy="96" r="30"/><path d="M146 210c0-46 24-72 54-72s54 26 54 72"/><circle cx="110" cy="126" r="22"/><path d="M70 214c0-34 18-54 40-54 12 0 22 5 29 15"/><circle cx="290" cy="126" r="22"/><path d="M330 214c0-34-18-54-40-54-12 0-22 5-29 15"/>',
 };
-const blogAccents = { door: 'var(--bordeaux)', voices: 'var(--olive)', circle: 'var(--brun)', gift: 'var(--bordeaux)', steps: 'var(--olive)', people: 'var(--brun)' };
+const blogAccents = { calendar: 'var(--brun)', door: 'var(--bordeaux)', voices: 'var(--olive)', circle: 'var(--brun)', gift: 'var(--bordeaux)', steps: 'var(--olive)', people: 'var(--brun)' };
 function articleArt(article) {
   return `<div class="article-art" style="background:${blogAccents[article.art] || 'var(--olive)'}"><svg viewBox="0 0 400 240" fill="none" stroke="var(--blanc)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${blogArt[article.art] || ''}</svg></div>`;
 }

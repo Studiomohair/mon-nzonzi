@@ -11,8 +11,8 @@ const env = { DB };
 const visit = (path, init) => worker.fetch(new Request('https://test.example' + path, init), env);
 const jsonLd = html => [...html.matchAll(/<script type="application\/ld\+json">(.*?)<\/script>/gs)].map(m => JSON.parse(m[1]));
 
-assert.equal(blogArticles.length, 6);
-assert.equal(new Set(blogArticles.map(a => a.slug)).size, 6);
+assert.equal(blogArticles.length, 7);
+assert.equal(new Set(blogArticles.map(a => a.slug)).size, 7);
 
 // Index du blog
 const index = await visit('/blog');
@@ -45,6 +45,20 @@ for (const a of blogArticles) {
   assert.equal(types[1].mainEntity.length, a.faq.length);
   assert.match(html, /Les coutumes varient/);
   assert.match(html, /href="\/nzonzi"/);
+}
+// Encarts vers les planners : seulement quand la vente est ouverte, prix dans la devise du visiteur, traduits.
+const guide = '/blog/organiser-son-mariage-congolais';
+assert.doesNotMatch(await (await visit(guide)).text(), /class="blog-planner|\/boutique/);
+const shopEnv = { DB, PLANNER_ENABLED: 'true', STRIPE_SECRET_KEY: 'sk_test_x' };
+const guideWith = async headers => (await worker.fetch(new Request('https://test.example' + guide, { headers }), shopEnv)).text();
+const guideHtml = await guideWith({});
+assert.equal((guideHtml.match(/<aside class="blog-planner/g) || []).length, 3);
+for (const link of ['/boutique/essai', '/boutique/essai/couple', '/boutique?planner=deux#acheter', '/boutique#vue-homme', '/boutique#vue-couple']) assert.ok(guideHtml.includes(`href="${link}"`), link);
+assert.doesNotMatch(guideHtml, /<!--planner:/);
+for (const lang of ['en', 'de', 'nl']) {
+  const html = await guideWith({ Cookie: 'mnz_langue=' + lang });
+  assert.ok(html.includes(`/medias/boutique/couple-prestataires-${lang}.webp`));
+  assert.doesNotMatch(html.split('<main')[1].split('</main>')[0].replace(/<[^>]+>/g, ' '), /Essayer gratuitement|Paiement unique|mairie|prestataire/, lang);
 }
 assert.equal((await visit('/blog/inconnu')).status, 404);
 assert.equal((await visit('/blog', { method: 'POST' })).status, 405);
