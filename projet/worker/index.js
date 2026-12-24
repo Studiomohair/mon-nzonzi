@@ -4,7 +4,7 @@ import { familyFollowupCron, familyReadMail, nzonziEmailsRoute, nzonziFollowupCr
 import { NZONZI_AUTH_PATHS, nzonziAuthRoute, nzonziLoginPath, nzonziSession } from './nzonzi-account.js';
 import { languageRoute, localize } from './i18n.js';
 import { adminPaymentsApi, adminPaymentsSection, bookingRoute, bookingsCron, conversationRoute, partnerBookings, partnerMessagesApi, partnerPaymentsApi, paymentsEnabledFor, stripeWebhook } from './payments.js';
-import { adminPlannerApi, adminPlannerSection, planCron, plannerRoute, shopMedia, shopRoute, shopTeaser } from './planner.js';
+import { adminPlannerApi, adminPlannerSection, blogPlanner, planCron, plannerRoute, shopMedia, shopRoute, shopTeaser } from './planner.js';
 
 function page(html,status=200,privatePage=false){return new Response(html,{status,headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':privatePage?'private, no-store':'no-cache','X-Content-Type-Options':'nosniff','Referrer-Policy':'same-origin','X-Robots-Tag':privatePage?'noindex, nofollow':'all'}});}
 
@@ -604,13 +604,14 @@ async function withWebAnalytics(request,env,response){
  return new Response(page.slice(0,end)+beacon+page.slice(end),response);
 }
 // Boutique, seulement quand la vente des planners est ouverte : bouton à côté de « Se connecter », lien en bas de page,
-// et encart sur la page d'accueil (shopTeaser, planner.js).
+// encart sur la page d'accueil (shopTeaser, planner.js) et encarts dans les articles du blog (blogPlanner).
 async function withShopLink(request,env,response){
  if(!plannerOpen(env)||!(response.headers.get('Content-Type')||'').startsWith('text/html'))return response;
  const html=await response.text();
  return new Response(html
   .replace('<details class="nav-login">','<a class="btn secondary nav-shop" href="/boutique">Boutique</a><details class="nav-login">')
   .replace('<section class="about" aria-labelledby="about-title">',match=>shopTeaser(request,env)+match)
+  .replace(/<!--planner:(homme|couple|deux)-->/g,(_,key)=>blogPlanner(request,env,key))
   .replace('<a href="/blog">Blog</a><a href="/famille">','<a href="/boutique">Boutique</a><a href="/blog">Blog</a><a href="/famille">'),response);
 }
 // Bandeau cookies et pixels publicitaires (catalog.js, TRACKING_PLATFORMS) : seulement si au moins un identifiant est
