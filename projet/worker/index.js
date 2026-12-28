@@ -3,6 +3,7 @@ import { familyRoute, familySha256 } from './family.js';
 import { familyFollowupCron, familyReadMail, nzonziEmailsRoute, nzonziFollowupCron, nzonziReceivedMail, nzonziRejectMail, nzonziRemovedMail, nzonziWeeklyCron, profileReason, profileReasons, WEEKLY_CRON } from './followup.js';
 import { NZONZI_AUTH_PATHS, nzonziAuthRoute, nzonziLoginPath, nzonziSession } from './nzonzi-account.js';
 import { languageRoute, localize } from './i18n.js';
+import { partnerRdvApi, preparationCron } from './preparation.js';
 import { adminPaymentsApi, adminPaymentsSection, bookingRoute, bookingsCron, conversationRoute, partnerBookings, partnerMessagesApi, partnerPaymentsApi, paymentsEnabledFor, stripeWebhook } from './payments.js';
 import { adminPlannerApi, adminPlannerSection, blogPlanner, planCron, plannerRoute, shopMedia, shopRoute, shopTeaser } from './planner.js';
 
@@ -690,15 +691,15 @@ const app = {
 async scheduled(event,env,ctx){
  // Lundi après-midi : seulement le bilan de la semaine, pour les nzonzi qui ne l'ont pas encore reçu.
  if(event?.cron===WEEKLY_CRON)return background(ctx,nzonziWeeklyCron(env));
- await background(ctx,sendReviewInvitations(env));if(env.DB)await background(ctx,forgetOldViews(env,parisDay()));await background(ctx,bookingsCron(env,undefined,Date.now(),ctx));await background(ctx,nzonziFollowupCron(env));await background(ctx,familyFollowupCron(env));await background(ctx,planCron(env));},
+ await background(ctx,sendReviewInvitations(env));if(env.DB)await background(ctx,forgetOldViews(env,parisDay()));await background(ctx,bookingsCron(env,undefined,Date.now(),ctx));await background(ctx,nzonziFollowupCron(env));await background(ctx,familyFollowupCron(env));await background(ctx,planCron(env));await background(ctx,preparationCron(env));},
 // Langue : /langue/nl ou /langue/fr mémorise le choix ; les pages sont traduites à la sortie (worker/i18n.js).
 async fetch(request,env,ctx){const choice=languageRoute(request);if(choice)return withSecurityHeaders(choice);const response=await app.route(request,env,ctx);await background(ctx,recordSiteVisit(request,env,response));{const action=siteActionOf(request,response);if(action)await background(ctx,recordSiteAction(request,env,action));}await background(ctx,recordSignupPage(request,env,response));return withSecurityHeaders(await withWebAnalytics(request,env,await localize(request,await withShopLink(request,env,await withTracking(request,env,response)))));},
 async route(request,env,ctx){
  const url=new URL(request.url);
  if(url.pathname==='/favicon.ico')return new Response(null,{status:301,headers:{Location:'/assets/favicon.png','Cache-Control':'public, max-age=86400'}});const readApi=url.pathname==='/api/demandes';const photo=url.pathname==='/api/photo';const api=url.pathname==='/api/profil';const profileView=url.pathname==='/partenaire/profil'||url.pathname==='/partenaire/profil/';const partner=url.pathname==='/partenaire'||url.pathname==='/partenaire/'||profileView;
  const adminView=url.pathname==='/partenaire/admin';const reviewsApiPath=url.pathname==='/api/admin/avis';const paymentsAdminPath=url.pathname==='/api/admin/paiements';const familiesAdminPath=url.pathname==='/api/admin/familles';const visitsAdminPath=url.pathname==='/api/admin/visites';const signupsAdminPath=url.pathname==='/api/admin/inscriptions';const adminPhotoPath=url.pathname==='/api/admin/photo';const shopAdminPath=url.pathname==='/api/admin/boutique';const adminApiPath=shopAdminPath||url.pathname==='/api/admin/profils'||adminPhotoPath||reviewsApiPath||paymentsAdminPath||familiesAdminPath||visitsAdminPath||signupsAdminPath;
- const messagesApi=url.pathname==='/api/messages';
- const paymentsApi=url.pathname==='/api/reservations'||url.pathname==='/api/paiements/stripe'||messagesApi;
+ const messagesApi=url.pathname==='/api/messages';const rdvApi=url.pathname==='/api/rendez-vous';
+ const paymentsApi=url.pathname==='/api/reservations'||url.pathname==='/api/paiements/stripe'||messagesApi||rdvApi;
  // Pages publiques des réservations (lien personnel de la famille) et webhook Stripe (signé) : hors de Cloudflare Access.
  // Avant l'ouverture : page « Bientôt disponible » à la place de l'accueil, des fiches, de la FAQ et d'« À propos ».
  // Photo publique d'un nzonzi (validée par l'admin), affichée dans l'annuaire et sur sa fiche.
@@ -748,6 +749,7 @@ async route(request,env,ctx){
   if(!id||!email)return (api||photo||readApi||paymentsApi)?json({error:'Connexion requise.'},401):new Response(null,{status:303,headers:{Location:nzonziLoginPath(profileView?'/partenaire/profil':'/partenaire'),'Cache-Control':'private, no-store'}});
   // NZOZI_OPEN_SIGNUP="true" : tout email vérifié par Cloudflare Access peut créer un profil (publié seulement après validation).
   if(env.NZOZI_OPEN_SIGNUP!=='true'&&!emailSet(env.NZOZI_ALLOWED_EMAILS).has(email))return (api||photo||readApi||paymentsApi)?json({error:'Accès non autorisé.'},403):page(spaceGatePage('denied'),403,true);
+  if(rdvApi)return partnerRdvApi(request,env,url,ctx,id);
   if(messagesApi)return partnerMessagesApi(request,env,url,ctx,id,email);
   if(paymentsApi)return partnerPaymentsApi(request,env,url,ctx,id,email);
 
