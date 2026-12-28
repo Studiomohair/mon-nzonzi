@@ -419,6 +419,15 @@ Pour essayer sans payer, même vente fermée : admin → Boutique → « Offrir 
 
 Contrôle : `check-planner` (vérifie aussi que chaque phrase du planner existe dans les trois langues). Aperçus : `apercus/planner-homme/` et `apercus/planner-couple/`.
 
+### Détail par pays et robots écartés (24/12/2026)
+
+Migration `0029_site_country_details.sql` : `site_country_details_daily` (par jour et par pays : provenance et réseau
+de chaque nouveau visiteur, pages vues) et `site_robots_daily` (pages non comptées : pays, raison, réseau).
+`robotReason` écarte, en plus des User-Agent de robots : les requêtes sans Accept-Language (un vrai navigateur l'envoie
+toujours) et celles qui viennent d'un hébergeur / cloud / VPN commercial (`request.cf.asn` dans `HOSTING_ASNS`, ou nom
+`request.cf.asOrganization`). Cloudflare, Akamai et Fastly ne sont pas écartés (iCloud Private Relay). Le réseau affiché
+est `request.cf.asOrganization` (aucune IP gardée). Aucun réglage Cloudflare. Contrôle : `check-visits`.
+
 ## Mise à jour du 21/12/2026 (« Ma préparation » dans l'espace famille)
 
 - `/famille/preparation` : une liste d'étapes par cérémonie, adaptée au côté de la famille (futur marié ou future mariée). Les étapes connues du site (demande, accord, paiement, rendez-vous, confirmation, avis) se cochent seules ; les autres sont cochées par la famille, qui peut ajouter ses tâches (30 au plus). Carte « Prochaine étape » sur `/famille`.
