@@ -126,14 +126,16 @@ function prepGroups(p, env, now) {
   if (!follow || !side) groups.push({ title: `Préparer avec ${who}`, steps: prepare });
 
   if (type === 'fiancailles') {
-    const steps = side === 'mari' ? [manual('qui-vient', 'Décider qui vient avec vous'), manual('attentes', 'Demander à l’autre famille ce qu’elle attend', 'Lettre, boissons, enveloppe : cela dépend des familles.')]
-      : side === 'mariee' ? [manual('qui-accueille', 'Décider qui sera là pour accueillir l’autre famille'), manual('nos-attentes', 'Dire à l’autre famille ce que vous attendez', 'Lettre, boissons, enveloppe : cela dépend des familles.')] : [];
+    const steps = side === 'mari' ? [manual('lettre', 'Écrire la lettre aux parents de la future mariée', 'Le futur marié la remet à sa fiancée. Selon leur réponse, une date est fixée.'), manual('qui-vient', 'Décider qui vient avec vous'), manual('attentes', 'Demander à l’autre famille ce qu’elle attend', 'Boissons, enveloppe : cela dépend des familles.')]
+      : side === 'mariee' ? [manual('lettre', 'Recevoir la lettre du futur marié et y répondre', 'Votre réponse permet de fixer la date de la rencontre.'), manual('qui-accueille', 'Décider qui sera là pour accueillir l’autre famille'), manual('nos-attentes', 'Dire à l’autre famille ce que vous attendez', 'Boissons, enveloppe : cela dépend des familles.')] : [];
     groups.push({ title: 'Organiser la rencontre', before: 21, steps: [...steps, manual('lieu', `Confirmer le lieu et l’heure à ${who}`, '', { button: write })] });
     groups.push({ title: 'La dernière semaine', from: -7, steps: [manual('dernier-point', `Faire un dernier point avec ${who}`, '', { button: write })] });
   } else {
     const reread = manual('relire-liste', `Relire la liste avec ${who}`, follow && ['waiting', 'answer', 'confirmed'].includes(state) ? meetDetail : 'Ce qui est clair, ce qui peut se discuter.', { button: follow ? meetButton : write });
-    const steps = side === 'mariee' ? [manual('etablir-liste', 'Établir la liste de la dot en famille'), reread, manual('transmettre-liste', 'Transmettre la liste à l’autre famille')]
-      : side === 'mari' ? [manual('recevoir-liste', 'Recevoir la liste de l’autre famille'), reread, manual('achats', 'Répartir les achats dans la famille', 'Qui apporte quoi, et pour quand.')] : [reread];
+    // Une fois la liste remise, les deux nzonzi s'accordent entre eux pour éviter de trop négocier le jour de la dot (coutume précisée par Sanda le 24/12/2026).
+    const agree = manual('accord-nzonzi', 'Laisser les deux nzonzi s’accorder sur la liste', 'Une ou plusieurs réunions entre eux, pour éviter de trop négocier le jour de la dot.', { button: write });
+    const steps = side === 'mariee' ? [manual('etablir-liste', 'Établir la liste de la dot en famille'), reread, manual('transmettre-liste', 'Transmettre la liste à l’autre famille'), agree]
+      : side === 'mari' ? [manual('recevoir-liste', 'Recevoir la liste de l’autre famille'), reread, agree, manual('achats', 'Répartir les achats dans la famille', 'Qui apporte quoi, et pour quand.')] : [reread, agree];
     groups.push({ title: 'Préparer la liste de la dot', steps });
     const people = side === 'mariee' ? [manual('accueil', 'Préparer l’accueil et le repas')] : side === 'mari' ? [manual('qui-accompagne', `Décider qui accompagne ${who} ce jour-là`)] : [];
     groups.push({ title: 'Organiser la cérémonie', before: 21, steps: [manual('lieu', 'Confirmer le lieu, l’heure et le nombre d’invités', '', { button: write }), ...people] });
