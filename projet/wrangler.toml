@@ -12,7 +12,8 @@ command = "bash scripts/build.sh"
 # Chaque jour vers 10 h (heure de Paris) : envoi des invitations à donner un avis
 # aux familles dont la cérémonie a eu lieu (voir worker/catalog.js, « Avis des familles »).
 [triggers]
-crons = ["0 8 * * *"]
+# Le lundi à 13 h, 15 h et 17 h UTC : bilan de la semaine pour les nzonzi qui ne l'ont pas reçu le matin (WEEKLY_CRON, worker/followup.js).
+crons = ["0 8 * * *", "0 13,15,17 * * MON"]
 
 # Captures et vidéos de la boutique (public/medias/boutique). Le Worker répond toujours en premier (worker/planner.js, shopMedia).
 [assets]

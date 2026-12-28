@@ -153,7 +153,7 @@ const monthly = mails.filter(m => m.subject === 'Votre mois de décembre sur Mon
 assert.equal(monthly.length, 1);
 assert.match(monthly[0].textContent, /· 5 visites sur votre fiche\n· [0-9]+ demandes? de famille/);
 assert.match(monthly[0].textContent, /Le conseil du mois : /);
-const unsubscribe = monthly[0].textContent.match(/Se désinscrire du bilan du mois et des rappels : (https:\/\/mon-nzonzi\.fr\/partenaire\/emails\?cle=[0-9a-f]{48})/)[1];
+const unsubscribe = monthly[0].textContent.match(/Se désinscrire des bilans de visites et des rappels : (https:\/\/mon-nzonzi\.fr\/partenaire\/emails\?cle=[0-9a-f]{48})/)[1];
 assert.equal(monthly[0].headers['List-Unsubscribe'], '<' + unsubscribe + '>');
 assert.match(monthly[0].htmlContent, /Se désinscrire en un clic/);
 const thanks = mails.filter(m => m.subject === 'Merci pour votre première cérémonie sur Mon Nzonzi');
@@ -192,12 +192,77 @@ mails = await runAt('2027-02-21T08:00:00Z');
 assert.deepEqual(mails.map(m => m.subject), ['Vous nous manquez sur Mon Nzonzi']);
 // N7 : paiements ouverts à tous, nzonzi sans compte Stripe actif : 2 rappels au plus, à 7 jours d'écart.
 env.PAYMENTS_ENABLED = 'true';
-mails = await runAt('2027-02-22T08:00:00Z');
+mails = await runAt('2027-02-25T08:00:00Z');
 assert.deepEqual(mails.map(m => m.subject), ['Bonne nouvelle : les familles peuvent réserver sur Mon Nzonzi']);
 assert.match(mails[0].htmlContent, /\/partenaire#paiements/);
-assert.equal((await runAt('2027-02-25T08:00:00Z')).length, 0);
-assert.deepEqual((await runAt('2027-03-02T08:00:00Z')).map(m => m.subject), ['Activez vos paiements pour recevoir vos réservations']);
-assert.equal((await runAt('2027-03-15T08:00:00Z')).filter(m => /paiements/.test(m.subject)).length, 0);
+assert.equal((await runAt('2027-02-27T08:00:00Z')).length, 0);
+
+// N14 : bilan de la semaine, le lundi. Paiements pas activés : relance avec un bouton pour nous écrire.
+const view = (day, country, visits, known = visits) => {
+  db.prepare('INSERT INTO profile_views (profile_slug, day, visits) VALUES (?, ?, ?) ON CONFLICT(profile_slug, day) DO UPDATE SET visits = visits + excluded.visits').run(slug, day, visits);
+  if (known) db.prepare('INSERT INTO profile_view_countries (profile_slug, day, country, visits) VALUES (?, ?, ?, ?)').run(slug, day, country, known);
+};
+view('2027-02-21', 'CA', 7);                                       // dimanche d'avant : hors de la semaine
+view('2027-02-22', 'FR', 2); view('2027-02-28', 'FR', 1); view('2027-02-24', 'BE', 2); view('2027-02-25', 'XX', 1);
+view('2027-03-01', 'CH', 4);                                       // le lundi de l'envoi : semaine suivante
+// Échec d'envoi le lundi : rattrapé le mardi. Le 1er mars est un lundi : le bilan du mois part le 2.
+brevoUp = false;
+assert.equal((await runAt('2027-03-01T08:00:00Z')).length, 0);
+brevoUp = true;
+mails = await runAt('2027-03-02T08:00:00Z');
+assert.deepEqual(mails.map(m => m.subject).sort(), ['Votre mois de février sur Mon Nzonzi', 'Votre semaine sur Mon Nzonzi : 6 visites']);
+const weekly = mails.find(m => /semaine/.test(m.subject));
+if (process.env.MNZ_APERCU) (await import('node:fs')).writeFileSync(process.env.MNZ_APERCU, weekly.htmlContent);
+assert.equal(to(weekly), 'awa@example.test');
+assert.match(weekly.textContent, /Du 22 février 2027 au 28 février 2027 :\n· 6 visites sur votre fiche\n\nD’où viennent vos visiteurs :\n· France : 3 visites\n· Belgique : 2 visites\n· Pays inconnu : 1 visite\n\nVos paiements ne sont pas encore activés/);
+assert.match(weekly.htmlContent, /\/partenaire#paiements"[^>]*>Activer mes paiements<[\s\S]*\/contact\?motif=probleme&amp;profil=nzonzi"[^>]*>Une difficulté \? Écrivez-nous</);
+assert.doesNotMatch(weekly.textContent, /commencer à compter les pays/);
+assert.match(weekly.headers['List-Unsubscribe'], /\/partenaire\/emails\?cle=/);
+// Une seule fois par semaine, et plus de second rappel N7 à part.
+for (const day of ['2027-03-02', '2027-03-03', '2027-03-04', '2027-03-05']) assert.equal((await runAt(day + 'T09:00:00Z')).length, 0, day);
+// Passage du lundi après-midi : seulement le bilan de la semaine, une fois.
+const { readFileSync } = await import('node:fs');
+const crons = JSON.parse(readFileSync(new URL('../wrangler.toml', import.meta.url), 'utf8').match(/^crons = (.*)$/m)[1]);
+assert.equal(crons.length, 2);
+db.prepare("DELETE FROM followup_mails WHERE kind = 'weekly'").run();
+db.prepare("DELETE FROM followup_mails WHERE kind = 'digest'").run();
+at('2027-03-01T13:00:00Z');
+for (const expected of [1, 0]) {
+  sent.length = 0;
+  const waits = [];
+  await worker.scheduled({ cron: crons[1] }, env, { waitUntil: p => waits.push(p) });
+  await Promise.all(waits);
+  assert.deepEqual(sent.map(m => m.subject), expected ? ['Votre semaine sur Mon Nzonzi : 6 visites'] : []);
+}
+assert.equal((await runAt('2027-03-02T08:00:00Z')).filter(m => /semaine/.test(m.subject)).length, 0);
+// Aucune visite, paiements pas activés : la relance part quand même. Pays pas encore comptés : le mail le dit.
+db.prepare("DELETE FROM profile_views WHERE day = '2027-03-01'").run();
+db.prepare("DELETE FROM profile_view_countries WHERE day = '2027-03-01'").run();
+mails = await runAt('2027-03-08T08:00:00Z');
+assert.deepEqual(mails.map(m => m.subject), ['Activez vos paiements pour recevoir vos réservations']);
+assert.match(mails[0].textContent, /Votre fiche n’a pas eu de visite[\s\S]*Une difficulté \? Écrivez-nous : https/);
+view('2027-03-10', 'BE', 3, 1);
+mails = await runAt('2027-03-15T08:00:00Z');
+assert.match(mails[0].textContent, /· 3 visites sur votre fiche\n\nD’où viennent vos visiteurs :\n· Belgique : 1 visite\n\nNous venons de commencer à compter les pays/);
+// Traduit dans la langue du nzonzi, pays compris.
+db.prepare("INSERT INTO mail_languages (email, lang, updated_at) VALUES ('awa@example.test', 'de', '2027-03-15') ON CONFLICT(email) DO UPDATE SET lang = 'de'").run();
+view('2027-03-16', 'BE', 2); view('2027-03-17', 'XX', 1);
+mails = await runAt('2027-03-22T08:00:00Z');
+assert.equal(mails[0].subject, 'Ihre Woche auf Mon Nzonzi: 3 Besuche');
+assert.match(mails[0].textContent, /Vom 15\. März 2027 bis 21\. März 2027:\n· 3 Besuche auf Ihrem Profil\n\nWoher Ihre Besucher kommen:\n· Belgien: 2 Besuche\n· Unbekanntes Land: 1 Besuch/);
+assert.doesNotMatch(mails[0].textContent, /visites?\b|vos paiements|Écrivez/);
+db.prepare("DELETE FROM mail_languages WHERE email = 'awa@example.test'").run();
+// Paiements activés : les visites seules ; sans visite, aucun email. Désinscrit : rien.
+db.prepare("INSERT INTO stripe_accounts (user_id, livemode, account_id, details_submitted, transfers_active, payouts_enabled, created_at, updated_at) VALUES ('awa', 0, 'acct_awa', 1, 1, 1, '2027-03-23', '2027-03-23')").run();
+view('2027-03-23', 'FR', 1);
+mails = await runAt('2027-03-29T08:00:00Z');
+assert.deepEqual(mails.map(m => m.subject), ['Votre semaine sur Mon Nzonzi : 1 visite']);
+assert.match(mails[0].htmlContent, /Voir mon tableau de bord/);
+assert.doesNotMatch(mails[0].htmlContent, /paiements|Écrivez-nous/);
+assert.equal((await runAt('2027-04-05T08:00:00Z')).length, 0);
+view('2027-04-06', 'FR', 1);
+db.prepare("UPDATE nzonzi_accounts SET news_opt_out = 1 WHERE id = 'awa'").run();
+assert.equal((await runAt('2027-04-12T08:00:00Z')).length, 0);
 delete env.PAYMENTS_ENABLED;
 // N5 : retrait de l'annuaire avec motif.
 sent.length = 0;
