@@ -558,6 +558,16 @@ export async function nzonziFollowupCron(env, origin = SITE_ORIGIN, now = Date.n
   return done;
 }
 
+// Passages du lundi après-midi (wrangler.toml) : le bilan de la semaine seul, pour ceux qui ne l'ont pas reçu le matin
+// (envoi échoué, mise en ligne dans la journée). Jamais deux bilans la même semaine (table followup_mails).
+export const WEEKLY_CRON = '0 13,15,17 * * MON';   // identique dans wrangler.toml
+export async function nzonziWeeklyCron(env, origin = SITE_ORIGIN, now = Date.now()) {
+  const done = { weekly: 0 };
+  if (!env?.DB || !mailEnabled(env)) return done;
+  try { await fuWeeklyReport(env, origin, now, fuParisDay(now), done); } catch (error) { console.error('Suivi nzonzi', 'fuWeeklyReport', error?.message); }
+  return done;
+}
+
 // Motifs de refus (reject) ou de retrait (unpublish) d'un profil : liste, et libellé d'un index ('' si invalide).
 export const profileReasons = action => action === 'unpublish' ? PROFILE_REMOVE_REASONS : PROFILE_REJECT_REASONS;
 export function profileReason(action, index) {

@@ -220,6 +220,21 @@ assert.doesNotMatch(weekly.textContent, /commencer à compter les pays/);
 assert.match(weekly.headers['List-Unsubscribe'], /\/partenaire\/emails\?cle=/);
 // Une seule fois par semaine, et plus de second rappel N7 à part.
 for (const day of ['2027-03-02', '2027-03-03', '2027-03-04', '2027-03-05']) assert.equal((await runAt(day + 'T09:00:00Z')).length, 0, day);
+// Passage du lundi après-midi : seulement le bilan de la semaine, une fois.
+const { readFileSync } = await import('node:fs');
+const crons = JSON.parse(readFileSync(new URL('../wrangler.toml', import.meta.url), 'utf8').match(/^crons = (.*)$/m)[1]);
+assert.equal(crons.length, 2);
+db.prepare("DELETE FROM followup_mails WHERE kind = 'weekly'").run();
+db.prepare("DELETE FROM followup_mails WHERE kind = 'digest'").run();
+at('2027-03-01T13:00:00Z');
+for (const expected of [1, 0]) {
+  sent.length = 0;
+  const waits = [];
+  await worker.scheduled({ cron: crons[1] }, env, { waitUntil: p => waits.push(p) });
+  await Promise.all(waits);
+  assert.deepEqual(sent.map(m => m.subject), expected ? ['Votre semaine sur Mon Nzonzi : 6 visites'] : []);
+}
+assert.equal((await runAt('2027-03-02T08:00:00Z')).filter(m => /semaine/.test(m.subject)).length, 0);
 // Aucune visite, paiements pas activés : la relance part quand même. Pays pas encore comptés : le mail le dit.
 db.prepare("DELETE FROM profile_views WHERE day = '2027-03-01'").run();
 db.prepare("DELETE FROM profile_view_countries WHERE day = '2027-03-01'").run();

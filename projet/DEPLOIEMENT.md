@@ -244,7 +244,7 @@ Cloudflare ne garantit qu'environ 31 jours d'historique détaillé sur l'offre g
 - Bilan du mois et relances d'inactivité : lien de désinscription en un clic (`/partenaire/emails?cle=…`, en-têtes `List-Unsubscribe`), avec possibilité de se réabonner. Les emails de service ne sont pas concernés. Politique de confidentialité mise à jour.
 
 ### Bilan de la semaine (28/12/2026)
-- Chaque lundi (tâche de 8 h UTC, rattrapage mardi ou mercredi si l'envoi a échoué), chaque nzonzi en ligne reçoit les visites de sa fiche du lundi au dimanche et les pays des visiteurs (6 premiers pays, puis « Autres pays »).
+- Chaque lundi (tâche de 8 h UTC ; rattrapage le lundi à 13 h, 15 h et 17 h UTC, puis mardi ou mercredi, pour ceux qui ne l'ont pas reçu), chaque nzonzi en ligne reçoit les visites de sa fiche du lundi au dimanche et les pays des visiteurs (6 premiers pays, puis « Autres pays »).
 - Paiements ouverts (`PAYMENTS_ENABLED=true`) mais pas activés par le nzonzi : le même email le relance chaque semaine, avec « Activer mes paiements » et « Une difficulté ? Écrivez-nous » (`/contact?motif=probleme&profil=nzonzi`). Il remplace le second rappel « activez vos paiements ».
 - Pas d'email s'il n'y a ni visite ni relance à faire. Désinscription en un clic, commune avec le bilan du mois. Si le 1er tombe un lundi, le bilan du mois part le 2.
 - Migration `0028_profile_view_countries.sql` : totaux par fiche, jour et pays (code Cloudflare, sans adresse IP), comptés à partir du déploiement ; aucun historique avant.
