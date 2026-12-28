@@ -75,7 +75,7 @@ export async function familyPlans(env, requests, now = Date.now()) {
     p.custom = tasks.filter(t => mine(t) && t.label);
     p.rdv = meetings.filter(mine).at(-1) || null;
     p.today = today;
-    p.groups = planGroups(p, env, prepNow(now));
+    p.groups = prepGroups(p, env, prepNow(now));
     const steps = [...p.groups.flatMap(g => g.steps), ...p.custom.map(t => ({ done: Boolean(t.done_at) }))];
     p.total = steps.length;
     p.count = steps.filter(s => s.done).length;
@@ -90,7 +90,7 @@ export const findPlan = (plans, reference, type) => plans.find(p => p.reference 
 export const mainPlan = plans => plans.find(p => p.next && (p.days == null || p.days >= 0)) || plans.find(p => p.next) || plans.at(-1) || null;
 
 // Étapes d'une cérémonie. auto : cochée par le site ; later : pas encore possible ; button : [texte, lien].
-function planGroups(p, env, now) {
+function prepGroups(p, env, now) {
   const { who, side, booking: b, type } = p;
   const talk = p.request.talk_token ? '/echange/' + p.request.talk_token : '';
   const write = talk ? [`Écrire à ${who}`, talk] : null;
@@ -232,7 +232,7 @@ function prepStep(p, s) {
 }
 export function prepMain(plans, p, feedback = '') {
   const head = `<div class="space-head"><p class="kicker">Espace famille</p><h1>Ma <strong>préparation</strong></h1><p class="lead">Les étapes jusqu’à la cérémonie. Les délais sont des repères : chaque famille avance à son rythme.</p></div>`;
-  if (!p) return [head, `${feedback}<section class="panel famille-box"><p>Votre liste d’étapes apparaîtra ici dès que vous aurez envoyé une demande à un nzonzi.</p><p><a class="btn" href="/#nzonzi">Trouver un nzonzi ${icon('arrow')}</a></p></section>${prepCss}`];
+  if (!p) return [head, `${feedback}<section class="panel famille-box"><p>Votre liste d’étapes apparaîtra ici dès que vous aurez envoyé une demande à un nzonzi.</p><p><a class="btn" href="/nzonzi">Trouver un nzonzi ${icon('arrow')}</a></p></section>${prepCss}`];
   const tabLabel = x => CEREMONY_TYPES[x.type] + (x.date ? ' · ' + prepFmt(x.date) : '') + (plans.some(y => y !== x && y.type === x.type) ? ' · ' + x.who : '');
   const side = (value, label) => `<button type="submit" name="cote" value="${value}" aria-pressed="${p.side === value}">${label}</button>`;
   const custom = p.custom.map(t => ({ key: t.task_key, label: t.label, done: Boolean(t.done_at), custom: true }));

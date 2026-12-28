@@ -11,16 +11,16 @@
 // les attributs visibles (placeholder, aria-label, title, alt, meta description), les textes des scripts
 // de la page et les messages d'erreur renvoyés en JSON. L'espace admin reste en français.
 // Ajouter une langue (ex. lingala) : un dictionnaire de plus dans LANGUAGES et dans scripts/bundle-worker.mjs.
-import { anglais, anglaisEmails } from './anglais.js';
-import { allemand, allemandEmails } from './allemand.js';
-import { neerlandais, neerlandaisEmails } from './neerlandais.js';
+import { anglais, anglaisEmails, anglaisPlanner } from './anglais.js';
+import { allemand, allemandEmails, allemandPlanner } from './allemand.js';
+import { neerlandais, neerlandaisEmails, neerlandaisPlanner } from './neerlandais.js';
 
 export const LANGUAGE_COOKIE = 'mnz_langue';
 // Ordre du sélecteur. suggest : proposition écrite directement dans la langue (jamais montrée en français).
 const LANGUAGES = {
-  en: { name: 'English', dictionary: anglais, emails: anglaisEmails, suggest: { label: 'Language choice', text: 'This website is also available in <strong>English</strong>.', action: 'View in English' } },
-  de: { name: 'Deutsch', dictionary: allemand, emails: allemandEmails, suggest: { label: 'Sprachauswahl', text: 'Diese Website ist auch auf <strong>Deutsch</strong> verfügbar.', action: 'Auf Deutsch ansehen' } },
-  nl: { name: 'Nederlands', dictionary: neerlandais, emails: neerlandaisEmails, suggest: { label: 'Taalkeuze', text: 'Deze website is ook beschikbaar in het <strong>Nederlands</strong>.', action: 'Bekijk in het Nederlands' } },
+  en: { name: 'English', dictionary: anglais, emails: anglaisEmails, planner: anglaisPlanner, suggest: { label: 'Language choice', text: 'This website is also available in <strong>English</strong>.', action: 'View in English' } },
+  de: { name: 'Deutsch', dictionary: allemand, emails: allemandEmails, planner: allemandPlanner, suggest: { label: 'Sprachauswahl', text: 'Diese Website ist auch auf <strong>Deutsch</strong> verfügbar.', action: 'Auf Deutsch ansehen' } },
+  nl: { name: 'Nederlands', dictionary: neerlandais, emails: neerlandaisEmails, planner: neerlandaisPlanner, suggest: { label: 'Taalkeuze', text: 'Deze website is ook beschikbaar in het <strong>Nederlands</strong>.', action: 'Bekijk in het Nederlands' } },
 };
 // Langue mesurée par l'outil de collecte (scripts/i18n-collecte.mjs), néerlandais sauf choix contraire (MNZ_I18N_LANGUE).
 const auditLanguage = () => LANGUAGES[globalThis.__mnzI18nLanguage] ? globalThis.__mnzI18nLanguage : 'nl';
@@ -162,11 +162,15 @@ export function translateHtml(html, dictionary, audit = false) {
   // Les scripts et styles sont séparés du reste de la page.
   return html.split(/(<script\b[^>]*>[\s\S]*?<\/script>|<style\b[^>]*>[\s\S]*?<\/style>)/).map((part, i) => {
     if (i % 2 === 0) return translateMarkup(part, table, audit);
-    if (part.startsWith('<style') || /type="application\/ld\+json"/.test(part)) return part;
-    const open = part.indexOf('>') + 1, close = part.lastIndexOf('</script>');
+    const open = part.indexOf('>') + 1;
+    // data-i18n="off" : script déjà écrit dans la langue du visiteur (planner, worker/planner.js).
+    if (part.startsWith('<style') || /type="application\/ld\+json"|data-i18n="off"/.test(part.slice(0, open))) return part;
+    const close = part.lastIndexOf('</script>');
     return part.slice(0, open) + translateScript(part.slice(open, close), table, audit) + part.slice(close);
   }).join('');
 }
+// Phrases du planner (worker/planner.js), envoyées à la page dans la langue du visiteur ; {} en français.
+export const plannerDictionary = lang => LANGUAGES[lang]?.planner || {};
 export function translateText(text, dictionary) {
   return lookup(compile(dictionary), text) ?? text;
 }
@@ -267,6 +271,8 @@ export async function localize(request, response) {
   const audit = Boolean(globalThis.__mnzI18nMisses);
   const lang = requestLanguage(request);
   if (audit) globalThis.__mnzI18nPath = path;
+  // Le planner a son propre dictionnaire (…Planner, contrôlé par check-planner.mjs) : rien à mesurer ici.
+  if (audit && /^\/(planner\/|boutique\/essai)/.test(path)) return response;
   if (skipTranslation(path) || request.method === 'HEAD' || !response.body) return response;
   const suggest = !lang && !audit && type.startsWith('text/html') && !chosenLanguage(request) && LANGUAGES[browserLanguage(request)] && browserLanguage(request);
   if (suggest) {

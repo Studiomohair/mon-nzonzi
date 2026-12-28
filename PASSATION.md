@@ -127,3 +127,11 @@ Prochain objectif fonctionnel ; maintien ou changement d’hébergement ; authen
 - Petit drapeau du pays à côté de la ville, sur les cartes et les fiches (`flag` dans `worker/catalog.js`, SVG car les drapeaux emoji ne s'affichent pas sous Windows). Le pays vient de la région du profil ; pas de drapeau pour « Autre territoire ».
 - Listes « Pays ou région » (annuaire) et « Région » (profil nzonzi) : le pays du visiteur passe en premier (`visitorCountry`, pays donné par Cloudflare). Rien n'est présélectionné ni enregistré. Pays inconnu ou non ouvert : ordre habituel.
 - Ouvrir un nouveau pays : ajouter aussi son code dans `VISITOR_COUNTRIES` et son drapeau dans `FLAGS`.
+
+## Mise à jour du 22/12/2026 (planners homme et couple)
+- Boutique `/boutique` avec le planner homme (fiançailles + dot), vendu sans compte, ouvert par un lien personnel `/planner/<lien>` ; exemple à essayer sur `/boutique/essai`. Planner couple (mairie, église, soirée : prestataires avec coordonnées, devis et contrats signés, jour J, cortège, invités, budget) sur le même code, exemple sur `/boutique/essai/couple` ; offre des deux en un paiement. Rappels par email (cérémonies, paiements, tâches), réglables par la personne. Vente fermée tant que `PLANNER_ENABLED` n'est pas `true`. Code `projet/worker/planner.js`, `planner-client.js`, `planner-content.js`, migration `0025_planner.sql`, contrôle `scripts/check-planner.mjs`. Détails dans `projet/DEPLOIEMENT.md`.
+
+## Mise à jour du 22/12/2026 (affichage dans Google)
+- `/nzonzi` est une vraie page (annuaire seul, `nzonziListPage` dans `worker/catalog.js`) au lieu d'une redirection vers `/#nzonzi` : Google ne propose pas une ancre comme lien annexe. L'accueil garde son annuaire (même fonction `directorySection`).
+- `/partenaire/inscription` est la seule page de `/partenaire` ouverte à Google (« Devenir nzonzi »), dans le sitemap et `robots.txt` ; les autres restent en noindex.
+- Descriptions limitées à environ 155 signes (`shortText`), autre nom du site (`alternateName`), fil d'Ariane sur toutes les pages publiques, prix des planners en données structurées. Les liens annexes sont choisis par Google : rien ne permet de les imposer.

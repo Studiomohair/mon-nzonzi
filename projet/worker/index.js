@@ -1,10 +1,11 @@
-import { adminEmails, adminPage, layout, catalog, ceremonyDates, comingSoonResponse, consentSnippet, cookiesLink, siteClosed, partnerDashboard, partnerProfilePage, regions, rememberLanguage, reviewsAdminApi, sendMail, sendReviewInvitations, spaceGatePage, trackedPath, trackingConfig, trackingCsp, visitorCountry } from './catalog.js';
+import { adminEmails, adminPage, layout, catalog, ceremonyDates, comingSoonResponse, consentSnippet, cookiesLink, siteClosed, partnerDashboard, partnerProfilePage, plannerOpen, regions, rememberLanguage, reviewsAdminApi, sendMail, sendReviewInvitations, spaceGatePage, trackedPath, trackingConfig, trackingCsp, visitorCountry } from './catalog.js';
 import { familyRoute, familySha256 } from './family.js';
-import { familyFollowupCron, familyReadMail, nzonziEmailsRoute, nzonziFollowupCron, nzonziReceivedMail, nzonziRejectMail, nzonziRemovedMail, profileReason, profileReasons } from './followup.js';
+import { familyFollowupCron, familyReadMail, nzonziEmailsRoute, nzonziFollowupCron, nzonziReceivedMail, nzonziRejectMail, nzonziRemovedMail, nzonziWeeklyCron, profileReason, profileReasons, WEEKLY_CRON } from './followup.js';
 import { NZONZI_AUTH_PATHS, nzonziAuthRoute, nzonziLoginPath, nzonziSession } from './nzonzi-account.js';
 import { languageRoute, localize } from './i18n.js';
 import { partnerRdvApi, preparationCron } from './preparation.js';
 import { adminPaymentsApi, adminPaymentsSection, bookingRoute, bookingsCron, conversationRoute, partnerBookings, partnerMessagesApi, partnerPaymentsApi, paymentsEnabledFor, stripeWebhook } from './payments.js';
+import { adminPlannerApi, adminPlannerSection, blogPlanner, planCron, plannerRoute, shopMedia, shopRoute, shopTeaser } from './planner.js';
 
 function page(html,status=200,privatePage=false){return new Response(html,{status,headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':privatePage?'private, no-store':'no-cache','X-Content-Type-Options':'nosniff','Referrer-Policy':'same-origin','X-Robots-Tag':privatePage?'noindex, nofollow':'all'}});}
 
@@ -86,13 +87,15 @@ async function photoRoute(request,env,url,id){
    return json({saved:true});
   }catch{return json({error:'Impossible de sauvegarder la photo.'},503);}
 }
+// Tarif en ligne d'un nzonzi (€), pour l'estimation des commissions : une modification pas encore validée ne compte pas.
+function publishedRate(json){try{return Number(JSON.parse(json||'{}').rate)||0;}catch{return 0;}}
 async function adminApi(request,env,url,ctx){
  if(!env.DB)return json({error:'Base de données indisponible.'},503);
  try{
   if(request.method==='GET'){
-   const {results}=await env.DB.prepare("SELECT user_id, email, status, profile_json, published_json IS NOT NULL AS published, slug, updated_at, reviewed_at, reject_reason, photo_at, published_photo FROM nzozi_profiles ORDER BY CASE status WHEN 'pending' THEN 0 ELSE 1 END, updated_at DESC LIMIT 500").bind().all();
+   const {results}=await env.DB.prepare("SELECT user_id, email, status, profile_json, published_json, published_json IS NOT NULL AS published, slug, updated_at, reviewed_at, reject_reason, photo_at, published_photo FROM nzozi_profiles ORDER BY CASE status WHEN 'pending' THEN 0 ELSE 1 END, updated_at DESC LIMIT 500").bind().all();
    let requests=[];try{({results:requests}=await env.DB.prepare('SELECT reference, profile_slug, family_name, family_email, family_phone, ceremony_city, ceremony_venue, ceremony_address, ceremony_date, ceremony_type, engagement_date, message, status, created_at, read_at FROM contact_requests ORDER BY created_at DESC LIMIT 500').bind().all());}catch{requests=[];}
-   return json({photos:Boolean(env.BUCKET),rejectReasons:profileReasons('reject'),removeReasons:profileReasons('unpublish'),profiles:results.map(r=>({userId:r.user_id,email:r.email,status:r.status,profile:JSON.parse(r.profile_json),published:Boolean(r.published),slug:r.slug,updatedAt:r.updated_at,reviewedAt:r.reviewed_at,rejectReason:r.status==='rejected'?r.reject_reason||'':'',photo:Boolean(env.BUCKET&&r.photo_at),photoPublished:Boolean(r.published_photo),photoChanged:Boolean(env.BUCKET&&r.photo_at&&photoVersion(r.photo_at)!==r.published_photo)})),requests:requests.map(r=>({reference:r.reference,slug:r.profile_slug,ceremonyType:r.ceremony_type,name:r.family_name,email:r.family_email,phone:r.family_phone,city:r.ceremony_city,venue:r.ceremony_venue,address:r.ceremony_address,date:r.ceremony_date,ceremony:ceremonyDates(r),message:r.message,status:r.status,createdAt:r.created_at,readAt:r.read_at}))});
+   return json({photos:Boolean(env.BUCKET),rejectReasons:profileReasons('reject'),removeReasons:profileReasons('unpublish'),profiles:results.map(r=>({userId:r.user_id,email:r.email,status:r.status,profile:JSON.parse(r.profile_json),published:Boolean(r.published),publishedRate:publishedRate(r.published_json),slug:r.slug,updatedAt:r.updated_at,reviewedAt:r.reviewed_at,rejectReason:r.status==='rejected'?r.reject_reason||'':'',photo:Boolean(env.BUCKET&&r.photo_at),photoPublished:Boolean(r.published_photo),photoChanged:Boolean(env.BUCKET&&r.photo_at&&photoVersion(r.photo_at)!==r.published_photo)})),requests:requests.map(r=>({reference:r.reference,slug:r.profile_slug,ceremonyType:r.ceremony_type,name:r.family_name,email:r.family_email,phone:r.family_phone,city:r.ceremony_city,venue:r.ceremony_venue,address:r.ceremony_address,date:r.ceremony_date,ceremony:ceremonyDates(r),message:r.message,status:r.status,createdAt:r.created_at,readAt:r.read_at}))});
   }
   if(request.method!=='POST')return json({error:'Méthode non autorisée.'},405);
   if(request.headers.get('Origin')!==url.origin)return json({error:'Origine non autorisée.'},403);
@@ -303,7 +306,9 @@ const humanPageView=request=>{
 // Compteur de visiteurs du site en temps réel (migration 0017), pour l'onglet Visites de l'admin. Pages publiques
 // seulement (pas l'admin, l'espace nzonzi, l'API ni les paiements), sans robots ni préchargements, et pas l'admin
 // connectée (cookie Cloudflare Access). Une personne = une empreinte du jour (sel + IP + navigateur), jamais l'IP.
-const SITE_VISIT_SKIP=/^\/(partenaire|api|stripe|assets|cdn-cgi)(\/|$)/;
+const SITE_VISIT_SKIP=/^\/(partenaire|api|stripe|assets|medias|cdn-cgi|planner|boutique\/merci)(\/|$)/;
+// Pages dont l'adresse contient un secret (lien du planner, session de paiement) : jamais envoyée à un compteur extérieur.
+const SECRET_PATH=/^\/(planner|boutique\/merci)(\/|$)/;
 // Provenance d'un visiteur : ?utm_source=… (liens partagés), sinon le site d'où il vient (en-tête Referer), regroupé
 // par réseau ; « Accès direct » sans provenance (lien tapé, favori, beaucoup d'applis comme WhatsApp).
 const SOURCE_NAMES=[[/(^|\.)instagram\.com$|^ig$|^instagram$/,'Instagram'],[/(^|\.)facebook\.com$|(^|\.)fb\.me$|^fb$|^facebook$/,'Facebook'],[/(^|\.)tiktok\.com$|^tiktok$/,'TikTok'],[/(^|\.)snapchat\.com$|^snapchat$/,'Snapchat'],[/(^|\.)whatsapp\.(com|net)$|^wa\.me$|^whatsapp$/,'WhatsApp'],[/^t\.co$|(^|\.)(x|twitter)\.com$|^twitter$|^x$/,'X (Twitter)'],[/(^|\.)linkedin\.com$|^lnkd\.in$|^linkedin$/,'LinkedIn'],[/(^|\.)youtube\.com$|^youtu\.be$|^youtube$/,'YouTube'],[/(^|\.)google\.[a-z.]+$|^google$/,'Google'],[/(^|\.)bing\.com$|^bing$/,'Bing'],[/(^|\.)(duckduckgo\.com|qwant\.com|ecosia\.org)$/,'Autre moteur de recherche'],[/(^|\.)yahoo\.[a-z.]+$/,'Yahoo']];
@@ -344,7 +349,7 @@ export const SITE_ACTIONS={
  recherche:'Recherche dans l’annuaire (filtres)',fiche:'Ouverture d’une fiche nzonzi',demande:'Demande envoyée à un nzonzi',
  page_inscription_nzonzi:'Page « S’inscrire comme nzonzi » ouverte',compte_nzonzi:'Compte nzonzi créé',connexion_nzonzi:'Connexion à l’espace nzonzi',
  compte_famille:'Compte famille créé',connexion_famille:'Connexion à l’espace famille',contact:'Message « Contactez-nous » envoyé',
- avis:'Avis laissé',paiement:'Paiement commencé (vers Stripe)',
+ avis:'Avis laissé',paiement:'Paiement commencé (vers Stripe)',essai_planner:'Exemple du planner ouvert',achat_planner:'Achat du planner commencé (vers Stripe)',
  whatsapp:'Clic vers WhatsApp',instagram:'Clic vers Instagram',tiktok:'Clic vers TikTok',facebook:'Clic vers Facebook',x:'Clic vers X (Twitter)',
  telephone:'Clic sur un numéro de téléphone',email:'Clic sur une adresse email'
 };
@@ -357,6 +362,7 @@ export function siteActionOf(request,response){
   if(path==='/'&&SEARCH_PARAMS.some(k=>url.searchParams.get(k)))return 'recherche';
   if(/^\/nzonzi\/[a-z0-9-]{1,80}$/.test(path)&&!url.searchParams.has('envoye'))return 'fiche';
   if(path==='/partenaire/inscription')return 'page_inscription_nzonzi';
+  if(path.startsWith('/boutique/essai'))return 'essai_planner';
   return '';
  }
  if(request.method!=='POST'||status!==303)return '';
@@ -367,6 +373,7 @@ export function siteActionOf(request,response){
  if(path==='/partenaire/connexion'&&response.headers.has('Set-Cookie'))return 'connexion_nzonzi';
  if(path==='/famille/connexion'&&response.headers.has('Set-Cookie'))return 'connexion_famille';
  if(path.startsWith('/avis/')&&to.startsWith('/avis/'))return 'avis';
+ if(path==='/boutique'&&/^https:\/\/[a-z0-9.-]*stripe\.com\//.test(to))return 'achat_planner';
  if(path.startsWith('/reservation/')&&/^https:\/\/[a-z0-9.-]*stripe\.com\//.test(to))return 'paiement';
  return '';
 }
@@ -540,6 +547,8 @@ export async function recordProfileView(request,env,slug,now=Date.now()){
   const hash=await familySha256([await daySalt(env,day),request.headers.get('CF-Connecting-IP')||'',agent,slug].join('|'));
   if(!changed(await env.DB.prepare('INSERT OR IGNORE INTO profile_view_seen (hash, day) VALUES (?, ?)').bind(hash,day).run()))return false;
   await env.DB.prepare('INSERT INTO profile_views (profile_slug, day, visits) VALUES (?, ?, 1) ON CONFLICT(profile_slug, day) DO UPDATE SET visits = visits + 1').bind(slug,day).run();
+  // Pays du visiteur (migration 0028), pour le bilan de la semaine : une erreur ici n'empêche pas de compter la visite.
+  try{await env.DB.prepare('INSERT INTO profile_view_countries (profile_slug, day, country, visits) VALUES (?, ?, ?, 1) ON CONFLICT(profile_slug, day, country) DO UPDATE SET visits = visits + 1').bind(slug,day,visitCountry(request)).run();}catch{}
   return true;
  }catch{return false;}
 }
@@ -591,11 +600,22 @@ async function withWebAnalytics(request,env,response){
  const beacon=(env?.DB&&!SITE_VISIT_SKIP.test(path0)?SITE_ACTION_SCRIPT:'')+analyticsBeacon(env);
  if(!beacon||request.method!=='GET'||(response.status!==200&&!(response.status===503&&siteClosed(request,env)))||!(response.headers.get('Content-Type')||'').startsWith('text/html'))return response;
  const path=new URL(request.url).pathname;
- if(path.startsWith('/partenaire/admin'))return response;
+ if(path.startsWith('/partenaire/admin')||SECRET_PATH.test(path))return response;
  const page=await response.text();
  const end=page.lastIndexOf('</body>');
  if(end<0)return new Response(page,response);
  return new Response(page.slice(0,end)+beacon+page.slice(end),response);
+}
+// Boutique, seulement quand la vente des planners est ouverte : bouton à côté de « Se connecter », lien en bas de page,
+// encart sur la page d'accueil (shopTeaser, planner.js) et encarts dans les articles du blog (blogPlanner).
+async function withShopLink(request,env,response){
+ if(!plannerOpen(env)||!(response.headers.get('Content-Type')||'').startsWith('text/html'))return response;
+ const html=await response.text();
+ return new Response(html
+  .replace('<details class="nav-login">','<a class="btn secondary nav-shop" href="/boutique">Boutique</a><details class="nav-login">')
+  .replace('<section class="about" aria-labelledby="about-title">',match=>shopTeaser(request,env)+match)
+  .replace(/<!--planner:(homme|couple|deux)-->/g,(_,key)=>blogPlanner(request,env,key))
+  .replace('<a href="/blog">Blog</a><a href="/famille">','<a href="/boutique">Boutique</a><a href="/blog">Blog</a><a href="/famille">'),response);
 }
 // Bandeau cookies et pixels publicitaires (catalog.js, TRACKING_PLATFORMS) : seulement si au moins un identifiant est
 // défini, sur les pages HTML publiques réussies. Aucun pixel n'est chargé avant « Accepter » ; la CSP de la page
@@ -620,13 +640,16 @@ const app = {
 // Tâche planifiée quotidienne (wrangler.toml, [triggers]) : invitations à donner un avis après la cérémonie.
 // Suivi des nzonzi (worker/followup.js) : rappels d'inscription, demandes sans réponse, rappels de cérémonie, résumé du lundi.
 // Réservations payantes : versements, emails de solde et de confirmation (sans effet si Stripe n'est pas configuré).
-async scheduled(event,env,ctx){await background(ctx,sendReviewInvitations(env));if(env.DB)await background(ctx,forgetOldViews(env,parisDay()));await background(ctx,bookingsCron(env,undefined,Date.now(),ctx));await background(ctx,nzonziFollowupCron(env));await background(ctx,familyFollowupCron(env));await background(ctx,preparationCron(env));},
+async scheduled(event,env,ctx){
+ // Lundi après-midi : seulement le bilan de la semaine, pour les nzonzi qui ne l'ont pas encore reçu.
+ if(event?.cron===WEEKLY_CRON)return background(ctx,nzonziWeeklyCron(env));
+ await background(ctx,sendReviewInvitations(env));if(env.DB)await background(ctx,forgetOldViews(env,parisDay()));await background(ctx,bookingsCron(env,undefined,Date.now(),ctx));await background(ctx,nzonziFollowupCron(env));await background(ctx,familyFollowupCron(env));await background(ctx,planCron(env));await background(ctx,preparationCron(env));},
 // Langue : /langue/nl ou /langue/fr mémorise le choix ; les pages sont traduites à la sortie (worker/i18n.js).
-async fetch(request,env,ctx){const choice=languageRoute(request);if(choice)return withSecurityHeaders(choice);const response=await app.route(request,env,ctx);await background(ctx,recordSiteVisit(request,env,response));{const action=siteActionOf(request,response);if(action)await background(ctx,recordSiteAction(request,env,action));}await background(ctx,recordSignupPage(request,env,response));return withSecurityHeaders(await withWebAnalytics(request,env,await localize(request,await withTracking(request,env,response))));},
+async fetch(request,env,ctx){const choice=languageRoute(request);if(choice)return withSecurityHeaders(choice);const response=await app.route(request,env,ctx);await background(ctx,recordSiteVisit(request,env,response));{const action=siteActionOf(request,response);if(action)await background(ctx,recordSiteAction(request,env,action));}await background(ctx,recordSignupPage(request,env,response));return withSecurityHeaders(await withWebAnalytics(request,env,await localize(request,await withShopLink(request,env,await withTracking(request,env,response)))));},
 async route(request,env,ctx){
  const url=new URL(request.url);
  if(url.pathname==='/favicon.ico')return new Response(null,{status:301,headers:{Location:'/assets/favicon.png','Cache-Control':'public, max-age=86400'}});const readApi=url.pathname==='/api/demandes';const photo=url.pathname==='/api/photo';const api=url.pathname==='/api/profil';const profileView=url.pathname==='/partenaire/profil'||url.pathname==='/partenaire/profil/';const partner=url.pathname==='/partenaire'||url.pathname==='/partenaire/'||profileView;
- const adminView=url.pathname==='/partenaire/admin';const reviewsApiPath=url.pathname==='/api/admin/avis';const paymentsAdminPath=url.pathname==='/api/admin/paiements';const familiesAdminPath=url.pathname==='/api/admin/familles';const visitsAdminPath=url.pathname==='/api/admin/visites';const signupsAdminPath=url.pathname==='/api/admin/inscriptions';const adminPhotoPath=url.pathname==='/api/admin/photo';const adminApiPath=url.pathname==='/api/admin/profils'||adminPhotoPath||reviewsApiPath||paymentsAdminPath||familiesAdminPath||visitsAdminPath||signupsAdminPath;
+ const adminView=url.pathname==='/partenaire/admin';const reviewsApiPath=url.pathname==='/api/admin/avis';const paymentsAdminPath=url.pathname==='/api/admin/paiements';const familiesAdminPath=url.pathname==='/api/admin/familles';const visitsAdminPath=url.pathname==='/api/admin/visites';const signupsAdminPath=url.pathname==='/api/admin/inscriptions';const adminPhotoPath=url.pathname==='/api/admin/photo';const shopAdminPath=url.pathname==='/api/admin/boutique';const adminApiPath=shopAdminPath||url.pathname==='/api/admin/profils'||adminPhotoPath||reviewsApiPath||paymentsAdminPath||familiesAdminPath||visitsAdminPath||signupsAdminPath;
  const messagesApi=url.pathname==='/api/messages';const rdvApi=url.pathname==='/api/rendez-vous';
  const paymentsApi=url.pathname==='/api/reservations'||url.pathname==='/api/paiements/stripe'||messagesApi||rdvApi;
  // Pages publiques des réservations (lien personnel de la famille) et webhook Stripe (signé) : hors de Cloudflare Access.
@@ -637,13 +660,17 @@ async route(request,env,ctx){
  if(siteClosed(request,env))return comingSoonResponse(request);
  if(url.pathname==='/stripe/webhook')return stripeWebhook(request,env,ctx);
  if(url.pathname.startsWith('/reservation/'))return bookingRoute(request,env,url.pathname.slice(13),ctx);
+ // Planners : boutique publique et liens personnels (worker/planner.js).
+ if(url.pathname.startsWith('/medias/'))return shopMedia(request,env,url);
+ if(url.pathname.startsWith('/planner/'))return plannerRoute(request,env,url);
+ if(url.pathname==='/boutique'||url.pathname.startsWith('/boutique/')){const shop=await shopRoute(request,env,url,ctx);if(shop)return shop;}
  if(url.pathname.startsWith('/echange/'))return conversationRoute(request,env,url.pathname.slice(9),ctx);
  // Compte famille (email + mot de passe, worker/family.js) : hors de Cloudflare Access.
  if(url.pathname==='/famille'||url.pathname.startsWith('/famille/'))return familyRoute(request,env,url.pathname,ctx);
  // Compte nzonzi (email + mot de passe, worker/nzonzi-account.js) : inscription, connexion, code, mot de passe oublié.
  const authPath=url.pathname.length>12&&url.pathname.endsWith('/')?url.pathname.slice(0,-1):url.pathname;
  if(NZONZI_AUTH_PATHS.includes(authPath))return nzonziAuthRoute(request,env,authPath);
- // Désinscription du bilan du mois et des relances (lien personnel dans ces emails, sans connexion).
+ // Désinscription des bilans de visites et des relances (lien personnel dans ces emails, sans connexion).
  if(url.pathname==='/partenaire/emails')return nzonziEmailsRoute(request,env,url);
  // Suivi des inscriptions : premier champ rempli (page d'inscription, formulaire de profil). Sans cookie ni donnée personnelle.
  if(url.pathname==='/partenaire/suivi')return signupTrackRoute(request,env,url);
@@ -655,6 +682,7 @@ async route(request,env,ctx){
   if(!emailSet(env.NZOZI_ADMIN_EMAILS).has(email))return adminApiPath?json({error:'Accès non autorisé.'},403):page(spaceGatePage('denied'),403,true);
   if(reviewsApiPath)return reviewsAdminApi(request,env,url);
   if(paymentsAdminPath)return adminPaymentsApi(request,env,url,ctx);
+  if(shopAdminPath)return adminPlannerApi(request,env,url);
   if(familiesAdminPath)return adminFamiliesApi(request,env);
  if(visitsAdminPath)return adminVisitsApi(request,env);
   if(signupsAdminPath)return adminSignupsApi(request,env,url);
@@ -663,7 +691,7 @@ async route(request,env,ctx){
   if(adminPhotoPath){const userId=url.searchParams.get('user')||'';if(!userId||userId.length>200)return json({error:'Requête invalide.'},400);if(request.method!=='GET'){if(!env.DB)return json({error:'Base de données indisponible.'},503);if(!await env.DB.prepare('SELECT 1 AS found FROM nzozi_profiles WHERE user_id = ?').bind(userId).first())return json({error:'Profil introuvable.'},404);}return photoRoute(request,env,url,userId);}
   if(adminApiPath)return adminApi(request,env,url,ctx);
   if(!['GET','HEAD'].includes(request.method))return new Response('Méthode non autorisée',{status:405});
-  return page(request.method==='HEAD'?null:adminPage(adminPaymentsSection(env)),200,true);
+  return page(request.method==='HEAD'?null:adminPage(adminPaymentsSection(env),adminPlannerSection()),200,true);
  }
  if(api||partner||photo||readApi||paymentsApi){
   // Identité du nzonzi : sa session (cookie mnz_nzonzi). En production, cloudflare/entry.js ne fournit les en-têtes

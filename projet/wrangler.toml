@@ -12,7 +12,14 @@ command = "bash scripts/build.sh"
 # Chaque jour vers 10 h (heure de Paris) : envoi des invitations à donner un avis
 # aux familles dont la cérémonie a eu lieu (voir worker/catalog.js, « Avis des familles »).
 [triggers]
-crons = ["0 8 * * *"]
+# Le lundi à 13 h, 15 h et 17 h UTC : bilan de la semaine pour les nzonzi qui ne l'ont pas reçu le matin (WEEKLY_CRON, worker/followup.js).
+crons = ["0 8 * * *", "0 13,15,17 * * MON"]
+
+# Captures et vidéos de la boutique (public/medias/boutique). Le Worker répond toujours en premier (worker/planner.js, shopMedia).
+[assets]
+directory = "public"
+binding = "ASSETS"
+run_worker_first = true
 
 [observability]
 enabled = true
@@ -24,7 +31,7 @@ database_name = "mon-nzonzi"
 database_id = "aa8eca6c-5e24-443e-a429-2fe6cb3790a0"
 migrations_dir = "drizzle"
 
-# Photos des nzonzi (bucket R2 « mon-nzonzi-photos », privé : les photos sont servies par le Worker).
+# Photos des nzonzi et documents des planners couple (bucket R2 « mon-nzonzi-photos », privé : tout est servi par le Worker).
 # Le bucket doit exister dans Cloudflare AVANT le déploiement, sinon le déploiement échoue.
 [[r2_buckets]]
 binding = "BUCKET"

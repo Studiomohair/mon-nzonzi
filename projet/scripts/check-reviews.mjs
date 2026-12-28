@@ -28,11 +28,13 @@ const { slug } = await (await api('/api/admin/profils', 'admin', 'POST', { userI
 
 // Demandes de familles (formulaire de la fiche).
 let ipCount = 0;
-const contact = async (data) => {
+// Le formulaire refuse les dates passées : la demande est envoyée sans date, puis datée dans la base.
+const contact = async ({ date = '', ...data }) => {
   ipCount++;
   const form = { reference: crypto.randomUUID(), nom: 'Famille Mbemba', email: 'famille@example.test', ville: 'Paris', lieu: 'Pas encore défini', message: 'Bonjour, nous préparons une dot.', accord: 'oui', site: '', ...data };
   const r = await worker.fetch(new Request(origin + '/nzonzi/' + slug, { method: 'POST', headers: { Origin: origin, 'Content-Type': 'application/x-www-form-urlencoded', 'CF-Connecting-IP': '203.0.113.' + ipCount, Cookie: familyCookie(db, form.email, form.nom) }, body: new URLSearchParams(form) }), env);
   assert.equal(r.status, 303);
+  db.prepare('UPDATE contact_requests SET ceremony_date = ? WHERE reference = ?').run(date, form.reference);
   return form.reference;
 };
 const past = await contact({ date: isoDay(-5) });                                   // cérémonie passée : invitée

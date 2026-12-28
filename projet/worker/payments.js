@@ -1,6 +1,7 @@
 import { CEREMONY_TYPES, PAYMENT_RULES, SITE_ORIGIN, adminEmails, bookingsActiveFor, ceremonyDates, ceremonyPhrase, ceremonyType, conversationToken, mailColors, maskContacts, regionCountry, stripeKeyMode, catalogHeaders, escapeHtml, formatDate, icon, layout, mailButton, mailDetails, paymentRulesHtml, paymentStepsHtml, sendMail } from './catalog.js';
 import { chosenLanguage } from './i18n.js';
 import { RDV_ASSETS, rdvBlockForNzonzi } from './preparation.js';
+import { planBookingGift, planGiftDue, planMarkPaid, planRefunded, PLAN_GIFT_LINE } from './planner.js';
 
 // ——— Réservation et paiement sur la plateforme (Stripe Connect, comptes Express) ———
 // 1. La famille envoie une demande depuis la fiche (formulaire existant).
@@ -33,12 +34,14 @@ const PAY_NOTE_MAX = 500;
 const PAY_SIGNATURE_TOLERANCE_S = 300;
 const PAY_DAY_MS = 24 * 3600 * 1000;
 const BOOKING_STATES = {
-  accepted: 'Acceptée · en attente de l’acompte', reserved: 'Réservée · acompte payé', paid: 'Payée · solde bloqué jusqu’à la cérémonie',
+  accepted: 'Acceptée · en attente du paiement', reserved: 'Réservée · acompte payé', paid: 'Payée · bloquée jusqu’à la cérémonie',
   disputed: 'Problème signalé · en attente de l’équipe', released: 'Terminée · versée au nzonzi', refunded: 'Remboursée', cancelled: 'Annulée', declined: 'Refusée',
 };
+// Anciennes réservations avec acompte : libellés de l'espace nzonzi.
+const DEPOSIT_BOOKING_STATES = { ...BOOKING_STATES, accepted: 'Acceptée · en attente de l’acompte', paid: 'Payée · solde bloqué jusqu’à la cérémonie' };
 const PAY_REFUND_REASONS = ['Absence ou annulation du nzonzi', 'Annulation par la famille', 'Rétractation de la famille', 'Litige sur la prestation', 'Paiement en double', 'Autre'];
 const payEuroFormat = new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR' });
-const payEuro = cents => payEuroFormat.format(cents / 100);
+export const payEuro = cents => payEuroFormat.format(cents / 100);
 const payFee = cents => Math.round(cents * PAY_COMMISSION);
 const PARTS = ['deposit', 'balance'];
 const PART_LABEL = { deposit: 'Acompte', balance: 'Solde' };
@@ -56,29 +59,29 @@ const partLabel = (b, part) => part === 'balance' && payFull(b) ? 'Paiement' : P
 const payPaidSomething = b => Boolean((b.deposit_paid_at || b.balance_paid_at) && b.status !== 'refunded');
 // Acompte versé au nzonzi après le délai de rétractation, ou le jour de la cérémonie si elle a lieu avant.
 const depositDueAt = b => Math.min(new Date(b.deposit_paid_at).getTime() + DEPOSIT_RELEASE_DAYS * PAY_DAY_MS, payDay(b.ceremony_date) - 12 * 3600 * 1000);
-const payChanges = result => Number(result?.meta?.changes ?? result?.changes ?? 0);
-const payHeaders = { ...catalogHeaders, 'X-Robots-Tag': 'noindex, nofollow' };
-const payRef = id => String(id).slice(0, 8).toUpperCase();
+export const payChanges = result => Number(result?.meta?.changes ?? result?.changes ?? 0);
+export const payHeaders = { ...catalogHeaders, 'X-Robots-Tag': 'noindex, nofollow' };
+export const payRef = id => String(id).slice(0, 8).toUpperCase();
 const payDay = value => /^\d{4}-\d{2}-\d{2}$/.test(value || '') ? new Date(value + 'T12:00:00Z').getTime() : NaN;
 const payToday = (now = Date.now()) => new Date(now).toISOString().slice(0, 10);
 const payOpensOn = date => new Date(payDay(date) - PAY_WINDOW_DAYS * PAY_DAY_MS).toISOString().slice(0, 10);
 const payWindowOpen = (date, now = Date.now()) => payDay(date) - now <= PAY_WINDOW_DAYS * PAY_DAY_MS;
 const payCeremonyPassed = (date, now = Date.now()) => payToday(now) > date;
 const payFmtDay = date => formatDate.format(new Date(payDay(date)));
-function payJson(data, status = 200) {
+export function payJson(data, status = 200) {
   return new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' } });
 }
-function payPage(html, status = 200) {
+export function payPage(html, status = 200) {
   return new Response(html, { status, headers: { ...payHeaders, 'Content-Type': 'text/html; charset=utf-8' } });
 }
-function payToken() {
+export function payToken() {
   const bytes = crypto.getRandomValues(new Uint8Array(24));
   return btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 function payText(lines) {
   return lines.filter(line => line !== null && line !== undefined && line !== false).filter((line, i, all) => line !== '' || all[i - 1] !== '').join('\n');
 }
-async function payLater(ctx, promise) {
+export async function payLater(ctx, promise) {
   const safe = Promise.resolve(promise).catch(() => false);
   if (ctx?.waitUntil) ctx.waitUntil(safe); else await safe;
 }
@@ -112,16 +115,23 @@ function stripeForm(data, prefix = '', out = new URLSearchParams()) {
   }
   return out;
 }
-async function stripeCall(env, method, path, params, idempotencyKey) {
+export async function stripeCall(env, method, path, params, idempotencyKey, version) {
   const body = stripeForm(params).toString();
   const headers = { Authorization: 'Bearer ' + env.STRIPE_SECRET_KEY };
   if (method === 'POST') headers['Content-Type'] = 'application/x-www-form-urlencoded';
   if (idempotencyKey) headers['Idempotency-Key'] = idempotencyKey;
+  if (version) headers['Stripe-Version'] = version;
   const response = await fetch('https://api.stripe.com/v1' + path + (method === 'GET' && body ? '?' + body : ''), { method, headers, ...(method === 'POST' ? { body } : {}) });
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(data?.error?.message || 'Stripe indisponible');
   return data;
 }
+
+// Ouvre une page de paiement Stripe, par carte seulement (Apple Pay et Google Pay compris).
+// Depuis la version 2026-09-30.endive, Stripe refuse « payment_method_types » (erreur 400) : « allowed_payment_method_types » le remplace.
+// La version est envoyée avec la demande : sans elle, Stripe prend celle du compte, qui n'est pas la même en test et en réel.
+const STRIPE_CHECKOUT_VERSION = '2026-09-30.endive';
+export const stripeCheckout = (env, params) => stripeCall(env, 'POST', '/checkout/sessions', { ...params, allowed_payment_method_types: ['card'] }, undefined, STRIPE_CHECKOUT_VERSION);
 
 // API Stripe v2 (JSON). Les nouvelles plateformes Connect ne peuvent plus créer de comptes avec POST /v1/accounts :
 // on essaie v1 (testé de bout en bout), puis Accounts v2 si Stripe le demande. Les comptes v2 restent utilisables
@@ -263,7 +273,7 @@ export async function partnerBookings(env, url, userId, email, requests) {
     <h2 id="payments-title">Mes <strong>paiements</strong></h2>
     ${banner}
     <div class="panel pay-step">${step}${currencyNote ? `<p class="note">${currencyNote}</p>` : ''}<p id="stripe-status" class="note" role="status" aria-live="polite"></p>
-    ${bookings.some(b => b.deposit_paid_at) ? `<p>Payé par les familles, à recevoir : <strong>${payEuro(toCome)}</strong> · Déjà versé : <strong>${payEuro(received)}</strong></p>` : ''}</div>
+    ${bookings.some(b => b.deposit_paid_at || b.balance_paid_at) ? `<p>Payé par les familles, à recevoir : <strong>${payEuro(toCome)}</strong> · Déjà versé : <strong>${payEuro(received)}</strong></p>` : ''}</div>
   </section>
   <style>
   .pay-test{margin:12px 0;padding:12px 16px;border-radius:12px;background:#F3E1D9;border:1px dashed var(--bordeaux);font-size:15px}
@@ -349,10 +359,10 @@ function payBookingState(b, labelled = false) {
     refunded: `La famille a été remboursée (${payEuro(payRefundedAll(b))}).`,
   };
   const cancel = b.status === 'accepted' ? `<button type="button" class="btn secondary booking-cancel" data-id="${escapeHtml(b.id)}">Annuler la réservation</button>` : '';
-  return `<div class="booking-state" data-state="${escapeHtml(b.status)}"><strong>${labelled ? escapeHtml(CEREMONY_TYPES[ceremonyType(b.ceremony_type)]) + ' · ' : ''}${escapeHtml(BOOKING_STATES[b.status] || b.status)}</strong><span>${escapeHtml(lines[b.status] || '')}</span>${b.note ? `<span class="note">Votre message : ${escapeHtml(b.note)}</span>` : ''}${cancel}</div>`;
+  return `<div class="booking-state" data-state="${escapeHtml(b.status)}"><strong>${labelled ? escapeHtml(CEREMONY_TYPES[ceremonyType(b.ceremony_type)]) + ' · ' : ''}${escapeHtml(DEPOSIT_BOOKING_STATES[b.status] || b.status)}</strong><span>${escapeHtml(lines[b.status] || '')}</span>${b.note ? `<span class="note">Votre message : ${escapeHtml(b.note)}</span>` : ''}${cancel}</div>`;
 }
 
-async function payReadJson(request, url, max = 4000) {
+export async function payReadJson(request, url, max = 4000) {
   if (request.method !== 'POST') return { error: payJson({ error: 'Méthode non autorisée.' }, 405) };
   if (request.headers.get('Origin') !== url.origin) return { error: payJson({ error: 'Origine non autorisée.' }, 403) };
   if (!(request.headers.get('Content-Type') || '').startsWith('application/json')) return { error: payJson({ error: 'Format non autorisé.' }, 415) };
@@ -492,7 +502,10 @@ export async function partnerPaymentsApi(request, env, url, ctx, userId, email) 
       // Paiement déjà ouvert : le lien est dans l'email d'acceptation, pas besoin de l'email « payable ».
       if (payWindowOpen(b.ceremony_date)) await env.DB.prepare('UPDATE bookings SET pay_mail_at = ? WHERE id = ?').bind(now, b.id).run();
     }
-    const sent = await sendMail(env, payFamilyMail(bookings[0], 'accepted', url.origin, bookings[1]));
+    // Planner homme offert avec la réservation : un souci ici ne bloque jamais l'acceptation (la tâche quotidienne réessaie).
+    const gift = await planGiftDue(env, reference, req.family_email).catch(() => false) ? PLAN_GIFT_LINE : '';
+    const sent = await sendMail(env, payFamilyMail(bookings[0], 'accepted', url.origin, bookings[1], gift));
+    if (gift) await payLater(ctx, planBookingGift(env, bookings, url.origin).catch(err => console.error('Planner offert :', err?.message || err)));
     return payJson({ id: bookings[0].id, ids: bookings.map(b => b.id), status: 'accepted', emailed: sent, link: url.origin + '/reservation/' + bookings[0].token });
   } catch (err) {
     // Message Stripe visible dans les journaux du Worker (Cloudflare → mon-nzonzi → Journaux) ; jamais la clé.
@@ -516,7 +529,8 @@ const testLine = test => test ? '<p style="margin:0 0 14px;padding:10px 14px;bor
 const payH1 = (lead, strong) => `<h1 style="margin:0 0 14px;font-size:26px;line-height:1.2;font-weight:normal">${lead} <strong>${strong}</strong></h1>`;
 
 // Emails envoyés à la famille, selon l'étape de la réservation.
-function payFamilyMail(row, step, origin, pair = null) {
+// gift : phrase sur le planner offert (étape « accepted »), ou ''.
+function payFamilyMail(row, step, origin, pair = null, gift = '') {
   const nz = payNz(row);
   const who = [nz.firstName, nz.lastName].filter(Boolean).join(' ');
   const link = origin + '/reservation/' + row.token;
@@ -526,6 +540,7 @@ function payFamilyMail(row, step, origin, pair = null) {
   const date = row.ceremony_date && !Number.isNaN(payDay(row.ceremony_date)) ? payFmtDay(row.ceremony_date) : '';
   const summary = () => mailDetails([['Nzonzi', who], ['Cérémonie', payCeremonyLine(row)], ['Prix', row.base_cents ? payEuro(row.base_cents) : ''], ['Frais', row.extra_cents ? payEuro(row.extra_cents) : ''], ['Total', payEuro(row.amount_cents)], ['Acompte', payEuro(row.deposit_cents) + ' à la réservation'], ['Solde', payEuro(row.balance_cents) + (date ? ' à partir du ' + payFmtDay(payOpensOn(row.ceremony_date)) : '')], ['Référence', payRef(row.id)]]);
   const note = row.note ? `<div style="margin:0 0 22px;padding:16px 18px;border-left:4px solid #8C3D20;background:#F6F4EF;border-radius:0 12px 12px 0;white-space:pre-wrap">${escapeHtml(row.note)}</div>` : '';
+  const giftHtml = gift ? `<p style="margin:0 0 18px">${escapeHtml(gift)}</p>` : '';
   const end = 'L’équipe Mon Nzonzi';
   // Sans acompte : « payez à partir du … » (ou tout de suite si la cérémonie est à moins de 80 jours).
   const when = b => payWindowOpen(b.ceremony_date) ? 'dès maintenant' : 'à partir du ' + payFmtDay(payOpensOn(b.ceremony_date));
@@ -539,15 +554,15 @@ function payFamilyMail(row, step, origin, pair = null) {
     const line = `Le forfait est partagé en deux : une moitié pour les fiançailles, une moitié pour la dot. ${protectLine}`;
     return {
       to: [row.family_email], keep: [row.note], subject: `${tag}${nz.firstName} a accepté votre demande`,
-      html: `${testLine(test)}${payH1(hi, `${escapeHtml(nz.firstName)} a accepté vos fiançailles et votre dot.`)}${mailDetails([['Nzonzi', who], ['Forfait', payEuro(total)], ...both.map(b => [CEREMONY_TYPES[b.ceremony_type], `${payFmtDay(b.ceremony_date)} · ${payEuro(b.amount_cents)} à payer ${when(b)}`]), ['Lieu', row.ceremony_city]])}${note}<p style="margin:0 0 18px">${escapeHtml(line)}</p><p style="margin:0">${both.map(payButton).join(' ')}</p>`,
-      text: payText([`Bonjour ${row.family_name},`, '', `${who} a accepté vos fiançailles et votre dot, pour un forfait de ${payEuro(total)}.`, '', ...lines, row.note ? `Message : ${row.note}` : '', '', line, ...both.map(b => `${CEREMONY_TYPES[b.ceremony_type]} : ${origin}/reservation/${b.token}`), '', end]),
+      html: `${testLine(test)}${payH1(hi, `${escapeHtml(nz.firstName)} a accepté vos fiançailles et votre dot.`)}${mailDetails([['Nzonzi', who], ['Forfait', payEuro(total)], ...both.map(b => [CEREMONY_TYPES[b.ceremony_type], `${payFmtDay(b.ceremony_date)} · ${payEuro(b.amount_cents)} à payer ${when(b)}`]), ['Lieu', row.ceremony_city]])}${note}<p style="margin:0 0 18px">${escapeHtml(line)}</p>${giftHtml}<p style="margin:0">${both.map(payButton).join(' ')}</p>`,
+      text: payText([`Bonjour ${row.family_name},`, '', `${who} a accepté vos fiançailles et votre dot, pour un forfait de ${payEuro(total)}.`, '', ...lines, row.note ? `Message : ${row.note}` : '', '', line, ...both.map(b => `${CEREMONY_TYPES[b.ceremony_type]} : ${origin}/reservation/${b.token}`), '', gift, '', end]),
     };
   }
   if (step === 'accepted' && payFull(row)) {
     return {
       to: [row.family_email], keep: [row.note], subject: `${tag}${nz.firstName} a accepté votre demande`,
-      html: `${testLine(test)}${payH1(hi, `${escapeHtml(nz.firstName)} a accepté votre demande.`)}${mailDetails([['Nzonzi', who], ['Cérémonie', payCeremonyLine(row)], ['Prix', row.base_cents ? payEuro(row.base_cents) : ''], ['Frais', row.extra_cents ? payEuro(row.extra_cents) : ''], ['Total', payEuro(row.amount_cents) + ' à payer ' + when(row)], ['Référence', payRef(row.id)]])}${note}<p style="margin:0 0 18px">${escapeHtml(protectLine)}</p><p style="margin:0">${payButton(row)}</p>`,
-      text: payText([`Bonjour ${row.family_name},`, '', `${who} a accepté votre demande.`, '', `Cérémonie : ${payCeremonyLine(row)}`, `Total : ${payEuro(row.amount_cents)}, à payer ${when(row)}`, row.note ? `Message : ${row.note}` : '', '', protectLine, link, '', end]),
+      html: `${testLine(test)}${payH1(hi, `${escapeHtml(nz.firstName)} a accepté votre demande.`)}${mailDetails([['Nzonzi', who], ['Cérémonie', payCeremonyLine(row)], ['Prix', row.base_cents ? payEuro(row.base_cents) : ''], ['Frais', row.extra_cents ? payEuro(row.extra_cents) : ''], ['Total', payEuro(row.amount_cents) + ' à payer ' + when(row)], ['Référence', payRef(row.id)]])}${note}<p style="margin:0 0 18px">${escapeHtml(protectLine)}</p>${giftHtml}<p style="margin:0">${payButton(row)}</p>`,
+      text: payText([`Bonjour ${row.family_name},`, '', `${who} a accepté votre demande.`, '', `Cérémonie : ${payCeremonyLine(row)}`, `Total : ${payEuro(row.amount_cents)}, à payer ${when(row)}`, row.note ? `Message : ${row.note}` : '', '', protectLine, link, '', gift, '', end]),
     };
   }
   if (step === 'accepted') {
@@ -800,9 +815,8 @@ export async function bookingRoute(request, env, token, ctx) {
     }
     const nz = payNz(row);
     const self = url.origin + '/reservation/' + token;
-    const session = await stripeCall(env, 'POST', '/checkout/sessions', {
+    const session = await stripeCheckout(env, {
       mode: 'payment', locale: chosenLanguage(request) || 'fr', customer_email: row.family_email, client_reference_id: row.id,
-      payment_method_types: ['card'],
       expires_at: Math.floor(Date.now() / 1000) + 3600,
       success_url: self + '?retour=ok', cancel_url: self + '?retour=annule',
       line_items: [{ quantity: 1, price_data: { currency: 'eur', unit_amount: row[part + '_cents'], product_data: { name: `${partLabel(row, part)} · ${payWhat(row)} avec ${nz.firstName} ${nz.lastName}`, description: 'Réservation via Mon Nzonzi, commission incluse. Référence ' + payRef(row.id) } } }],
@@ -811,12 +825,28 @@ export async function bookingRoute(request, env, token, ctx) {
     });
     await env.DB.prepare(`UPDATE bookings SET ${part}_session = ? WHERE id = ?`).bind(session.id, row.id).run();
     return new Response(null, { status: 303, headers: { ...payHeaders, Location: session.url } });
-  } catch {
+  } catch (error) {
+    console.error('Réservation : action impossible.', String(error?.message || 'erreur inconnue').slice(0, 300));
     return payPage(payView(row, { error: 'L’action n’a pas pu aboutir. Réessayez dans quelques minutes.' }), 502);
   }
 }
 
 // ——— Paiement confirmé (acompte ou solde) ———
+// Rembourse un paiement en trop, avec une seconde tentative. Renvoie '' si l'argent est rendu, sinon le message d'erreur.
+// Aucun risque de rembourser deux fois : sans montant, Stripe refuse un paiement déjà remboursé.
+async function payRefundDuplicate(env, id, intent) {
+  let failure = '';
+  for (const attempt of ['', '-2']) {
+    try {
+      await stripeCall(env, 'POST', '/refunds', { payment_intent: intent, reason: 'duplicate', metadata: { booking_id: id } }, 'duplicate-' + intent + attempt);
+      return '';
+    } catch (e) {
+      failure = e.message || 'erreur inconnue';
+      if (/already been refunded/i.test(failure)) return '';
+    }
+  }
+  return failure;
+}
 async function payMarkPaid(env, origin, session, ctx) {
   const id = session?.metadata?.booking_id || session?.client_reference_id;
   const part = session?.metadata?.part;
@@ -828,8 +858,9 @@ async function payMarkPaid(env, origin, session, ctx) {
   if (row[part + '_paid_at'] || !from.includes(row.status)) {
     if (!intent || intent === row[part + '_intent']) return false;
     // Paiement en trop (double paiement, réservation dans un autre état) : remboursé automatiquement, l'équipe est prévenue.
-    try { await stripeCall(env, 'POST', '/refunds', { payment_intent: intent, reason: 'duplicate', metadata: { booking_id: id } }, 'duplicate-' + intent); } catch {}
-    await sendMail(env, { team: true, to: adminEmails(env), subject: 'Paiement en double remboursé automatiquement', text: `Bonjour,\n\n${row.family_name} a payé une seconde fois (${partLabel(row, part).toLowerCase()}, référence ${payRef(id)}). Ce paiement (${intent}) a été remboursé automatiquement. Vérifiez dans Stripe.\n\nMon Nzonzi` });
+    const failure = await payRefundDuplicate(env, id, intent);
+    if (failure) await sendMail(env, { team: true, to: adminEmails(env), subject: 'À faire : paiement en double à rembourser', text: `Bonjour,\n\n${row.family_name} a payé une seconde fois (${partLabel(row, part).toLowerCase()}, référence ${payRef(id)}). Le remboursement automatique a échoué : ${failure}\n\nRemboursez ce paiement (${intent}) dans Stripe : https://dashboard.stripe.com/${row.livemode ? '' : 'test/'}payments/${encodeURIComponent(intent)}\n\nMon Nzonzi` });
+    else await sendMail(env, { team: true, to: adminEmails(env), subject: 'Paiement en double remboursé automatiquement', text: `Bonjour,\n\n${row.family_name} a payé une seconde fois (${partLabel(row, part).toLowerCase()}, référence ${payRef(id)}). Ce paiement (${intent}) a été remboursé automatiquement. Vérifiez dans Stripe.\n\nMon Nzonzi` });
     return false;
   }
   const paidAt = new Date().toISOString();
@@ -950,13 +981,18 @@ export async function stripeWebhook(request, env, ctx) {
   const object = event.data?.object || {};
   try {
     if (event.type === 'checkout.session.completed' || event.type === 'checkout.session.async_payment_succeeded') {
-      await payMarkPaid(env, new URL(request.url).origin, object, ctx);
+      if (object.metadata?.kind === 'planner') await planMarkPaid(env, new URL(request.url).origin, object, ctx);
+      else await payMarkPaid(env, new URL(request.url).origin, object, ctx);
     } else if (event.type === 'charge.refunded' && object.payment_intent) {
       const intent = typeof object.payment_intent === 'string' ? object.payment_intent : object.payment_intent.id;
       const refunded = Number(object.amount_refunded || 0);
       for (const part of PARTS) {
         await env.DB.prepare(`UPDATE bookings SET ${part}_refunded = ?, refunded_at = COALESCE(refunded_at, ?) WHERE ${part}_intent = ? AND ${part}_refunded < ?`).bind(refunded, new Date().toISOString(), intent, refunded).run();
       }
+      // Tout l'argent payé est rendu (remboursement fait dans Stripe) : la réservation est close, plus d'email à la famille.
+      await env.DB.prepare(`UPDATE bookings SET status = 'refunded' WHERE (deposit_intent = ? OR balance_intent = ?) AND status IN ('reserved', 'paid', 'disputed')
+        AND deposit_refunded + balance_refunded >= (CASE WHEN deposit_paid_at IS NULL THEN 0 ELSE deposit_cents END) + (CASE WHEN balance_paid_at IS NULL THEN 0 ELSE balance_cents END)`).bind(intent, intent).run();
+      await planRefunded(env, intent, refunded);
     }
   } catch {
     return new Response('Erreur temporaire', { status: 500 });   // Stripe réessaiera
@@ -988,7 +1024,8 @@ async function payRefund(env, row, amount, reason) {
       payment_intent: row[part + '_intent'], amount: take,
       reason: reason === 'Paiement en double' ? 'duplicate' : 'requested_by_customer', metadata: { booking_id: row.id, part, motif: reason },
     }, 'refund-' + row.id + '-' + part + '-' + row[part + '_refunded'] + '-' + take);
-    await env.DB.prepare(`UPDATE bookings SET ${part}_refunded = ${part}_refunded + ?, refunded_at = ?, refund_reason = ? WHERE id = ?`).bind(take, new Date().toISOString(), reason, row.id).run();
+    // Total (et non ajout) : le webhook charge.refunded a pu enregistrer ce même remboursement juste avant.
+    await env.DB.prepare(`UPDATE bookings SET ${part}_refunded = MAX(${part}_refunded, ?), refunded_at = ?, refund_reason = ? WHERE id = ?`).bind(row[part + '_refunded'] + take, new Date().toISOString(), reason, row.id).run();
     row = { ...row, [part + '_refunded']: row[part + '_refunded'] + take };
   }
   return row;

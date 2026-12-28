@@ -11,8 +11,8 @@ const env = { DB };
 const visit = (path, init) => worker.fetch(new Request('https://test.example' + path, init), env);
 const jsonLd = html => [...html.matchAll(/<script type="application\/ld\+json">(.*?)<\/script>/gs)].map(m => JSON.parse(m[1]));
 
-assert.equal(blogArticles.length, 6);
-assert.equal(new Set(blogArticles.map(a => a.slug)).size, 6);
+assert.equal(blogArticles.length, 7);
+assert.equal(new Set(blogArticles.map(a => a.slug)).size, 7);
 
 // Index du blog
 const index = await visit('/blog');
@@ -44,7 +44,21 @@ for (const a of blogArticles) {
   assert.deepEqual(types.map(d => d['@type']), ['Article', 'FAQPage', 'BreadcrumbList']);
   assert.equal(types[1].mainEntity.length, a.faq.length);
   assert.match(html, /Les coutumes varient/);
-  assert.match(html, /href="\/#nzonzi"/);
+  assert.match(html, /href="\/nzonzi"/);
+}
+// Encarts vers les planners : seulement quand la vente est ouverte, prix dans la devise du visiteur, traduits.
+const guide = '/blog/organiser-son-mariage-congolais';
+assert.doesNotMatch(await (await visit(guide)).text(), /class="blog-planner|\/boutique/);
+const shopEnv = { DB, PLANNER_ENABLED: 'true', STRIPE_SECRET_KEY: 'sk_test_x' };
+const guideWith = async headers => (await worker.fetch(new Request('https://test.example' + guide, { headers }), shopEnv)).text();
+const guideHtml = await guideWith({});
+assert.equal((guideHtml.match(/<aside class="blog-planner/g) || []).length, 3);
+for (const link of ['/boutique/essai', '/boutique/essai/couple', '/boutique?planner=deux#acheter', '/boutique#vue-homme', '/boutique#vue-couple']) assert.ok(guideHtml.includes(`href="${link}"`), link);
+assert.doesNotMatch(guideHtml, /<!--planner:/);
+for (const lang of ['en', 'de', 'nl']) {
+  const html = await guideWith({ Cookie: 'mnz_langue=' + lang });
+  assert.ok(html.includes(`/medias/boutique/couple-prestataires-${lang}.webp`));
+  assert.doesNotMatch(html.split('<main')[1].split('</main>')[0].replace(/<[^>]+>/g, ' '), /Essayer gratuitement|Paiement unique|mairie|prestataire/, lang);
 }
 assert.equal((await visit('/blog/inconnu')).status, 404);
 assert.equal((await visit('/blog', { method: 'POST' })).status, 405);
@@ -90,7 +104,23 @@ const xml = await map.text();
 assert.match(xml, /<loc>https:\/\/mon-nzonzi\.fr\/blog<\/loc>/);
 for (const a of blogArticles) assert.ok(xml.includes(`<loc>https://mon-nzonzi.fr/blog/${a.slug}</loc>`));
 assert.match(xml, /nzonzi\/jean-mavungu/);
-assert.doesNotMatch(xml, /partenaire|api/);
+assert.match(xml, /<loc>https:\/\/mon-nzonzi\.fr\/nzonzi<\/loc>/);
+// Seule l’inscription des nzonzi est ouverte à Google dans /partenaire.
+assert.match(xml, /<loc>https:\/\/mon-nzonzi\.fr\/partenaire\/inscription<\/loc>/);
+assert.doesNotMatch(xml.replace('/partenaire/inscription', ''), /partenaire|api/);
+assert.match(robots, /Allow: \/partenaire\/inscription\n/);
+// Page /nzonzi : annuaire avec sa propre adresse, filtres compris (une seule adresse canonique).
+const list = await (await visit('/nzonzi?ethnie=Kongo')).text();
+assert.match(list, /<title>Les nzonzi : [^<]*<\/title>/);
+assert.match(list, /<h1 id="directory-title">/);
+assert.match(list, /<form class="filters" role="search" action="\/nzonzi"/);
+assert.match(list, /href="\/nzonzi">Effacer les filtres/);
+assert.match(list, /<link rel="canonical" href="https:\/\/mon-nzonzi\.fr\/nzonzi">/);
+assert.match(list, /<meta name="robots" content="index,follow">/);
+assert.deepEqual(jsonLd(list).map(d => d['@type']), ['BreadcrumbList']);
+assert.equal((await visit('/nzonzi', { method: 'POST' })).status, 405);
+// Descriptions courtes : Google coupe au-delà d’environ 155 signes.
+for (const page of [home, list, fiche, faq]) { const text = page.match(/<meta name="description" content="([^"]*)"/)[1]; assert.ok(text.length <= 160, text); }
 
 // Image de partage
 const og = await visit('/assets/partage.png');

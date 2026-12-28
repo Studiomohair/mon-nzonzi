@@ -57,7 +57,7 @@ assert.match(fiche, /data-motion-profile="jean-mavungu"/);
 assert.match(fiche, /300\s*€/);
 assert.match(fiche, /<details class="verified-info"><summary>.*Nzonzi vérifié/);
 assert.match(fiche, /Profil vérifié par l’équipe Mon Nzonzi avant publication\. <a class="link" href="\/faq#verification">/);
-assert.match(fiche, /href="\/\?ethnie=Kongo#nzonzi"/);
+assert.match(fiche, /href="\/nzonzi\?ethnie=Kongo"/);
 assert.match(fiche, /La prise de contact en ligne ouvre très bientôt/);
 assert.doesNotMatch(fiche, /<form method="post"|prive@example\.test|0600000000|démonstration/);
 assert.equal((await visit('/nzonzi/jean-mavungu', { method: 'POST', headers: { Origin: origin } })).status, 405);
@@ -83,6 +83,7 @@ assert.equal((await visit('/assets/favicon.png')).headers.get('Content-Type'), '
 assert.match(home, /rel="icon"/);
 assert.match(home, /Vous êtes nzonzi/);
 assert.match(home, /href="https:\/\/www\.instagram\.com\/monnzonzi\/"/);
+assert.match(home, /<meta name="p:domain_verify" content="[0-9a-f]{32}">[\s\S]*<\/head>/);
 
 // Pages légales, liées depuis le pied de page de chaque page.
 for (const [path, title] of [['/mentions-legales', 'Mentions légales'], ['/confidentialite', 'Politique de confidentialité'], ['/cgu', 'Conditions d’utilisation']]) {

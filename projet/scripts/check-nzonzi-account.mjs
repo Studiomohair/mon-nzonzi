@@ -47,6 +47,11 @@ assert.match(html, /name="prenom"/);
 assert.match(html, /autocomplete="new-password"/);
 assert.doesNotMatch(await (await get('/partenaire/inscription?suite=https://pirate.example')).text(), /pirate/);
 assert.equal((await get('/partenaire/connexion')).headers.get('X-Robots-Tag'), 'noindex, nofollow');
+// Inscription : seule page de l’espace ouverte à Google, toujours avec la même adresse canonique.
+assert.equal((await get('/partenaire/inscription')).headers.get('X-Robots-Tag'), 'all');
+assert.match(html, /<meta name="robots" content="index,follow">/);
+assert.match(html, /<link rel="canonical" href="https:\/\/mon-nzonzi\.fr\/partenaire\/inscription">/);
+assert.match(await (await get('/partenaire/connexion')).text(), /<meta name="robots" content="noindex,nofollow">/);
 assert.match(await (await get('/partenaire/connexion')).text(), /Vous aviez déjà un espace nzonzi/);
 
 // Inscription : validations.

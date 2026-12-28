@@ -1,4 +1,4 @@
-import { catalogHeaders, escapeHtml, icon, layout, mailEnabled, rememberLanguage, sendMail } from './catalog.js';
+import { breadcrumbs, catalogHeaders, escapeHtml, icon, layout, mailEnabled, rememberLanguage, sendMail } from './catalog.js';
 import { checkPassword, emailPattern, familySha256, hashPassword, passwordProblem, randomToken, sendCode, useCode } from './family.js';
 import { nzonziWelcomeMail } from './followup.js';
 
@@ -119,7 +119,7 @@ const nzPassword = (label, autocomplete, hint = '') => `<label class="field"><sp
 const nzScript = `<script>
 for (const b of document.querySelectorAll('.nz-show')) { b.hidden = false; b.addEventListener('click', () => { const i = b.previousElementSibling; const show = i.type === 'password'; i.type = show ? 'text' : 'password'; b.textContent = show ? 'Masquer' : 'Afficher'; }); }
 </script>`;
-function nzPage(title, { kicker = 'Espace nzonzi', heading, lead = '', short = false }, card) {
+function nzPage(title, { kicker = 'Espace nzonzi', heading, lead = '', short = false, seo = null }, card) {
   return layout(title, `<main class="nz-auth${short ? ' short' : ''}" id="main"><div class="shell nz-auth-grid">
   <section class="nz-auth-intro" aria-label="Mon Nzonzi">
     <p class="kicker">${kicker}</p>
@@ -128,13 +128,17 @@ function nzPage(title, { kicker = 'Espace nzonzi', heading, lead = '', short = f
     <ul class="nz-points">${nzPoints.map(([glyph, title, text]) => `<li><span class="dot">${icon(glyph)}</span><span><strong>${title}</strong>${text}</span></li>`).join('')}</ul>
   </section>
   <section class="panel nz-auth-card">${card}</section>
-</div></main>${nzCss}${nzScript}`);
+</div></main>${nzCss}${nzScript}`, { seo });
 }
 const legacyNote = next => `<p class="nz-legacy"><strong>Vous aviez déjà un espace nzonzi</strong> (connexion par code reçu par email) ? Créez votre mot de passe une seule fois avec la <strong>même adresse email</strong> : vous retrouvez votre profil et vos demandes. <a href="${escapeHtml(nzWithNext('/partenaire/inscription', next))}">Créer mon mot de passe</a></p>`;
 
+// Seule page de l'espace nzonzi ouverte à Google (« Devenir nzonzi ») : elle ne contient aucune donnée de compte.
+const signupSeo = { path: '/partenaire/inscription', fullTitle: 'Devenir nzonzi : créer mon profil gratuitement · Mon Nzonzi', description: 'Vous portez la parole des familles aux fiançailles et à la dot ? Créez votre profil gratuitement, fixez votre prix et recevez les demandes des familles.', jsonLd: [
+  breadcrumbs([['Accueil', '/'], ['Devenir nzonzi', '/partenaire/inscription']]),
+] };
 function nzSignupPage(state = {}) {
   const v = state.values || {};
-  return nzPage('Créer mon compte nzonzi', { heading: 'Rejoignez <strong>Mon Nzonzi</strong>', lead: 'Créez votre compte en une minute, puis votre profil. Il est publié dans l’annuaire après une vérification par notre équipe.' }, `
+  return nzPage('Créer mon compte nzonzi', { heading: 'Rejoignez <strong>Mon Nzonzi</strong>', lead: 'Créez votre compte en une minute, puis votre profil. Il est publié dans l’annuaire après une vérification par notre équipe.', seo: state.error ? null : signupSeo }, `
     <div><h2>Créer mon <strong>compte</strong></h2><p class="note">Déjà inscrit ? <a class="link" href="${escapeHtml(nzWithNext('/partenaire/connexion', state.next))}">Me connecter</a></p></div>
     ${nzFeedback(state.error, true)}
     <form method="post" action="/partenaire/inscription">${nzNextField(state.next)}
@@ -235,7 +239,11 @@ export async function nzonziAuthRoute(request, env, path) {
     if (account && ['/partenaire/inscription', '/partenaire/connexion'].includes(path)) return nzRedirect(after);
 
     if (path === '/partenaire/inscription') {
-      if (isRead) return show(nzSignupPage({ next, values: { email: emailIn } }));
+      if (isRead) {
+        const response = show(nzSignupPage({ next, values: { email: emailIn } }));
+        response.headers.set('X-Robots-Tag', catalogHeaders['X-Robots-Tag']);
+        return response;
+      }
       const values = { firstName: get('prenom', 80), lastName: get('nom', 80), email: emailIn, consent: form.get('accord') === 'oui' };
       const password = String(form.get('mot_de_passe') || '');
       const error = message => show(nzSignupPage({ next, values, error: message }), 400);
