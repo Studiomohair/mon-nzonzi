@@ -546,6 +546,8 @@ export async function recordProfileView(request,env,slug,now=Date.now()){
   const hash=await familySha256([await daySalt(env,day),request.headers.get('CF-Connecting-IP')||'',agent,slug].join('|'));
   if(!changed(await env.DB.prepare('INSERT OR IGNORE INTO profile_view_seen (hash, day) VALUES (?, ?)').bind(hash,day).run()))return false;
   await env.DB.prepare('INSERT INTO profile_views (profile_slug, day, visits) VALUES (?, ?, 1) ON CONFLICT(profile_slug, day) DO UPDATE SET visits = visits + 1').bind(slug,day).run();
+  // Pays du visiteur (migration 0028), pour le bilan de la semaine : une erreur ici n'empêche pas de compter la visite.
+  try{await env.DB.prepare('INSERT INTO profile_view_countries (profile_slug, day, country, visits) VALUES (?, ?, ?, 1) ON CONFLICT(profile_slug, day, country) DO UPDATE SET visits = visits + 1').bind(slug,day,visitCountry(request)).run();}catch{}
   return true;
  }catch{return false;}
 }
@@ -664,7 +666,7 @@ async route(request,env,ctx){
  // Compte nzonzi (email + mot de passe, worker/nzonzi-account.js) : inscription, connexion, code, mot de passe oublié.
  const authPath=url.pathname.length>12&&url.pathname.endsWith('/')?url.pathname.slice(0,-1):url.pathname;
  if(NZONZI_AUTH_PATHS.includes(authPath))return nzonziAuthRoute(request,env,authPath);
- // Désinscription du bilan du mois et des relances (lien personnel dans ces emails, sans connexion).
+ // Désinscription des bilans de visites et des relances (lien personnel dans ces emails, sans connexion).
  if(url.pathname==='/partenaire/emails')return nzonziEmailsRoute(request,env,url);
  // Suivi des inscriptions : premier champ rempli (page d'inscription, formulaire de profil). Sans cookie ni donnée personnelle.
  if(url.pathname==='/partenaire/suivi')return signupTrackRoute(request,env,url);

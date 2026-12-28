@@ -37,6 +37,16 @@ await Promise.all(pending.splice(0));
 assert.equal(count(), 2);
 assert.equal(db.prepare('SELECT COUNT(*) AS n FROM profile_views').get().n, 1);
 
+// Pays : une ligne par fiche, jour et pays (code Cloudflare, « XX » s'il est inconnu).
+{
+ const from = (country, ip) => Object.defineProperty(new Request('https://example.test/nzonzi/jean-mavungu', { headers: { 'User-Agent': browser, 'CF-Connecting-IP': ip } }), 'cf', { value: { country } });
+ const later = Date.now() - 864e5 * 40;
+ for (const [country, ip] of [['BE', '1.1.1.1'], ['BE', '1.1.1.2'], ['BE', '1.1.1.2'], ['FR', '1.1.1.3']]) await recordProfileView(from(country, ip), env, 'jean-mavungu', later);
+ assert.deepEqual(db.prepare('SELECT country, visits FROM profile_view_countries WHERE day = ? ORDER BY country').all(parisDay(later)).map(r => [r.country, r.visits]), [['BE', 2], ['FR', 1]]);
+ assert.deepEqual(db.prepare('SELECT country, visits FROM profile_view_countries WHERE day = ?').all(parisDay()).map(r => [r.country, r.visits]), [['XX', 2]]);
+ for (const table of ['profile_views', 'profile_view_countries', 'profile_view_salts', 'profile_view_seen']) db.prepare(`DELETE FROM ${table} WHERE day = ?`).run(parisDay(later));
+}
+
 // Aucune adresse IP ni navigateur en base ; un seul sel, celui du jour.
 const dump = JSON.stringify([db.prepare('SELECT * FROM profile_view_seen').all(), db.prepare('SELECT * FROM profile_views').all()]);
 assert.ok(!dump.includes('203.0.113.7') && !dump.includes('198.51.100.9') && !dump.includes('iPhone'));

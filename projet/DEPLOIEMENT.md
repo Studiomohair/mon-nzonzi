@@ -243,6 +243,12 @@ Cloudflare ne garantit qu'environ 31 jours d'historique détaillé sur l'offre g
 - Tâche quotidienne : conseils 3 jours après la mise en ligne si le profil peut être enrichi (une fois) ; « activez vos paiements » quand `PAYMENTS_ENABLED=true` (2 envois au plus, à 7 jours) ; préparation 30 jours avant une cérémonie payée ; merci après le premier versement d'une réservation ; le 1er du mois, bilan du mois écoulé s'il y a eu au moins une visite ; relance après 60 puis 120 jours sans connexion (pas le 1er du mois).
 - Bilan du mois et relances d'inactivité : lien de désinscription en un clic (`/partenaire/emails?cle=…`, en-têtes `List-Unsubscribe`), avec possibilité de se réabonner. Les emails de service ne sont pas concernés. Politique de confidentialité mise à jour.
 
+### Bilan de la semaine (28/12/2026)
+- Chaque lundi (tâche de 8 h UTC, rattrapage mardi ou mercredi si l'envoi a échoué), chaque nzonzi en ligne reçoit les visites de sa fiche du lundi au dimanche et les pays des visiteurs (6 premiers pays, puis « Autres pays »).
+- Paiements ouverts (`PAYMENTS_ENABLED=true`) mais pas activés par le nzonzi : le même email le relance chaque semaine, avec « Activer mes paiements » et « Une difficulté ? Écrivez-nous » (`/contact?motif=probleme&profil=nzonzi`). Il remplace le second rappel « activez vos paiements ».
+- Pas d'email s'il n'y a ni visite ni relance à faire. Désinscription en un clic, commune avec le bilan du mois. Si le 1er tombe un lundi, le bilan du mois part le 2.
+- Migration `0028_profile_view_countries.sql` : totaux par fiche, jour et pays (code Cloudflare, sans adresse IP), comptés à partir du déploiement ; aucun historique avant.
+
 ## Suivi des familles par email (09/12/2026, lot 1)
 - Code : partie « familles » de `worker/followup.js` ; bienvenue dans `worker/family.js` ; annulation faute de paiement dans `worker/payments.js`. Migration `0015_family_followup.sql` (`family_accounts.origin_path`, `reviews.reminder_token_hash`), appliquée automatiquement au déploiement.
 - Bienvenue (F1) juste après le code, si la famille ne vient pas d'une fiche ; sinon, une ligne de bienvenue est ajoutée à la confirmation de sa première demande.
