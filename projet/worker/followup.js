@@ -1,4 +1,4 @@
-import { adminEmails, catalogHeaders, escapeHtml, formatDate, layout, mailButton, mailColors, mailEnabled, newToken, paymentsPublic, PROFILE_REJECT_REASONS, PROFILE_REMOVE_REASONS, sendMail, sha256, SITE_ORIGIN } from './catalog.js';
+import { adminEmails, catalogHeaders, escapeHtml, formatDate, layout, mailButton, mailColors, mailEnabled, mailLanguage, newToken, paymentsPublic, PROFILE_REJECT_REASONS, PROFILE_REMOVE_REASONS, sendMail, sha256, SITE_ORIGIN } from './catalog.js';
 import { payLivemode, stripeMode } from './payments.js';
 
 // ——— Suivi des nzonzi par email (09/12/2026, lot 1 de la stratégie d'onboarding) ———
@@ -32,14 +32,15 @@ const fuHello = name => name ? `Bonjour ${name},` : 'Bonjour,';
 const fuAgo = hours => hours >= 48 ? `${Math.floor(hours / 24)} jours` : `${Math.max(1, Math.floor(hours))} heures`;
 
 // Email simple à la charte : titre, paragraphes, un bouton. Les paragraphes sont du texte (échappé ici).
-function fuMail({ to, bcc, subject, name, title, paragraphs, items = [], after = [], button, link, note, unsubscribe, tag = '', keep = [] }) {
+function fuMail({ to, bcc, subject, name, title, paragraphs, items = [], after = [], button, link, button2, link2, note, unsubscribe, tag = '', keep = [] }) {
   const html = `${tag ? `<p style="margin:0 0 14px;padding:10px 14px;border:1px dashed ${mailColors.bordeaux};border-radius:10px;font-size:13px"><strong>Mode test</strong> · aucun vrai paiement.</p>` : ''}<h1 style="margin:0 0 14px;font-size:26px;line-height:1.2;font-weight:normal">${escapeHtml(fuHello(name))} <strong>${escapeHtml(title)}</strong></h1>
 ${paragraphs.map(p => `<p style="margin:0 0 14px">${escapeHtml(p).replace(/\n/g, '<br>')}</p>`).join('\n')}
 ${items.length ? `<ul style="margin:0 0 14px;padding-left:20px">${items.map(i => `<li style="margin:0 0 6px"><a href="${escapeHtml(i.link)}" style="color:${mailColors.bordeaux}">${escapeHtml(i.label)}</a>${i.detail ? ' · ' + escapeHtml(i.detail) : ''}</li>`).join('')}</ul>` : ''}
 ${after.map(p => `<p style="margin:0 0 14px">${escapeHtml(p)}</p>`).join('\n')}
 ${button ? `<p style="margin:8px 0 18px">${mailButton(button, link)}</p>` : ''}
-${note ? `<p style="margin:0 0 14px;color:${mailColors.olive};font-size:13px">${escapeHtml(note)}</p>` : ''}<p style="margin:0">Chaleureusement,<br>${FU_SIGN}</p>${unsubscribe ? `<p style="margin:22px 0 0;color:${mailColors.olive};font-size:12px">Vous ne souhaitez plus recevoir le bilan du mois ni nos petits rappels ? <a href="${escapeHtml(unsubscribe)}" style="color:${mailColors.olive}">Se désinscrire en un clic</a>.</p>` : ''}`;
-  const text = [fuHello(name), '', title.charAt(0).toUpperCase() + title.slice(1), '', ...paragraphs.flatMap(p => [p, '']), ...(items.length ? [...items.map(i => `- ${i.label}${i.detail ? ' · ' + i.detail : ''} : ${i.link}`), ''] : []), ...after.flatMap(p => [p, '']), ...(button ? [`${button} : ${link}`, ''] : []), ...(note ? [note, ''] : []), 'Chaleureusement,', FU_SIGN, ...(unsubscribe ? ['', `Se désinscrire du bilan du mois et des rappels : ${unsubscribe}`] : [])].join('\n');
+${button2 ? `<p style="margin:0 0 18px">${mailButton(button2, link2, true)}</p>` : ''}
+${note ? `<p style="margin:0 0 14px;color:${mailColors.olive};font-size:13px">${escapeHtml(note)}</p>` : ''}<p style="margin:0">Chaleureusement,<br>${FU_SIGN}</p>${unsubscribe ? `<p style="margin:22px 0 0;color:${mailColors.olive};font-size:12px">Vous ne souhaitez plus recevoir les bilans de visites ni nos petits rappels ? <a href="${escapeHtml(unsubscribe)}" style="color:${mailColors.olive}">Se désinscrire en un clic</a>.</p>` : ''}`;
+  const text = [fuHello(name), '', title.charAt(0).toUpperCase() + title.slice(1), '', ...paragraphs.flatMap(p => [p, '']), ...(items.length ? [...items.map(i => `- ${i.label}${i.detail ? ' · ' + i.detail : ''} : ${i.link}`), ''] : []), ...after.flatMap(p => [p, '']), ...(button ? [`${button} : ${link}`, ''] : []), ...(button2 ? [`${button2} : ${link2}`, ''] : []), ...(note ? [note, ''] : []), 'Chaleureusement,', FU_SIGN, ...(unsubscribe ? ['', `Se désinscrire des bilans de visites et des rappels : ${unsubscribe}`] : [])].join('\n');
   return { to, bcc: bcc || [], subject, html, text, keep, ...(unsubscribe ? { headers: { 'List-Unsubscribe': `<${unsubscribe}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' } } : {}) };
 }
 
@@ -237,7 +238,8 @@ ${sections.map(([title, lines]) => `<p style="margin:18px 0 6px;font-weight:bold
 // N3 profil reçu, N5 profil retiré : appelés par index.js. Tâche quotidienne : N6 conseils (3 jours après la mise en ligne),
 // N7 activer les paiements (quand ils sont ouverts à tous), N10 préparation (30 jours avant), N11 merci pour la première
 // mission, N12 bilan du mois (le 1er, s'il y a eu au moins une visite), N13 relance après 60 puis 120 jours sans connexion.
-// N12 et N13 ont un lien de désinscription en un clic (/partenaire/emails?cle=…) ; les autres emails sont liés au service.
+// N14 bilan de la semaine (28/12/2026) : le lundi, visites de la fiche et pays, et relance si les paiements ne sont pas activés.
+// N12, N13 et N14 ont un lien de désinscription en un clic (/partenaire/emails?cle=…) ; les autres emails sont liés au service.
 const FU_TIPS_DAYS = 3;
 const FU_PAYMENTS_SECOND_DAYS = 7;
 const FU_PREPARE_DAYS = 30;
@@ -331,6 +333,8 @@ async function fuTipsReminders(env, origin, now, today, done) {
   }
 }
 
+// N7 (suite) : ensuite, le rappel est dans le bilan de la semaine (N14), qui marque ces deux envois comme faits. Le second
+// envoi ne part donc qu'aux nzonzi désinscrits des bilans.
 // N7 · Activer les paiements, quand les réservations payantes sont ouvertes à tous (PAYMENTS_ENABLED) : 2 envois au plus.
 async function fuPaymentsReminders(env, origin, now, today, done) {
   if (env.PAYMENTS_ENABLED !== 'true' || !stripeMode(env)) return;
@@ -400,10 +404,10 @@ async function fuFirstMission(env, origin, now, today, done) {
   }
 }
 
-// N12 · Bilan du mois écoulé, le 1er du mois (heure de Paris), seulement s'il y a eu au moins une visite.
+// N12 · Bilan du mois écoulé, le 1er du mois (heure de Paris ; le 2 si le 1er est un lundi, jour du bilan de la semaine), seulement s'il y a eu au moins une visite.
 async function fuMonthlyReport(env, origin, now, today, done) {
-  if (!today.endsWith('-01')) return;
-  const last = new Date(Date.parse(today + 'T12:00:00Z') - 2 * FU_DAY).toISOString().slice(0, 7);
+  if (!fuIsMonthlyDay(today, now)) return;
+  const last = new Date(Date.parse(today + 'T12:00:00Z') - 3 * FU_DAY).toISOString().slice(0, 7);
   const monthName = FU_MONTHS.at(Number(last.slice(5, 7)) - 1);
   const { results } = await env.DB.prepare(`SELECT p.user_id, p.slug, p.published_json, p.profile_json, SUM(v.visits) AS visits FROM nzozi_profiles p
     JOIN nzonzi_accounts a ON a.id = p.user_id JOIN profile_views v ON v.profile_slug = p.slug AND substr(v.day, 1, 7) = ?
@@ -431,9 +435,72 @@ async function fuMonthlyReport(env, origin, now, today, done) {
   }
 }
 
+// N14 · Bilan de la semaine (du lundi au dimanche), envoyé le lundi à chaque nzonzi en ligne : visites de sa fiche et pays des
+// visiteurs. Paiements pas encore activés : le même email le rappelle, avec un bouton pour nous écrire en cas de difficulté.
+// Rien à dire (aucune visite et paiements activés ou pas encore ouverts) : pas d'email. Un lundi manqué est rattrapé mardi ou mercredi.
+const FU_WEEK_COUNTRIES = 6;
+// Nom d'un pays dans la langue du nzonzi (« BE » → « Belgique », « Belgien »…).
+function fuCountryNames(lang) {
+  let names = null;
+  try { names = new Intl.DisplayNames([lang], { type: 'region' }); } catch {}
+  return code => { try { return names?.of(code) || code; } catch { return code; } };
+}
+const fuIsMonthlyDay = (today, now) => fuIsMonday(now) ? false : today.endsWith('-01') || (today.endsWith('-02') && fuIsMonday(now - FU_DAY));
+async function fuWeeklyReport(env, origin, now, today, done) {
+  const back = [0, 1, 2].find(n => fuIsMonday(now - n * FU_DAY));
+  if (back === undefined) return;
+  const dayAt = n => new Date(Date.parse(today + 'T12:00:00Z') - n * FU_DAY).toISOString().slice(0, 10);
+  const monday = dayAt(back), from = dayAt(back + 7), to = dayAt(back + 1);
+  const payOpen = env.PAYMENTS_ENABLED === 'true' && Boolean(stripeMode(env));
+  // Fiches validées avant ce lundi seulement : une fiche toute neuve reçoit son premier bilan la semaine suivante.
+  const { results } = await env.DB.prepare(`SELECT p.user_id, p.slug, p.published_json, p.profile_json,
+      (SELECT COALESCE(SUM(v.visits), 0) FROM profile_views v WHERE v.profile_slug = p.slug AND v.day >= ? AND v.day <= ?) AS visits,
+      EXISTS (SELECT 1 FROM stripe_accounts s WHERE s.user_id = p.user_id AND s.livemode = ? AND s.transfers_active = 1) AS paid
+    FROM nzozi_profiles p JOIN nzonzi_accounts a ON a.id = p.user_id
+    WHERE p.published_json IS NOT NULL AND p.reviewed_at < ? AND a.news_opt_out = 0
+      AND NOT EXISTS (SELECT 1 FROM followup_mails f WHERE f.kind = 'weekly' AND f.ref = p.user_id || ':' || ?) LIMIT 200`)
+    .bind(from, to, payLivemode(env), monday, monday).all();
+  const plural = n => `${n} visite${n > 1 ? 's' : ''}`;
+  for (const row of results) {
+    const nz = fuProfile(row);
+    const visits = Number(row.visits) || 0;
+    const relance = payOpen && !row.paid;
+    if (!nz.contactEmail || (!visits && !relance)) continue;
+    const paragraphs = [];
+    if (visits) {
+      const { results: rows } = await env.DB.prepare('SELECT country, SUM(visits) AS visits FROM profile_view_countries WHERE profile_slug = ? AND day >= ? AND day <= ? GROUP BY country ORDER BY visits DESC, country').bind(row.slug, from, to).all();
+      const names = fuCountryNames(await mailLanguage(env, nz.contactEmail));
+      const shown = rows.slice(0, FU_WEEK_COUNTRIES).map(r => `· ${r.country === 'XX' ? 'Pays inconnu' : names(r.country)} : ${plural(Number(r.visits))}`);
+      const others = rows.slice(FU_WEEK_COUNTRIES).reduce((n, r) => n + Number(r.visits), 0);
+      if (others) shown.push(`· Autres pays : ${plural(others)}`);
+      paragraphs.push(`Du ${fuFmtDay(from)} au ${fuFmtDay(to)} :\n· ${plural(visits)} sur votre fiche`);
+      if (shown.length) paragraphs.push('D’où viennent vos visiteurs :\n' + shown.join('\n'));
+      // Pays comptés seulement depuis le 28/12/2026 : le premier bilan peut être incomplet.
+      if (rows.reduce((n, r) => n + Number(r.visits), 0) < visits) paragraphs.push('Nous venons de commencer à compter les pays : le détail sera complet dans votre prochain bilan.');
+    } else paragraphs.push('Votre fiche n’a pas eu de visite la semaine dernière. Partagez son lien autour de vous, par exemple dans vos groupes WhatsApp : les familles vous trouveront plus facilement.');
+    if (relance) paragraphs.push(
+      'Vos paiements ne sont pas encore activés : pour l’instant, les familles ne peuvent pas vous réserver et vous payer sur le site.',
+      'Pour recevoir vos réservations, activez vos paiements depuis votre espace. Cela prend environ 5 minutes avec Stripe, notre partenaire de paiement.',
+      'Quelque chose vous bloque ? Écrivez-nous, nous vous aidons étape par étape.');
+    const mail = fuMail({
+      to: [nz.contactEmail], name: nz.firstName,
+      subject: visits ? `Votre semaine sur Mon Nzonzi : ${plural(visits)}` : 'Activez vos paiements pour recevoir vos réservations',
+      title: visits ? 'voici le bilan de votre semaine.' : 'il ne manque qu’une étape pour vos réservations.',
+      paragraphs,
+      ...(relance
+        ? { button: 'Activer mes paiements', link: origin + '/partenaire#paiements', button2: 'Une difficulté ? Écrivez-nous', link2: origin + '/contact?motif=probleme&profil=nzonzi' }
+        : { button: 'Voir mon tableau de bord', link: origin + '/partenaire' }),
+      unsubscribe: await fuUnsubscribeLink(env, origin, row.user_id),
+    });
+    if (!await fuSend(env, 'weekly', row.user_id + ':' + monday, now, mail)) continue;
+    done.weekly++;
+    if (relance) for (const kind of ['payments-1', 'payments-2']) await fuClaim(env, kind, row.user_id, now);
+  }
+}
+
 // N13 · Relance après 60 puis 120 jours sans connexion (profil en ligne). Repart de zéro à chaque nouvelle connexion.
 async function fuInactiveReminders(env, origin, now, today, done) {
-  if (today.endsWith('-01')) return;   // le 1er : jour du bilan du mois, une seule relance par jour
+  if (fuIsMonthlyDay(today, now) || fuIsMonday(now)) return;   // jours des bilans : une seule relance par jour
   const { results } = await env.DB.prepare(`SELECT a.id, a.last_login_at, p.published_json, p.profile_json FROM nzonzi_accounts a JOIN nzozi_profiles p ON p.user_id = a.id
     WHERE p.published_json IS NOT NULL AND a.news_opt_out = 0 AND a.last_login_at IS NOT NULL AND a.last_login_at < ? LIMIT 200`).bind(new Date(now - FU_INACTIVE_DAYS[0] * FU_DAY).toISOString()).all();
   for (const row of results) {
@@ -457,7 +524,7 @@ async function fuInactiveReminders(env, origin, now, today, done) {
   }
 }
 
-// /partenaire/emails?cle=… : désinscription (ou réinscription) au bilan du mois et aux relances, sans connexion.
+// /partenaire/emails?cle=… : désinscription (ou réinscription) aux bilans de visites et aux relances, sans connexion.
 // Un POST sans origine est accepté (désinscription « en un clic » des messageries, en-tête List-Unsubscribe-Post).
 export async function nzonziEmailsRoute(request, env, url) {
   const respond = (title, body, status = 200) => new Response(layout(title, `<main class="legal" id="main"><div class="shell"><p class="kicker">Emails Mon Nzonzi</p><h1>${title}</h1>${body}<p style="margin-top:22px"><a class="btn secondary" href="/partenaire">Mon espace nzonzi</a></p></div></main>`), { status, headers: { ...catalogHeaders, 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'private, no-store', 'X-Robots-Tag': 'noindex, nofollow' } });
@@ -472,22 +539,32 @@ export async function nzonziEmailsRoute(request, env, url) {
     const resume = form?.get('action') === 'reprendre';
     await env.DB.prepare('UPDATE nzonzi_accounts SET news_opt_out = ? WHERE id = ?').bind(resume ? 0 : 1, row.id).run();
     return respond(resume ? 'C’est noté, merci !' : 'Désinscription confirmée',
-      resume ? '<p>Vous recevrez à nouveau le bilan du mois et nos petits rappels.</p>' : '<p>Vous ne recevrez plus le bilan du mois ni les relances. Les emails liés à vos demandes, réservations et à votre profil continuent d’arriver, car ils font partie du service.</p>');
+      resume ? '<p>Vous recevrez à nouveau les bilans de visites et nos petits rappels.</p>' : '<p>Vous ne recevrez plus les bilans de visites ni les relances. Les emails liés à vos demandes, réservations et à votre profil continuent d’arriver, car ils font partie du service.</p>');
   }
   const action = escapeHtml(url.pathname + '?cle=' + key);
   return row.news_opt_out
-    ? respond('Désinscription confirmée', `<p>Vous ne recevez plus le bilan du mois ni les relances.</p><form method="post" action="${action}" style="margin-top:18px"><input type="hidden" name="action" value="reprendre"><button class="btn" type="submit">Recevoir à nouveau ces emails</button></form>`)
-    : respond('Se désinscrire', `<p>Vous ne souhaitez plus recevoir le bilan du mois ni les relances après une longue absence ? Les emails liés à vos demandes, réservations et à votre profil continueront d’arriver.</p><form method="post" action="${action}" style="margin-top:18px"><input type="hidden" name="action" value="arreter"><button class="btn" type="submit">Me désinscrire</button></form>`);
+    ? respond('Désinscription confirmée', `<p>Vous ne recevez plus les bilans de visites ni les relances.</p><form method="post" action="${action}" style="margin-top:18px"><input type="hidden" name="action" value="reprendre"><button class="btn" type="submit">Recevoir à nouveau ces emails</button></form>`)
+    : respond('Se désinscrire', `<p>Vous ne souhaitez plus recevoir les bilans de visites ni les relances après une longue absence ? Les emails liés à vos demandes, réservations et à votre profil continueront d’arriver.</p><form method="post" action="${action}" style="margin-top:18px"><input type="hidden" name="action" value="arreter"><button class="btn" type="submit">Me désinscrire</button></form>`);
 }
 
 // Tâche quotidienne (worker/index.js, scheduled). Chaque partie est indépendante : une erreur n'empêche pas les autres.
 export async function nzonziFollowupCron(env, origin = SITE_ORIGIN, now = Date.now()) {
-  const done = { signup: 0, requests: 0, ceremonies: 0, digest: 0, tips: 0, payments: 0, prepare: 0, firstMission: 0, monthly: 0, inactive: 0 };
+  const done = { signup: 0, requests: 0, ceremonies: 0, digest: 0, tips: 0, weekly: 0, payments: 0, prepare: 0, firstMission: 0, monthly: 0, inactive: 0 };
   if (!env?.DB || !mailEnabled(env)) return done;
   const today = fuParisDay(now);
-  for (const step of [fuSignupReminders, fuRequestReminders, fuCeremonyReminders, fuMondayDigest, fuTipsReminders, fuPaymentsReminders, fuPrepareReminders, fuFirstMission, fuMonthlyReport, fuInactiveReminders]) {
+  for (const step of [fuSignupReminders, fuRequestReminders, fuCeremonyReminders, fuMondayDigest, fuTipsReminders, fuWeeklyReport, fuPaymentsReminders, fuPrepareReminders, fuFirstMission, fuMonthlyReport, fuInactiveReminders]) {
     try { await step(env, origin, now, today, done); } catch (error) { console.error('Suivi nzonzi', step.name, error?.message); }
   }
+  return done;
+}
+
+// Passages du lundi après-midi (wrangler.toml) : le bilan de la semaine seul, pour ceux qui ne l'ont pas reçu le matin
+// (envoi échoué, mise en ligne dans la journée). Jamais deux bilans la même semaine (table followup_mails).
+export const WEEKLY_CRON = '0 13,15,17 * * MON';   // identique dans wrangler.toml
+export async function nzonziWeeklyCron(env, origin = SITE_ORIGIN, now = Date.now()) {
+  const done = { weekly: 0 };
+  if (!env?.DB || !mailEnabled(env)) return done;
+  try { await fuWeeklyReport(env, origin, now, fuParisDay(now), done); } catch (error) { console.error('Suivi nzonzi', 'fuWeeklyReport', error?.message); }
   return done;
 }
 

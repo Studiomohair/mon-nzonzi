@@ -1,10 +1,10 @@
 import { adminEmails, adminPage, layout, catalog, ceremonyDates, comingSoonResponse, consentSnippet, cookiesLink, siteClosed, partnerDashboard, partnerProfilePage, plannerOpen, regions, rememberLanguage, reviewsAdminApi, sendMail, sendReviewInvitations, spaceGatePage, trackedPath, trackingConfig, trackingCsp, visitorCountry } from './catalog.js';
 import { familyRoute, familySha256 } from './family.js';
-import { familyFollowupCron, familyReadMail, nzonziEmailsRoute, nzonziFollowupCron, nzonziReceivedMail, nzonziRejectMail, nzonziRemovedMail, profileReason, profileReasons } from './followup.js';
+import { familyFollowupCron, familyReadMail, nzonziEmailsRoute, nzonziFollowupCron, nzonziReceivedMail, nzonziRejectMail, nzonziRemovedMail, nzonziWeeklyCron, profileReason, profileReasons, WEEKLY_CRON } from './followup.js';
 import { NZONZI_AUTH_PATHS, nzonziAuthRoute, nzonziLoginPath, nzonziSession } from './nzonzi-account.js';
 import { languageRoute, localize } from './i18n.js';
 import { adminPaymentsApi, adminPaymentsSection, bookingRoute, bookingsCron, conversationRoute, partnerBookings, partnerMessagesApi, partnerPaymentsApi, paymentsEnabledFor, stripeWebhook } from './payments.js';
-import { adminPlannerApi, adminPlannerSection, planCron, plannerRoute, shopMedia, shopRoute, shopTeaser } from './planner.js';
+import { adminPlannerApi, adminPlannerSection, blogPlanner, planCron, plannerRoute, shopMedia, shopRoute, shopTeaser } from './planner.js';
 
 function page(html,status=200,privatePage=false){return new Response(html,{status,headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':privatePage?'private, no-store':'no-cache','X-Content-Type-Options':'nosniff','Referrer-Policy':'same-origin','X-Robots-Tag':privatePage?'noindex, nofollow':'all'}});}
 
@@ -594,6 +594,8 @@ export async function recordProfileView(request,env,slug,now=Date.now()){
   const hash=await familySha256([await daySalt(env,day),request.headers.get('CF-Connecting-IP')||'',agent,slug].join('|'));
   if(!changed(await env.DB.prepare('INSERT OR IGNORE INTO profile_view_seen (hash, day) VALUES (?, ?)').bind(hash,day).run()))return false;
   await env.DB.prepare('INSERT INTO profile_views (profile_slug, day, visits) VALUES (?, ?, 1) ON CONFLICT(profile_slug, day) DO UPDATE SET visits = visits + 1').bind(slug,day).run();
+  // Pays du visiteur (migration 0028), pour le bilan de la semaine : une erreur ici n'empêche pas de compter la visite.
+  try{await env.DB.prepare('INSERT INTO profile_view_countries (profile_slug, day, country, visits) VALUES (?, ?, ?, 1) ON CONFLICT(profile_slug, day, country) DO UPDATE SET visits = visits + 1').bind(slug,day,visitCountry(request)).run();}catch{}
   return true;
  }catch{return false;}
 }
@@ -652,13 +654,14 @@ async function withWebAnalytics(request,env,response){
  return new Response(page.slice(0,end)+beacon+page.slice(end),response);
 }
 // Boutique, seulement quand la vente des planners est ouverte : bouton à côté de « Se connecter », lien en bas de page,
-// et encart sur la page d'accueil (shopTeaser, planner.js).
+// encart sur la page d'accueil (shopTeaser, planner.js) et encarts dans les articles du blog (blogPlanner).
 async function withShopLink(request,env,response){
  if(!plannerOpen(env)||!(response.headers.get('Content-Type')||'').startsWith('text/html'))return response;
  const html=await response.text();
  return new Response(html
   .replace('<details class="nav-login">','<a class="btn secondary nav-shop" href="/boutique">Boutique</a><details class="nav-login">')
   .replace('<section class="about" aria-labelledby="about-title">',match=>shopTeaser(request,env)+match)
+  .replace(/<!--planner:(homme|couple|deux)-->/g,(_,key)=>blogPlanner(request,env,key))
   .replace('<a href="/blog">Blog</a><a href="/famille">','<a href="/boutique">Boutique</a><a href="/blog">Blog</a><a href="/famille">'),response);
 }
 // Bandeau cookies et pixels publicitaires (catalog.js, TRACKING_PLATFORMS) : seulement si au moins un identifiant est
@@ -684,7 +687,10 @@ const app = {
 // Tâche planifiée quotidienne (wrangler.toml, [triggers]) : invitations à donner un avis après la cérémonie.
 // Suivi des nzonzi (worker/followup.js) : rappels d'inscription, demandes sans réponse, rappels de cérémonie, résumé du lundi.
 // Réservations payantes : versements, emails de solde et de confirmation (sans effet si Stripe n'est pas configuré).
-async scheduled(event,env,ctx){await background(ctx,sendReviewInvitations(env));if(env.DB)await background(ctx,forgetOldViews(env,parisDay()));await background(ctx,bookingsCron(env,undefined,Date.now(),ctx));await background(ctx,nzonziFollowupCron(env));await background(ctx,familyFollowupCron(env));await background(ctx,planCron(env));},
+async scheduled(event,env,ctx){
+ // Lundi après-midi : seulement le bilan de la semaine, pour les nzonzi qui ne l'ont pas encore reçu.
+ if(event?.cron===WEEKLY_CRON)return background(ctx,nzonziWeeklyCron(env));
+ await background(ctx,sendReviewInvitations(env));if(env.DB)await background(ctx,forgetOldViews(env,parisDay()));await background(ctx,bookingsCron(env,undefined,Date.now(),ctx));await background(ctx,nzonziFollowupCron(env));await background(ctx,familyFollowupCron(env));await background(ctx,planCron(env));},
 // Langue : /langue/nl ou /langue/fr mémorise le choix ; les pages sont traduites à la sortie (worker/i18n.js).
 async fetch(request,env,ctx){const choice=languageRoute(request);if(choice)return withSecurityHeaders(choice);const response=await app.route(request,env,ctx);await background(ctx,recordSiteVisit(request,env,response));{const action=siteActionOf(request,response);if(action)await background(ctx,recordSiteAction(request,env,action));}await background(ctx,recordSignupPage(request,env,response));return withSecurityHeaders(await withWebAnalytics(request,env,await localize(request,await withShopLink(request,env,await withTracking(request,env,response)))));},
 async route(request,env,ctx){
@@ -711,7 +717,7 @@ async route(request,env,ctx){
  // Compte nzonzi (email + mot de passe, worker/nzonzi-account.js) : inscription, connexion, code, mot de passe oublié.
  const authPath=url.pathname.length>12&&url.pathname.endsWith('/')?url.pathname.slice(0,-1):url.pathname;
  if(NZONZI_AUTH_PATHS.includes(authPath))return nzonziAuthRoute(request,env,authPath);
- // Désinscription du bilan du mois et des relances (lien personnel dans ces emails, sans connexion).
+ // Désinscription des bilans de visites et des relances (lien personnel dans ces emails, sans connexion).
  if(url.pathname==='/partenaire/emails')return nzonziEmailsRoute(request,env,url);
  // Suivi des inscriptions : premier champ rempli (page d'inscription, formulaire de profil). Sans cookie ni donnée personnelle.
  if(url.pathname==='/partenaire/suivi')return signupTrackRoute(request,env,url);

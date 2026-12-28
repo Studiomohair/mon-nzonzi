@@ -2,6 +2,7 @@
 // Chaque article : slug (adresse /blog/<slug>), titre de page (title, < 60 signes),
 // description (meta, ~150 signes), contenu, questions fréquentes (données structurées FAQ).
 // Les pratiques varient selon les familles et les régions : le rappeler dans chaque texte.
+// <!--planner:homme-->, <!--planner:couple--> ou <!--planner:deux--> : encart vers les planners (blogPlanner, planner.js), affiché seulement si la vente est ouverte.
 // Rendu : fonctions blogIndexPage / articlePage de catalog.js.
 
 export const blogArticles = [
@@ -143,6 +144,115 @@ export const blogArticles = [
       { q: 'Les fiançailles ont-elles une valeur légale ?', a: 'Non. En France, seul le mariage civil à la mairie a une valeur légale. Les fiançailles sont un engagement entre les familles.' },
     ],
     related: ['c-est-quoi-un-nzonzi', 'la-dot-c-est-quoi', 'etapes-du-mariage-en-rdc'],
+  },
+  {
+    slug: 'organiser-son-mariage-congolais',
+    title: 'Organiser son mariage congolais, étape par étape',
+    seoTitle: 'Organiser son mariage congolais : étapes, calendrier et budget',
+    description: 'Dot, mairie, église, soirée : par quoi commencer, quand réserver, comment tenir le budget. Le guide pour organiser un mariage congolais en Europe.',
+    kicker: 'Organisation',
+    lead: 'Une dot, une mairie, une église, une soirée : un mariage congolais, c’est souvent quatre événements en un. Voici par quoi commencer, et quand.',
+    published: '2026-12-24',
+    minutes: 8,
+    art: 'calendar',
+    takeaways: [
+      'Mettez d’abord les deux familles d’accord sur la dot, puis réservez la salle.',
+      'Comptez environ un an de préparation si vous faites la dot, la mairie, l’église et la soirée.',
+      'Fixez le budget avant de signer le premier devis.',
+      'Le jour J, confiez l’organisation à une personne de confiance.',
+    ],
+    body: `
+<p>Organiser un mariage congolais en Europe, c’est faire avancer ensemble deux familles, une administration, une église et une dizaine de prestataires. Rien d’impossible, à condition de prendre les choses dans le bon ordre. Ce guide vous donne des repères, à adapter à vos familles.</p>
+
+<h2>Par quoi commencer ?</h2>
+<p>Avant la salle et la robe, posez-vous ces quatre questions à deux :</p>
+<ol>
+  <li><strong>Quelles cérémonies voulez-vous ?</strong> Fiançailles, dot, mairie, église, soirée : tout n’est pas obligatoire.</li>
+  <li><strong>Où ?</strong> Ici, au pays, ou un peu des deux.</li>
+  <li><strong>Combien d’invités ?</strong> Un ordre de grandeur suffit : 80 ou 300 personnes, ce n’est ni la même salle, ni le même budget.</li>
+  <li><strong>Qui participe aux dépenses ?</strong> Vous deux, vos parents, les oncles et les tantes.</li>
+</ol>
+<p>Parlez-en ensuite à vos parents. Dans un mariage congolais, la date se choisit rarement sans les aînés.</p>
+
+<h2>Le calendrier, mois par mois</h2>
+<p>Ce calendrier part de la date de la mairie et de la soirée. Si vous avez moins de temps, gardez le même ordre et resserrez les délais.</p>
+<ul>
+  <li><strong>Un an avant</strong> : les <a href="/blog/fiancailles-congolaises-pre-dot">fiançailles</a>, l’accord des deux familles sur la date de la dot, le budget de départ.</li>
+  <li><strong>10 mois avant</strong> : la rencontre avec le prêtre ou le pasteur, puis la salle. Vérifiez que les deux sont libres le même jour avant de signer.</li>
+  <li><strong>8 à 6 mois avant</strong> : les témoins, le traiteur, le DJ, la photo et la vidéo, la robe.</li>
+  <li><strong>5 à 4 mois avant</strong> : le pagne des proches, le costume, les invitations, la liste des papiers à demander à la mairie.</li>
+  <li><strong>3 à 2 mois avant</strong> : le dossier de mariage, les alliances, la chorale, le gâteau, les répétitions du cortège.</li>
+  <li><strong>Le dernier mois</strong> : les invités qui n’ont pas répondu, le plan de table, le nombre final pour le traiteur, les horaires de chacun.</li>
+</ul>
+<p>La dot se place le plus souvent avant la mairie, parfois plusieurs mois plus tôt. Pour bien comprendre chaque cérémonie, lisez <a href="/blog/etapes-du-mariage-en-rdc">les étapes du mariage en RDC</a>.</p>
+
+<h2>La dot : l’étape à ne pas improviser</h2>
+<p>Tout commence par la lettre que le futur marié remet à sa fiancée, pour ses parents. Une fois la date fixée et les deux familles présentées, vient la <a href="/blog/la-dot-c-est-quoi">liste de la dot</a>. À partir de là, il y a beaucoup à suivre :</p>
+<ul>
+  <li>les articles à acheter, côté papa et côté maman, et ceux dont on donne la valeur en argent ;</li>
+  <li>les tailles et les pointures des parents ;</li>
+  <li>qui achète quoi, et qui a déjà cotisé ;</li>
+  <li>la délégation qui accompagne le futur marié ;</li>
+  <li>le <a href="/blog/c-est-quoi-un-nzonzi">nzonzi</a> qui parlera au nom de la famille, à choisir le plus tôt possible.</li>
+</ul>
+<p>Éparpillées dans plusieurs conversations WhatsApp, ces informations se perdent vite. Gardez une seule liste, à jour, que vous pouvez relire avec vos aînés.</p>
+<!--planner:homme-->
+
+<h2>La mairie : commencez les papiers tôt</h2>
+<p>En France, vous pouvez vous marier dans une commune où l’un de vous, ou l’un de vos parents, a son domicile ou sa résidence. Chacun fournit notamment une pièce d’identité, un justificatif de domicile et un acte de naissance récent : <strong>moins de 3 mois</strong> s’il est français, <strong>6 mois au plus</strong> s’il vient de l’étranger.</p>
+<p>La mairie affiche ensuite les bans pendant 10 jours : le mariage ne peut pas avoir lieu avant. La liste complète est sur <a href="https://www.service-public.gouv.fr/particuliers/vosdroits/F930" rel="noopener">service-public.gouv.fr</a>.</p>
+<p>Si l’un de vous est né au Congo, renseignez-vous dès maintenant : faire venir un acte, le faire traduire ou légaliser peut prendre du temps. En Belgique, en Suisse ou au Luxembourg, les délais et les papiers sont différents : demandez-les à votre commune.</p>
+
+<h2>L’église : après la mairie</h2>
+<p>En France, le mariage religieux ne peut pas être célébré avant le mariage civil. Beaucoup de couples font les deux le même jour. D’autres passent à la mairie quelques jours plus tôt, pour alléger la journée.</p>
+<p>Demandez à votre église les rencontres de préparation prévues, les papiers à fournir et ce qui est permis pour la musique, les photos et la danse à la sortie.</p>
+
+<h2>Le budget : décidez avant de réserver</h2>
+<p>Il n’y a pas de prix type : tout dépend du nombre d’invités, de la ville et de ce que demande la famille. La bonne méthode tient en quatre gestes :</p>
+<ol>
+  <li><strong>Séparez la dot du reste.</strong> Ce sont deux budgets, souvent portés par des personnes différentes.</li>
+  <li><strong>Notez trois montants par dépense</strong> : le prix prévu, ce qui est déjà payé, ce qui reste à payer.</li>
+  <li><strong>Ne comptez une cotisation que lorsqu’elle est reçue.</strong> Une promesse n’est pas encore de l’argent.</li>
+  <li><strong>Gardez une réserve</strong> pour les imprévus : des invités en plus, une heure de DJ, un taxi pour les aînés.</li>
+</ol>
+
+<h2>Les prestataires : tout par écrit</h2>
+<p>Salle, traiteur, DJ, décoration, photo, coiffure : demandez à chacun un devis avec la date, les horaires, le prix total et ce qui est compris. Avant de payer, regardez aussi le mot utilisé pour la première somme :</p>
+<ul>
+  <li><strong>Des arrhes</strong> : vous pouvez annuler, mais vous perdez cette somme.</li>
+  <li><strong>Un acompte</strong> : vous êtes engagé, et le prestataire peut vous réclamer le reste.</li>
+</ul>
+<p>C’est la règle en France, expliquée sur <a href="https://www.service-public.gouv.fr/particuliers/vosdroits/F10978" rel="noopener">service-public.gouv.fr</a>. Gardez chaque devis signé, chaque contrat et chaque reçu au même endroit : en cas de désaccord, vous retrouvez tout de suite ce qui a été promis.</p>
+<!--planner:couple-->
+
+<h2>Les invités : comptez par famille</h2>
+<p>Dans nos mariages, une invitation peut vouloir dire deux personnes ou huit. Comptez donc par groupe : famille maternelle, famille paternelle, amis, église, collègues. Donnez à chaque groupe un responsable qui relance les siens, et une date limite de réponse. Prévoyez quelques places en plus : il y a presque toujours des invités de dernière minute.</p>
+
+<h2>Le jour J : qui fait quoi ?</h2>
+<p>Ce jour-là, votre téléphone ne doit plus sonner. Écrivez un déroulé heure par heure, envoyez-le aux prestataires une semaine avant, et confiez ces rôles :</p>
+<ul>
+  <li><strong>Un coordinateur</strong>, qui répond aux prestataires à votre place.</li>
+  <li><strong>Un animateur</strong>, qui annonce les entrées, les discours et le repas.</li>
+  <li><strong>Une personne de confiance</strong> pour les enveloppes et les cadeaux.</li>
+  <li><strong>Quelqu’un pour les aînés</strong> : le transport, les places, le repas.</li>
+</ul>
+<p>Laissez de la marge entre chaque moment. Une entrée dansée dure souvent plus longtemps que prévu, et c’est très bien ainsi.</p>
+
+<h2>Les erreurs les plus fréquentes</h2>
+<ul>
+  <li><strong>Payer la salle avant d’avoir l’accord des familles</strong>, puis devoir changer la date.</li>
+  <li><strong>Acheter les grosses pièces de la dot trop tôt</strong>, alors que les nzonzi discutent encore la liste.</li>
+  <li><strong>Demander les papiers au dernier moment</strong>, surtout ceux qui viennent du pays.</li>
+  <li><strong>Tout porter seul</strong> : un mariage se prépare à deux, avec les familles.</li>
+</ul>
+<!--planner:deux-->`,
+    faq: [
+      { q: 'Combien de temps faut-il pour organiser un mariage congolais ?', a: 'Environ un an si vous faites la dot, la mairie, l’église et une grande soirée. Pour une fête plus petite, quelques mois peuvent suffire, à condition de demander les papiers de la mairie très tôt.' },
+      { q: 'Peut-on faire la dot et la mairie le même week-end ?', a: 'Oui, certaines familles le font, surtout quand des proches viennent de loin. Prévoyez assez de temps pour la dot : la discussion entre les nzonzi peut durer.' },
+      { q: 'Que faut-il réserver en premier ?', a: 'La date se décide d’abord avec les deux familles. Ensuite viennent l’église, si vous en voulez une, et la salle, car ce sont souvent les plus difficiles à obtenir le même jour.' },
+      { q: 'Qui paie le mariage ?', a: 'Il n’y a pas de règle unique. La dot est apportée par la famille du futur marié. Pour la soirée, le couple paie souvent une grande partie, avec l’aide des deux familles.' },
+    ],
+    related: ['etapes-du-mariage-en-rdc', 'la-dot-c-est-quoi', 'fiancailles-congolaises-pre-dot'],
   },
   {
     slug: 'c-est-quoi-le-kinzonzi',
@@ -299,7 +409,7 @@ export const blogArticles = [
       { q: 'Peut-on faire la dot en France ?', a: 'Oui. De nombreuses familles congolaises organisent la cérémonie de la dot en France, à domicile ou dans une salle, avec un nzonzi pour chaque famille.' },
       { q: 'Combien de temps entre la présentation et la dot ?', a: 'Il n’y a pas de règle. Cela peut aller de quelques semaines à plus d’un an, selon le temps nécessaire pour préparer la dot et réunir les familles.' },
     ],
-    related: ['la-dot-c-est-quoi', 'c-est-quoi-un-nzonzi', 'qui-peut-faire-le-kinzonzi'],
+    related: ['organiser-son-mariage-congolais', 'la-dot-c-est-quoi', 'c-est-quoi-un-nzonzi'],
   },
   {
     slug: 'qui-peut-faire-le-kinzonzi',

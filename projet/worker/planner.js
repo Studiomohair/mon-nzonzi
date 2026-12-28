@@ -463,6 +463,20 @@ export function shopTeaser(request, env) {
 `;
 }
 
+// Encart dans un article du blog, à la place de <!--planner:homme-->, <!--planner:couple--> ou <!--planner:deux--> (worker/blog.js).
+export function blogPlanner(request, env, key) {
+  const lang = chosenLanguage(request) || 'fr', currency = planHomeCurrency(request);
+  const [title, text, image, main, second] = {
+    homme: ['Toute votre dot dans une seule liste', 'Les articles courants sont déjà écrits, côté papa et côté maman. Vous suivez les achats, les tailles, les cotisations et les tâches, avec des rappels par email.', 'homme-liste', ['/boutique/essai', 'Essayer gratuitement'], ['/boutique#vue-homme', 'Voir le planner']],
+    couple: ['Vos prestataires, vos invités et votre jour J au même endroit', 'Une fiche par prestataire avec ses devis et ses contrats, les paiements à venir, les invités par famille et le déroulé heure par heure. À remplir à deux.', 'couple-prestataires', ['/boutique/essai/couple', 'Essayer gratuitement'], ['/boutique#vue-couple', 'Voir le planner']],
+    deux: ['Prêts à vous lancer ?', 'Le planner homme pour les fiançailles et la dot, le planner couple pour la mairie, l’église et la soirée. Les deux ensemble coûtent moins cher.', '', ['/boutique?planner=deux#acheter', 'Prendre les deux planners'], ['/boutique', 'Découvrir la boutique']],
+  }[key];
+  return `<aside class="blog-planner${image ? '' : ' wide'}" aria-label="${PLAN_OFFERS[key].name}"><div><p class="kicker">${PLAN_OFFERS[key].name}</p><h3>${title}</h3><p>${text}</p>
+  <p class="blog-planner-price"><strong>${planShort(planOfferCents(key, currency), currency)}</strong><span>Paiement unique, sans abonnement</span></p>
+  ${key === 'homme' && plannerGift(env) ? '<p class="blog-planner-gift"><strong>Planner homme offert</strong> si vous réservez votre nzonzi sur Mon Nzonzi.</p>' : ''}<div class="shop-teaser-actions"><a class="btn" href="${main[0]}">${main[1]}</a><a class="btn secondary" href="${second[0]}">${second[1]}</a></div></div>
+  ${image ? `<img src="/medias/boutique/${image}-${lang}.webp" alt="" width="663" height="1190" loading="lazy" decoding="async">` : ''}</aside>`;
+}
+
 // ——— Page du planner (achat ou exemple) ———
 const planAppCss = planBaseCss + `
 .pl h2{font-size:clamp(26px,3.4vw,36px);font-weight:500}.pl h3{font-size:19px;font-weight:500}
