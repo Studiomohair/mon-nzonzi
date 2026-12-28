@@ -101,7 +101,7 @@ assert.match(await (await form('/boutique', { planner: 'homme', email: '"><scrip
 stripeOk = false;
 { // Raison donnée par Stripe : dans les journaux, et à l'écran seulement pour une adresse de test.
   const logs = [], real = console.error; console.error = (...x) => logs.push(x.join(' '));
-  r = await order('client@example.test'); html = await r.text(); assert.equal(r.status, 502); assert.match(html, /momentanément indisponible/); assert.doesNotMatch(html, /panne|Détail pour le test/); assert.match(logs[0], /panne/);
+  r = await order('client@example.test'); html = await r.text(); assert.equal(r.status, 502); assert.match(html, /momentanément indisponible/); assert.doesNotMatch(html, /panne|Détail pour le test/); assert.match(logs.join('\n'), /panne/);
   r = await order('essai@example.test', testEnv); assert.equal(r.status, 502); assert.match(await r.text(), /Détail pour le test : panne/);
   console.error = real;
 }

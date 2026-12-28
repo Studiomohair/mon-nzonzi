@@ -13,7 +13,7 @@ const browser = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWeb
 const pending = [];
 const ctx = { waitUntil: p => pending.push(p) };
 const send = async (path, { method = 'GET', ip = '203.0.113.7', headers = {}, body } = {}) => {
-  const r = await worker.fetch(new Request(origin + path, { method, headers: { 'User-Agent': browser, 'CF-Connecting-IP': ip, ...headers }, ...(body ? { body } : {}) }), env, ctx);
+  const r = await worker.fetch(new Request(origin + path, { method, headers: { 'User-Agent': browser, 'Accept-Language': 'fr-FR,fr;q=0.9', 'CF-Connecting-IP': ip, ...headers }, ...(body ? { body } : {}) }), env, ctx);
   await Promise.all(pending.splice(0)); return r;
 };
 const track = (etape, opts = {}) => send('/partenaire/suivi', { method: 'POST', ...opts, headers: { Origin: origin, 'Content-Type': 'application/json', ...(opts.headers || {}) }, body: JSON.stringify({ etape }) });
