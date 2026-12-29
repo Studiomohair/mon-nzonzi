@@ -1,6 +1,6 @@
 import { CEREMONY_TYPES, PAYMENT_RULES, catalogHeaders, ceremonyDates, escapeHtml, formatDate, icon, layout, mailButton, mailColors, mailEnabled, paymentsPublic, plannerGift, rememberLanguage, sendMail } from './catalog.js';
 import { chosenLanguage } from './i18n.js';
-import { familyPlans, findPlan, forgetPreparation, mainPlan, prepAction, prepCard, prepMain, rdvAction, rdvMain } from './preparation.js';
+import { familyPlans, findPlan, forgetPreparation, mainPlan, prepAction, prepCard, prepMain, prepUrl, rdvAction, rdvMain } from './preparation.js';
 
 // ——— Compte famille (29/11/2026) ———
 // Une famille crée son compte (email + mot de passe) pour envoyer une demande à un nzonzi.
@@ -27,7 +27,7 @@ const FAMILY_DAY_MS = 24 * 3600 * 1000;
 const familyHeaders = () => ({ ...catalogHeaders, 'X-Robots-Tag': 'noindex, nofollow' });
 export const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 // Pages où l'on revient après la connexion (aucune adresse extérieure).
-const nextPattern = /^\/(?:nzonzi\/[a-z0-9-]{1,120}|famille(?:\/profil|\/preparation(?:\/rendez-vous)?)?|reservation\/[A-Za-z0-9_-]{20,60}|echange\/[A-Za-z0-9_-]{20,60})$/;
+const nextPattern = /^\/(?:nzonzi\/[a-z0-9-]{1,120}|famille(?:\/profil|\/preparation(?:\/rendez-vous)?(?:\?demande=[A-Za-z0-9-]{1,60}&ceremonie=(?:fiancailles|dot))?)?|reservation\/[A-Za-z0-9_-]{20,60}|echange\/[A-Za-z0-9_-]{20,60})$/;
 
 export const familyChanges = result => Number(result?.meta?.changes ?? result?.changes ?? 0);
 const b64u = bytes => btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -503,9 +503,10 @@ export async function familyRoute(request, env, pathname, ctx) {
     if (account) await rememberLanguage(env, request, account.email);
     // « Ma préparation » : étapes, tâches personnelles et rendez-vous avec le nzonzi (worker/preparation.js).
     const preparationRoute = async () => {
-      if (!account) return redirect(withNext('/famille/connexion', path));
       const meeting = path === '/famille/preparation/rendez-vous';
       const read = name => (isRead ? url.searchParams : form).get(name) || '';
+      // Lien d'un email ouvert sans être connecté : la demande et la cérémonie sont gardées jusqu'après la connexion.
+      if (!account) return redirect(withNext('/famille/connexion', safeNext(prepUrl({ reference: read('demande'), type: read('ceremonie') }, path)) || path));
       const requests = await familyRequests(env, account.email);
       const plans = await familyPlans(env, requests);
       const asked = findPlan(plans, read('demande'), read('ceremonie'));

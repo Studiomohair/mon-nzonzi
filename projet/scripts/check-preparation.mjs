@@ -171,6 +171,16 @@ sent.length = 0;
 assert.equal((await api('nzonzi', { id: rdv.id, action: 'annuler' })).status, 200);
 assert.equal(sent[0].subject, 'Élodie a annulé votre rendez-vous');
 assert.equal(state((await get('/famille/preparation' + at(F), cookie)).html, 'rendez-vous'), 'next');
+// Lien d'un email ouvert sans être connecté : la bonne cérémonie s'affiche après la connexion ; une adresse trafiquée est ignorée.
+for (const [path, p, title] of [['/famille/preparation/rendez-vous', D, 'Dot'], ['/famille/preparation/rendez-vous', F, 'Fiançailles']]) {
+  r = await get(path + at(p));
+  const next = new URL(origin + r.to).searchParams.get('suite');
+  assert.equal(next, path + at(p));
+  assert.ok((await get('/famille/connexion?suite=' + encodeURIComponent(next))).html.includes(`name="suite" value="${next.replace('&', '&amp;')}"`));
+  assert.equal((await get('/famille/connexion?suite=' + encodeURIComponent(next), cookie)).to, next);
+  assert.match((await get(next, cookie)).html, new RegExp(`class="kicker">${title}<`));
+}
+for (const query of ['?demande=r1&ceremonie=autre', '?demande=%22%3E%3Cb%3E&ceremonie=dot', '?demande=r1']) assert.equal((await get('/famille/preparation' + query)).to, '/famille/connexion?suite=%2Ffamille%2Fpreparation');
 // Limite de propositions par jour.
 let last; for (let i = 0; i < 7; i++) last = await propose(F);
 assert.equal(last.status, 400);
