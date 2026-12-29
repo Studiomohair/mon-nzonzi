@@ -113,7 +113,7 @@ assert.match(robots, /Allow: \/partenaire\/inscription\n/);
 const list = await (await visit('/nzonzi?ethnie=Kongo')).text();
 assert.match(list, /<title>Les nzonzi : [^<]*<\/title>/);
 assert.match(list, /<h1 id="directory-title">/);
-assert.match(list, /<form class="filters" role="search" action="\/nzonzi"/);
+assert.match(list, /<form class="filters(?: open)?" role="search" action="\/nzonzi"/);
 assert.match(list, /href="\/nzonzi">Effacer les filtres/);
 assert.match(list, /<link rel="canonical" href="https:\/\/mon-nzonzi\.fr\/nzonzi">/);
 assert.match(list, /<meta name="robots" content="index,follow">/);
