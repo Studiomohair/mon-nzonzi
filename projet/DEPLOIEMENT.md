@@ -366,6 +366,9 @@ Fonctionnement : aucun pixel avant « Accepter » ; choix gardé 6 mois (cookie 
 en pied de page ; après un refus, les cookies des pixels sont effacés. Pixels chargés seulement sur les pages publiques
 (jamais `/partenaire`, `/famille`, `/reservation`, `/echange`, `/avis`, admin). Événement de conversion « Lead »
 (Meta `Lead`, TikTok `SubmitForm`, GA4 `generate_lead`, Pinterest `lead`) quand une famille vient d'envoyer une demande.
+Pinterest compte aussi les achats de planners (`checkout`, avec le prix et la devise), en paiement réel seulement : la page
+`/boutique/merci` affiche un cadre invisible `/boutique/mesure`, qui charge la balise si le visiteur a accepté les cookies.
+La session Stripe, l'email et le lien du planner ne sont jamais transmis.
 Dans Meta, laisser désactivée la « correspondance avancée automatique ». La CSP est élargie aux seules plateformes actives.
 
 ## Boutique : planners homme et couple (22/12/2026)

@@ -349,7 +349,7 @@ export function visitNetwork(request){
 // Compteur de visiteurs du site en temps réel (migration 0017), pour l'onglet Visites de l'admin. Pages publiques
 // seulement (pas l'admin, l'espace nzonzi, l'API ni les paiements), sans robots ni préchargements, et pas l'admin
 // connectée (cookie Cloudflare Access). Une personne = une empreinte du jour (sel + IP + navigateur), jamais l'IP.
-const SITE_VISIT_SKIP=/^\/(partenaire|api|stripe|assets|essai|medias|cdn-cgi|planner|boutique\/merci|hors-ligne)(\/|$)/;
+const SITE_VISIT_SKIP=/^\/(partenaire|api|stripe|assets|essai|medias|cdn-cgi|planner|boutique\/merci|boutique\/mesure|hors-ligne)(\/|$)/;
 // Pages dont l'adresse contient un secret (lien du planner, session de paiement) : jamais envoyée à un compteur extérieur.
 const SECRET_PATH=/^\/(planner|boutique\/merci)(\/|$)/;
 // Provenance d'un visiteur : ?utm_source=… (liens partagés), sinon le site d'où il vient (en-tête Referer), regroupé
