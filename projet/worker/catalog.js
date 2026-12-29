@@ -521,7 +521,7 @@ input::placeholder,textarea::placeholder{color:#8A8472}
 .shop-teaser p:not(.kicker){color:var(--muted);font-weight:300;max-width:52ch}
 .shop-teaser ul{list-style:none;margin:22px 0 26px;padding:0}
 .shop-teaser li{display:flex;align-items:center;justify-content:space-between;gap:20px;padding:14px 0;border-top:1px solid #382D2020}
-.shop-teaser li h3{font-size:19px}
+.shop-teaser li h3{font-size:19px;text-wrap:balance}
 .shop-teaser li>strong{font-size:28px;font-weight:400;white-space:nowrap}
 .shop-teaser-actions{display:flex;flex-wrap:wrap;gap:12px}
 .shop-teaser-phones{display:flex;gap:16px;align-self:end;justify-content:center;max-height:440px}
@@ -2121,16 +2121,16 @@ function plannerTerms(env) {
   if (!plannerVisible(env)) return '';
   return `<h2 id="planner">Planners : conditions de vente</h2>
   <ul>
-    <li><strong>Ce que vous achetez</strong> : l’accès à un planner en ligne pour préparer vos fiançailles et votre dot (planner organisation dot) ou votre mariage (planner couple), vendu par ${publisherName()}. Il s’utilise avec un navigateur récent, sur téléphone ou ordinateur, avec une connexion internet.</li>
+    <li><strong>Ce que vous achetez</strong> : l’accès à un planner en ligne pour préparer vos fiançailles et votre dot (planner organisation dot) ou votre mariage (planner mariage), vendu par ${publisherName()}. Il s’utilise avec un navigateur récent, sur téléphone ou ordinateur, avec une connexion internet.</li>
     <li><strong>Prix</strong> : le prix affiché sur la page Boutique, en euros ou en livres sterling, payé en une fois par carte, sur la page sécurisée de Stripe. Il n’y a pas d’abonnement.</li>
-    ${plannerGift(env) ? '<li><strong>Planner organisation dot offert avec une réservation</strong> : la famille dont la demande est acceptée par un nzonzi sur Mon Nzonzi reçoit le planner organisation dot gratuitement, une seule fois par famille, à l’adresse email de sa demande. Si la réservation est annulée ensuite, elle garde son planner. Un planner acheté avant la réservation n’est pas remboursé. Le planner couple reste payant.</li>' : ''}
+    ${plannerGift(env) ? '<li><strong>Planner organisation dot offert avec une réservation</strong> : la famille dont la demande est acceptée par un nzonzi sur Mon Nzonzi reçoit le planner organisation dot gratuitement, une seule fois par famille, à l’adresse email de sa demande. Si la réservation est annulée ensuite, elle garde son planner. Un planner acheté avant la réservation n’est pas remboursé. Le planner mariage reste payant.</li>' : ''}
     <li><strong>Livraison</strong> : le lien personnel arrive par email dès que le paiement est confirmé. Toute personne qui a ce lien peut lire et modifier le planner.</li>
     <li><strong>Droit de rétractation</strong> : vous avez en principe 14 jours pour changer d’avis. Comme le planner s’ouvre tout de suite, nous vous demandons avant le paiement d’accepter cet accès immédiat et de renoncer à ce droit.</li>
     <li><strong>Durée</strong> : le planner reste accessible au moins un an après votre dernière cérémonie et après votre dernière visite. Nous vous écrivons 30 jours avant de le supprimer.</li>
     <li><strong>Rappels</strong> : des emails vous préviennent avant vos cérémonies, vos paiements et vos tâches. Ils sont une aide, pas une garantie : gardez vos dates importantes ailleurs aussi. Vous les arrêtez dans « Mes données ».</li>
     <li><strong>Garantie</strong> : si le planner ne marche pas, écrivez à ${contactLink()}. Vous bénéficiez de la garantie légale de conformité des contenus et services numériques : nous corrigeons le problème ou, si ce n’est pas possible, nous vous remboursons.</li>
     <li><strong>Contenu</strong> : les articles, les prix et le guide sont des repères. Chaque famille a ses usages, et la liste remise par la famille passe toujours en premier. Pour la mairie et l’église, vérifiez les démarches auprès d’elles.</li>
-    <li><strong>Documents</strong> : le planner couple garde vos devis et vos contrats (PDF ou photo, 10 Mo par document, 200 Mo en tout). Gardez aussi vos originaux. Vos contrats vous lient à vos prestataires, Mon Nzonzi n’y intervient pas.</li>
+    <li><strong>Documents</strong> : le planner mariage garde vos devis et vos contrats (PDF ou photo, 10 Mo par document, 200 Mo en tout). Gardez aussi vos originaux. Vos contrats vous lient à vos prestataires, Mon Nzonzi n’y intervient pas.</li>
   </ul>`;
 }
 export const PAYMENT_RULES = {

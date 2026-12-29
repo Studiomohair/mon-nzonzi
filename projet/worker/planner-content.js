@@ -1,4 +1,4 @@
-// Planner organisation dot, puis planner couple : contenu (articles courants, tâches, exemple, guide). Textes en français, traduits par les
+// Planner organisation dot, puis planner mariage : contenu (articles courants, tâches, exemple, guide). Textes en français, traduits par les
 // dictionnaires …Planner (anglais.js, allemand.js, neerlandais.js).
 // Les guides, les articles et le déroulé type sont à faire relire par un nzonzi avant l'ouverture de la vente.
 export const planGroups = { pp: 'Côté papa', pb: 'Boissons, côté papa', mp: 'Côté maman', mb: 'Boissons, côté maman', ar: 'Argent de la dot', on: 'Oncles et tantes', au: 'Autres' };
@@ -66,7 +66,7 @@ export const planGuide = [
 ];
 export const planGuidePhrases = chapters => chapters.flatMap(([title, blocks]) => [title, ...blocks.flatMap(([, body]) => body)]);
 
-// ——— Planner couple : mairie, église, soirée ———
+// ——— Planner mariage : mairie, église, soirée ———
 // [étape, nombre de jours avant, tâche, pour qui]
 export const planCoupleTasks = [
   ['eglise', 300, 'Rencontrer le prêtre ou le pasteur'], ['soiree', 290, 'Réserver la salle'], ['mairie', 240, 'Choisir les témoins'], ['soiree', 210, 'Réserver le traiteur'],

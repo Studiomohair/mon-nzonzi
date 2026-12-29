@@ -62,7 +62,7 @@ assert.match(html, />3,99\s€/); assert.match(html, />4,99\s€/); assert.match
 // Accueil : bouton à côté de « Se connecter », encart avec les prix, lien en bas de page ; les autres pages ont le bouton sans l'encart.
 html = await (await get('/')).text();
 assert.match(html, /nav-shop" href="\/boutique">Boutique<\/a><details class="nav-login">/); assert.match(html, /<a href="\/boutique">Boutique<\/a><a href="\/blog">/);
-assert.match(html, /<section class="shop-teaser"[\s\S]*Planner organisation dot[\s\S]*>3,99\s€<[\s\S]*Planner couple[\s\S]*>4,99\s€<[\s\S]*Découvrir la boutique/);
+assert.match(html, /<section class="shop-teaser"[\s\S]*Planner organisation dot[\s\S]*>3,99\s€<[\s\S]*Planner pour organiser votre mariage de A à Z avec votre conjoint[\s\S]*>4,99\s€<[\s\S]*Découvrir la boutique/);
 html = await (await get('/blog')).text();
 assert.match(html, /nav-shop"/); assert.doesNotMatch(html, /<section class="shop-teaser"/);
 for (const lang of ['en', 'de', 'nl']) {
@@ -280,7 +280,7 @@ assert.equal((await post(mine, { action: 'destroy', email: 'x@example.test' })).
 assert.equal((await post(mine, { action: 'destroy', email: 'efface@example.test' })).status, 200);
 assert.equal((await get(mine)).status, 404);
 assert.equal(db.prepare("SELECT COUNT(*) AS n FROM planners WHERE email = 'efface@example.test'").get().n, 0);
-// ——— Planner couple : ses listes, ses règles, sa copie ———
+// ——— Planner mariage : ses listes, ses règles, sa copie ———
 const buy = async (email, extra, ip) => { await order(email, env, { ip, ...extra }); const s = [...sessions.values()].at(-1); s.payment_status = 'paid'; sent.length = 0; await webhook({ type: 'checkout.session.completed', data: { object: s } }); return s; };
 session = await buy('couple@example.test', { planner: 'couple' }, 5);
 assert.equal(session.params['line_items[0][price_data][unit_amount]'], '499');
@@ -351,7 +351,7 @@ html = await (await get('/boutique/merci?session=' + session.id)).text();
 assert.ok(pair.every(p => html.includes('/planner/' + p.token)));
 await post('/planner/' + pair[0].token + '/api', { ops: [dot('secret-1', { n: 'Costume du père' })] });
 html = await (await get('/planner/' + pair[1].token)).text();
-assert.ok(!html.includes('Costume du père') && !html.includes(pair[0].token), 'la liste de la dot et son lien n’apparaissent pas dans le planner couple');
+assert.ok(!html.includes('Costume du père') && !html.includes(pair[0].token), 'la liste de la dot et son lien n’apparaissent pas dans le planner mariage');
 const refund = amount => webhook({ type: 'charge.refunded', data: { object: { payment_intent: session.payment_intent, amount_refunded: amount } } });
 await refund(300);
 assert.ok((await Promise.all(pair.map(p => get('/planner/' + p.token)))).every(x => x.status === 200), 'remboursement partiel : les deux restent ouverts');
@@ -374,7 +374,7 @@ assert.match(sent[0].textContent, /vous offre/); assert.doesNotMatch(sent[0].tex
 assert.equal((await get('/planner/' + linkOf(sent[0]), closedEnv)).status, 200, 'un planner offert marche même vente fermée');
 r = await (await get('/api/admin/boutique', env, admin)).json();
 assert.equal(r.months.reduce((t, m) => t + m.sales, 0), 6); assert.equal(r.months.reduce((t, m) => t + m.cents, 0), 3 * 399 + 499, 'remboursements déduits');
-assert.equal(r.planners.find(p => p.email === 'ami@example.test').name, 'Planner couple');
+assert.equal(r.planners.find(p => p.email === 'ami@example.test').name, 'Planner mariage');
 assert.ok(!JSON.stringify(r).includes(linkOf(sent[0])), 'l’admin ne voit pas les liens');
 assert.equal((await post('/api/admin/boutique', { action: 'renvoyer', id: r.planners.find(p => p.email === 'ami@example.test').id }, admin)).status, 200);
 assert.equal(sent.length, 2);
@@ -478,7 +478,7 @@ assert.equal(sent.length, 2);
 const phrases = new Set([...Object.values(content.planGroups), ...content.planModel.flatMap(m => [m.n, m.q]), ...content.planTasks.map(x => x[2]), ...content.planGuidePhrases(content.planGuide), ...content.planGuidePhrases(content.planCoupleGuide), ...content.planCoupleTasks.map(x => x.n), ...content.planTrades, ...Object.values(content.planMoments), ...content.planRun.flatMap(x => [x.n, x.w])]);
 content.planDemoItems(text => { phrases.add(text); return text; });
 content.planCoupleDemo(text => { phrases.add(text); return text; }, () => '');
-for (const w of ['Planner organisation dot', 'Planner couple', 'Les deux planners']) phrases.add(w); // nom du produit sur la page de paiement Stripe
+for (const w of ['Planner organisation dot', 'Planner mariage', 'Planner pour organiser votre mariage de A à Z avec votre conjoint', 'Les deux planners']) phrases.add(w); // nom du produit sur la page de paiement Stripe
 for (const file of ['planner-client.js', 'planner.js']) {
   const source = readFileSync(new URL('../worker/' + file, import.meta.url), 'utf8');
   for (const m of source.matchAll(/(?<![\w.])(?:t|tr|table)\('((?:[^'\\]|\\.)*)'/g)) phrases.add(m[1]);
