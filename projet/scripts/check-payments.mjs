@@ -501,7 +501,7 @@ assert.equal(b.ceremony_type, 'fiancailles');
   const shop = await page('/boutique', null, g);
   assert.match(shop, /Planner organisation dot offert avec votre nzonzi/); assert.match(shop, /Ne payez pas le planner organisation dot/);
   assert.match(await page('/cgu', null, g), /Planner organisation dot offert avec une réservation/);
-  // Fiançailles et dot : le planner organisation dot, son lien par email, dates déjà écrites ; le planner couple reste payant.
+  // Fiançailles et dot : le planner organisation dot, son lien par email, dates déjà écrites ; le planner mariage reste payant.
   const both = await ask({ email: 'cadeau@example.test', ceremonie: 'both', date_fiancailles: isoDay(100), date: isoDay(200) });
   assert.match(await space('cadeau@example.test'), /Planner organisation dot offert avec votre nzonzi/); assert.equal(gifts('cadeau@example.test').length, 0, 'rien avant l’accord');
   sent.length = 0;
@@ -529,7 +529,7 @@ assert.equal(b.ceremony_type, 'fiancailles');
   assert.equal(gifts('ferme@example.test').length, 1); sent.length = 0; await cron(); assert.equal(gifts('ferme@example.test').length, 1); assert.ok(!sent.some(m => /planner/i.test(m.subject)));
   // Planner effacé par la famille : la même réservation ne le redonne pas.
   db.prepare("UPDATE planners SET status = 'deleted', email = '' WHERE email = 'ferme@example.test'").run(); await cron(); assert.equal(gifts('ferme@example.test').length, 0);
-  // Planner organisation dot déjà acheté : rien de plus, et l'email n'annonce pas de cadeau. Planner couple déjà acheté : le planner organisation dot est offert.
+  // Planner organisation dot déjà acheté : rien de plus, et l'email n'annonce pas de cadeau. Planner mariage déjà acheté : le planner organisation dot est offert.
   db.prepare("INSERT INTO planners (id, order_id, kind, token, email, status, amount_cents, created_at, paid_at) VALUES ('achat', 'achat', 'homme', 'jeton-achat', 'acheteur@example.test', 'active', 1000, ?, ?)").run(new Date().toISOString(), new Date().toISOString());
   const bought = await ask({ email: 'acheteur@example.test', date: isoDay(200) });
   sent.length = 0;

@@ -373,9 +373,9 @@ Dans Meta, laisser désactivée la « correspondance avancée automatique ». La
 
 ## Boutique : planners homme et couple (22/12/2026)
 
-Le planner « organisation dot » s’appelait « planner homme » jusqu’au 29/12/2026 : la clé technique reste `homme` (adresses `?planner=homme`, `#vue-homme`, base, médias), ne pas la changer.
+Noms changés le 29/12/2026 : « planner homme » est devenu « Planner organisation dot », « planner couple » est devenu « Planner pour organiser votre mariage de A à Z avec votre conjoint » (nom court : « Planner mariage »). Les clés techniques restent `homme` et `couple` (adresses `?planner=…`, `#vue-…`, base, médias) : ne pas les changer.
 
-Deux produits numériques : planner organisation dot (fiançailles et dot, 3,99 €), planner couple (mairie, église, soirée, 4,99 €), et les deux
+Deux produits numériques : planner organisation dot (fiançailles et dot, 3,99 €), planner mariage (mairie, église, soirée, 4,99 €), et les deux
 ensemble (6,99 €). Prix dans `PLAN_OFFERS`, contenu de chaque planner dans `PLANS` (`worker/planner.js`). Migration `0025_planner.sql` (`planners`,
 `planner_items`), appliquée au déploiement. **La vente est fermée par défaut** : `/boutique` répond 404 et rien ne l'annonce.
 
@@ -391,12 +391,12 @@ Pour essayer sans payer, même vente fermée : admin → Boutique → « Offrir 
 - Achat : choix du planner, email + case (accès immédiat, renonciation aux 14 jours, date gardée dans `waiver_at`) → Stripe Checkout → webhook ou
   retour `/boutique/merci` → planner ouvert une seule fois, lien `/planner/<32 caractères>` par email. Aucun compte, aucun cookie.
 - « Les deux planners » : un paiement, un email, deux lignes `planners` avec le même `order_id` et deux liens séparés. La liste de la dot
-  n'apparaît jamais dans le planner couple. Un remboursement partiel les laisse ouverts, un remboursement total ferme les deux.
+  n'apparaît jamais dans le planner mariage. Un remboursement partiel les laisse ouverts, un remboursement total ferme les deux.
 - Planner organisation dot offert avec un nzonzi réservé sur le site (demande du propriétaire, 22/12/2026) : dès que le nzonzi accepte la demande (`planBookingGift`), la famille
   reçoit le planner organisation dot (fiançailles et dot) par email et le retrouve dans son espace famille. Une seule fois par famille, gardé si la réservation
-  est annulée, jamais en double d'un planner organisation dot déjà ouvert à la même adresse. Le planner couple reste payant (4,99 €). Offre visible et active seulement si `PLANNER_ENABLED` et `PAYMENTS_ENABLED` valent
+  est annulée, jamais en double d'un planner organisation dot déjà ouvert à la même adresse. Le planner mariage reste payant (4,99 €). Offre visible et active seulement si `PLANNER_ENABLED` et `PAYMENTS_ENABLED` valent
   `true` (`plannerGift`). La tâche quotidienne rattrape les réservations en cours sans cadeau. Colonne `booking_ref`, migration `0027_planner_booking.sql`.
-- Documents des prestataires (planner couple) : devis, contrats et factures, PDF ou photo, 10 Mo par document, 200 Mo et 150 documents par
+- Documents des prestataires (planner mariage) : devis, contrats et factures, PDF ou photo, 10 Mo par document, 200 Mo et 150 documents par
   planner. Gardés sans modification dans le bucket R2 privé des photos (`planner-files/<planner>/<id>`), liste dans `planner_files`. Lus
   seulement par `/planner/<lien>/fichiers/<id>`. Type vérifié sur le contenu du fichier. Retirés : 30 jours dans la corbeille, puis effacés
   par la tâche quotidienne ; « Supprimer mon planner » les efface tout de suite. L'admin n'y a pas accès.
@@ -412,7 +412,7 @@ Pour essayer sans payer, même vente fermée : admin → Boutique → « Offrir 
   Changer le lien ou tout effacer demande l'adresse de l'achat. L'admin ne voit ni les liens ni le contenu.
 - Rappels par email (tâche quotidienne, `planReminder`) : activés par défaut, réglables dans « Mes données ». Une fois par semaine s'il y a
   une tâche ou un paiement dans les 7 jours ; sans attendre la semaine, 30 jours, 7 jours et la veille d'une cérémonie, et 3 jours avant un
-  paiement à un prestataire. Planner couple : une deuxième adresse possible (`remind_to`), retirée quand le lien est changé.
+  paiement à un prestataire. Planner mariage : une deuxième adresse possible (`remind_to`), retirée quand le lien est changé.
 - Enregistrement : une ligne = une ligne en base (`POST /planner/<lien>/api`), validée champ par champ ; hors connexion, le navigateur
   garde les changements et les renvoie. Relecture toutes les 30 secondes pour voir les changements d'un proche.
 - Tâche quotidienne (`planCron`) : lien non parti réessayé, corbeille vidée après 30 jours, email puis suppression quand la dernière cérémonie et la
