@@ -2,7 +2,7 @@ import { blogArticles } from './blog.js';
 import { familyLoginPath, familySession } from './family.js';
 import { languageSwitch, chosenLanguage, translateMail } from './i18n.js';
 import { sendPush } from './push.js';
-import { APP_NAV, mobileCss } from './mobile.js';
+import { APP_NAV, mobileHidden } from './mobile.js';
 
 // Adresse publique (liens canoniques, sitemap, données structurées).
 const SITE_ORIGIN = 'https://mon-nzonzi.fr';
@@ -352,7 +352,7 @@ footer .brand-logo{width:180px}
 @media(max-width:720px){.brand-logo{width:168px}footer .brand-logo{width:160px}}
 `;
 
-// mobileCss (mobile.js) : version téléphone façon application, ajoutée après toutes les règles.
+// Les styles de la version téléphone façon application sont ajoutés par withAppNav (mobile.js).
 const catalogCss = siteTheme + motionCss + `
 *{box-sizing:border-box}
 html{scroll-padding-top:24px;-webkit-text-size-adjust:100%}
@@ -874,7 +874,7 @@ legend span{display:grid;place-items:center;width:34px;height:34px;border-radius
 }
 @media(max-width:480px){.venue-row{grid-template-columns:1fr}}
 @media(max-width:375px){.site-header .nav-links{gap:6px}.site-header .nav-links .btn{padding:8px 10px;font-size:13px}.two-fields{grid-template-columns:1fr}.hero h1{font-size:38px}}
-` + mobileCss;
+` + mobileHidden;
 
 // options.space : navigation de l'espace nzonzi.
 // options.seo : { path, description, fullTitle, type, jsonLd } pour les pages publiques.
@@ -934,7 +934,7 @@ function layout(title, main, options = {}) {
 <html lang="fr">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="${SEARCH_INDEXING && seo ? 'index,follow' : 'noindex,nofollow'}">
 <meta name="theme-color" content="#382D20">
 <title>${escapeHtml(fullTitle)}</title>
@@ -1414,7 +1414,7 @@ function contactForm(profile, url, state) {
           const save = () => { try { localStorage.setItem(key, JSON.stringify({ ...Object.fromEntries(names.map(n => [n, form.elements.namedItem(n)?.value || ''])), ceremonie: (kinds.find(k => k.checked) || {}).value || '' })); } catch {} };
           form.addEventListener('input', save); form.addEventListener('submit', save);
           // Téléphone : le même formulaire en trois étapes (l'ordinateur garde le formulaire entier).
-          if (matchMedia('(max-width:720px)').matches) {
+          if (document.body.classList.contains('app') && matchMedia('(max-width:720px)').matches) {
             const q = s => form.querySelector(s), box = q('.form-steps');
             const heads = [...box.querySelectorAll('.step-head')], nav = box.querySelector('.step-nav'), send = q('button[type="submit"]');
             const [back, next] = nav.children;

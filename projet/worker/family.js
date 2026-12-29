@@ -1,3 +1,4 @@
+import { appEnabled } from './mobile.js';
 import { CEREMONY_TYPES, PAYMENT_RULES, appPanel, catalogHeaders, ceremonyDates, escapeHtml, formatDate, icon, layout, mailButton, mailColors, mailEnabled, paymentsPublic, plannerGift, rememberLanguage, sendMail } from './catalog.js';
 import { forgetAccountPush, forgetDevicePush } from './push.js';
 import { chosenLanguage } from './i18n.js';
@@ -550,6 +551,7 @@ export async function familyRoute(request, env, pathname, ctx) {
     };
     if (path.startsWith('/famille/preparation')) return await preparationRoute();
     if (path === '/famille/messages') {
+      if (!await appEnabled(request)) return redirect('/famille');
       if (!account) return redirect(withNext('/famille/connexion', path));
       if (!isRead) return new Response(null, { status: 405, headers: familyHeaders() });
       const requests = await familyRequests(env, account.email);

@@ -1,7 +1,7 @@
 import { adminEmails, adminPage, layout, catalog, ceremonyDates, comingSoonResponse, consentSnippet, cookiesLink, siteClosed, partnerDashboard, partnerProfilePage, plannerOpen, pwaRoute, regions, rememberLanguage, reviewsAdminApi, sendMail, sendReviewInvitations, spaceGatePage, trackedPath, trackingConfig, trackingCsp, visitorCountry } from './catalog.js';
 import { familyRoute, familySession, familySha256 } from './family.js';
 import { pushRoute } from './push.js';
-import { menuPage, withAppNav } from './mobile.js';
+import { appEnabled, appHiddenPhoto, appTestRoute, menuPage, withAppNav } from './mobile.js';
 import { familyFollowupCron, familyReadMail, nzonziEmailsRoute, nzonziFollowupCron, nzonziReceivedMail, nzonziRejectMail, nzonziRemovedMail, nzonziWeeklyCron, profileReason, profileReasons, WEEKLY_CRON } from './followup.js';
 import { NZONZI_AUTH_PATHS, nzonziAuthRoute, nzonziLoginPath, nzonziSession } from './nzonzi-account.js';
 import { languageRoute, localize } from './i18n.js';
@@ -349,7 +349,7 @@ export function visitNetwork(request){
 // Compteur de visiteurs du site en temps réel (migration 0017), pour l'onglet Visites de l'admin. Pages publiques
 // seulement (pas l'admin, l'espace nzonzi, l'API ni les paiements), sans robots ni préchargements, et pas l'admin
 // connectée (cookie Cloudflare Access). Une personne = une empreinte du jour (sel + IP + navigateur), jamais l'IP.
-const SITE_VISIT_SKIP=/^\/(partenaire|api|stripe|assets|medias|cdn-cgi|planner|boutique\/merci|hors-ligne)(\/|$)/;
+const SITE_VISIT_SKIP=/^\/(partenaire|api|stripe|assets|essai|medias|cdn-cgi|planner|boutique\/merci|hors-ligne)(\/|$)/;
 // Pages dont l'adresse contient un secret (lien du planner, session de paiement) : jamais envoyée à un compteur extérieur.
 const SECRET_PATH=/^\/(planner|boutique\/merci)(\/|$)/;
 // Provenance d'un visiteur : ?utm_source=… (liens partagés), sinon le site d'où il vient (en-tête Referer), regroupé
@@ -698,6 +698,8 @@ async scheduled(event,env,ctx){
 async fetch(request,env,ctx){const choice=languageRoute(request);if(choice)return withSecurityHeaders(choice);const response=await app.route(request,env,ctx);await background(ctx,recordSiteVisit(request,env,response));{const action=siteActionOf(request,response);if(action)await background(ctx,recordSiteAction(request,env,action));}await background(ctx,recordSignupPage(request,env,response));return withSecurityHeaders(await withWebAnalytics(request,env,await localize(request,await withAppNav(request,await withShopLink(request,env,await withTracking(request,env,response))))));},
 async route(request,env,ctx){
  const url=new URL(request.url);
+ const trial=await appTestRoute(request);if(trial)return trial;
+ if(await appHiddenPhoto(request,url.pathname))return new Response('Introuvable',{status:404,headers:{'Content-Type':'text/plain; charset=utf-8','Cache-Control':'private, no-store'}});
  if(url.pathname==='/favicon.ico')return new Response(null,{status:301,headers:{Location:'/assets/favicon.png','Cache-Control':'public, max-age=86400'}});const readApi=url.pathname==='/api/demandes';const photo=url.pathname==='/api/photo';const api=url.pathname==='/api/profil';const profileView=url.pathname==='/partenaire/profil'||url.pathname==='/partenaire/profil/';const partner=url.pathname==='/partenaire'||url.pathname==='/partenaire/'||profileView;
  const adminView=url.pathname==='/partenaire/admin';const reviewsApiPath=url.pathname==='/api/admin/avis';const paymentsAdminPath=url.pathname==='/api/admin/paiements';const familiesAdminPath=url.pathname==='/api/admin/familles';const visitsAdminPath=url.pathname==='/api/admin/visites';const signupsAdminPath=url.pathname==='/api/admin/inscriptions';const adminPhotoPath=url.pathname==='/api/admin/photo';const shopAdminPath=url.pathname==='/api/admin/boutique';const adminApiPath=shopAdminPath||url.pathname==='/api/admin/profils'||adminPhotoPath||reviewsApiPath||paymentsAdminPath||familiesAdminPath||visitsAdminPath||signupsAdminPath;
  const messagesApi=url.pathname==='/api/messages';const rdvApi=url.pathname==='/api/rendez-vous';
@@ -719,7 +721,7 @@ async route(request,env,ctx){
  if(url.pathname==='/boutique'||url.pathname.startsWith('/boutique/')){const shop=await shopRoute(request,env,url,ctx);if(shop)return shop;}
  if(url.pathname.startsWith('/echange/'))return conversationRoute(request,env,url.pathname.slice(9),ctx);
  // « Profil » de la barre du bas sur téléphone (worker/mobile.js) : réglages, langues, liens du bas de page.
- if(url.pathname==='/menu'||url.pathname==='/menu/'){
+ if((url.pathname==='/menu'||url.pathname==='/menu/')&&await appEnabled(request)){
   if(!['GET','HEAD'].includes(request.method))return new Response('Méthode non autorisée',{status:405});
   const family=await familySession(request,env);const nzonzi=family?null:await nzonziSession(request,env);let person=family?{name:family.name}:null;
   if(nzonzi&&env.DB){try{const row=await env.DB.prepare('SELECT slug, profile_json, published_json IS NOT NULL AS published FROM nzozi_profiles WHERE user_id = ?').bind(nzonzi.id).first();if(row){const p=JSON.parse(row.profile_json);person={name:[p.firstName,p.lastName].filter(Boolean).join(' '),slug:row.published?row.slug:null};}}catch{person=null;}}

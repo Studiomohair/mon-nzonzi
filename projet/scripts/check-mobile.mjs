@@ -1,7 +1,25 @@
 // Version téléphone façon application (worker/mobile.js) : barre de menu selon le rôle, page /menu, messages de la famille.
 import assert from 'node:assert/strict';
-import worker from '../dist/server/index.js';
+import { createHash } from 'node:crypto';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import real from '../dist/server/index.js';
 import { createTestDb, familyCookie } from './d1-test-db.mjs';
+
+// Le vrai code d'essai n'est pas dans le dépôt : copies du site construit, l'une avec un code de test, l'autre ouverte à tous.
+const built = readFileSync(new URL('../dist/server/index.js', import.meta.url), 'utf8');
+const dir = mkdtempSync(join(tmpdir(), 'mnz-mobile-'));
+const variant = async (name, from, to) => {
+  assert.match(built, from);
+  writeFileSync(join(dir, name), built.replace(from, to));
+  return (await import(join(dir, name))).default;
+};
+const TEST_CODE = 'code-de-test';
+const trial = await variant('essai.mjs', /const APP_TEST_HASH = '[0-9a-f]{64}'/, `const APP_TEST_HASH = '${createHash('sha256').update(TEST_CODE).digest('hex')}'`);
+const open = await variant('ouvert.mjs', /const APP_PUBLIC = (?:true|false)/, 'const APP_PUBLIC = true');
+rmSync(dir, { recursive: true });
+let worker = open;
 
 const { db, DB } = createTestDb();
 const origin = 'https://test.example';
@@ -98,5 +116,34 @@ for (const name of ['couple-gateau', 'couple-promenade', 'homme-ordinateur']) {
 }
 // Traduit comme le reste du site.
 for (const [language, expected] of [['en', ['Home', 'Preparation', 'Messages', 'Profile']], ['de', ['Start', 'Vorbereitung', 'Nachrichten', 'Profil']]]) assert.deepEqual(tabs(await html('/menu', { Cookie: 'mnz_langue=' + language })).map(t => t[0]), expected);
+
+// ——— Essai privé : sans le lien, le site habituel ; avec le lien, la version téléphone ———
+const closed = /const APP_PUBLIC = false/.test(built);
+for (const site of closed ? [real, trial] : [trial]) {
+  worker = site;
+  for (const cookie of ['', 'mnz_essai=faux', 'mnz_essai=' + 'a'.repeat(300)]) {
+    const page = await html('/', cookie ? { Cookie: cookie } : {});
+    assert.ok(page.includes('<body>') && !page.includes('<!--app-nav-->'));
+    assert.doesNotMatch(page, /class="tabbar|assets\/photo-|viewport-fit|\/essai\//);
+  }
+  assert.equal((await call('/menu')).status, 404);
+  assert.equal((await call('/essai/faux')).status, 404);
+  assert.equal((await call('/famille/messages', family)).headers.get('Location'), '/famille');
+  const photo = await call('/assets/photo-homme-ordinateur.webp');
+  assert.equal(photo.status, 404);
+  assert.match(photo.headers.get('Cache-Control'), /no-store/);
+}
+worker = trial;
+const enter = await call('/essai/' + TEST_CODE);
+assert.equal(enter.status, 303);
+assert.equal(enter.headers.get('Location'), '/');
+assert.match(enter.headers.get('Set-Cookie'), /^mnz_essai=code-de-test; Max-Age=2592000; Path=\/; HttpOnly; Secure; SameSite=Lax$/);
+const trialCookie = { Cookie: 'mnz_essai=' + TEST_CODE };
+assert.match(await html('/', trialCookie), /<body class="app app-accueil app-visiteur">/);
+assert.match(await html('/menu', trialCookie), /href="\/essai\/fin"/);
+assert.equal((await call('/assets/photo-homme-ordinateur.webp', trialCookie)).status, 200);
+assert.equal((await call('/famille/messages', trialCookie)).status, 303); // l'essai ne remplace pas la connexion
+const leave = await call('/essai/fin', trialCookie);
+assert.match(leave.headers.get('Set-Cookie'), /^mnz_essai=; Max-Age=0;/);
 
 console.log('Version téléphone : barre de menu, profil, messages et fiche vérifiés.');

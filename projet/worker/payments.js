@@ -1290,12 +1290,13 @@ export async function conversationRoute(request, env, token, ctx) {
   <section class="panel talk-page">
     ${talkThread(messages, 'family', { nzonzi: nz.firstName })}
     ${state.error ? `<div class="feedback error" role="alert">${escapeHtml(state.error)}</div>` : ''}${state.sent ? `<div class="feedback" role="status">Message envoyé. ${escapeHtml(nz.firstName)} reçoit une notification par email.${state.masked ? ' Des coordonnées ont été masquées.' : ''}</div>` : ''}
+    ${unmasked ? '' : `<p class="note m-only">Pour la sécurité de tous, les emails, numéros de téléphone et liens sont masqués jusqu’au paiement de votre réservation. Vous recevrez alors les coordonnées de ${escapeHtml(nz.firstName)}.</p>`}
+    <form method="post" class="talk"><label class="field"><span>Votre message</span><textarea name="body" maxlength="${MESSAGE_MAX}" required></textarea></label>
     ${unmasked ? '' : `<p class="note">Pour la sécurité de tous, les emails, numéros de téléphone et liens sont masqués jusqu’au paiement de votre réservation. Vous recevrez alors les coordonnées de ${escapeHtml(nz.firstName)}.</p>`}
-    <form method="post" class="talk"><label class="field"><span>Votre message</span><textarea name="body" maxlength="${MESSAGE_MAX}" placeholder="Votre message" required></textarea></label>
     <button class="btn" type="submit">Envoyer</button></form>
   </section>
 </div></main>
-<script>if(matchMedia('(max-width:720px)').matches)addEventListener('load',()=>scrollTo(0,document.body.scrollHeight));</script>
+<script>if(document.body.classList.contains('app')&&matchMedia('(max-width:720px)').matches){const f=document.querySelector('form.talk textarea');if(f)f.placeholder=f.previousElementSibling.textContent;addEventListener('load',()=>scrollTo(0,document.body.scrollHeight));}</script>
 <style>${TALK_CSS}.talk-page{padding:clamp(18px,3vw,28px);margin-top:18px;display:grid;gap:14px}.talk-page .talk{border-top:0;margin-top:0;padding-top:0}</style>`), status);
   };
   if (request.method === 'HEAD') return payPage(null);

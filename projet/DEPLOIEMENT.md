@@ -461,3 +461,11 @@ est `request.cf.asOrganization` (aucune IP gardée). Aucun réglage Cloudflare. 
   nzonzi ou famille vérifiée côté serveur.
 - Contrôle : `node scripts/check-app.mjs` (déchiffre les notifications avec node:crypto et vérifie la signature).
   Aperçus : `apercus/app-installable/`.
+
+## Version téléphone façon application (essai privé)
+
+- `worker/mobile.js` : tant que `APP_PUBLIC` vaut `false`, le public garde le site habituel. Seul un appareil passé par `/essai/<code>` voit la nouvelle version (cookie `mnz_essai`, 30 jours) ; `/essai/fin` y met fin.
+- Seule l'empreinte SHA-256 du code est dans le dépôt (`APP_TEST_HASH`). La changer annule tous les liens déjà donnés.
+- L'essai change l'affichage, pas les données : une demande envoyée pendant l'essai est une vraie demande.
+- Ouverture à tous : `APP_PUBLIC = true`, après avoir confirmé la source des photos `photo-couple-promenade.webp` et `photo-homme-ordinateur.webp`.
+- Contrôle : `node scripts/check-mobile.mjs`.

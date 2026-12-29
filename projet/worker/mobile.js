@@ -1,4 +1,4 @@
-import { escapeHtml, icon, layout } from './catalog.js';
+import { escapeHtml, icon, layout, sha256 } from './catalog.js';
 
 // Version téléphone façon application (maquette A choisie par le propriétaire le 29/12/2026).
 // Sur un écran de 720 px ou moins : barre de menu en bas, listes compactes, écrans courts. L'ordinateur ne change pas.
@@ -8,6 +8,29 @@ import { escapeHtml, icon, layout } from './catalog.js';
 //   Chaque page vérifie elle-même la session.
 // - /menu (« Profil ») regroupe les réglages, les langues et les liens du bas de page.
 export const APP_NAV = '<!--app-nav-->';
+
+// Essai privé : tant que APP_PUBLIC vaut false, seul un téléphone passé par le lien d'essai voit cette version ;
+// tous les autres visiteurs gardent le site habituel. Pour l'ouvrir à tous : APP_PUBLIC = true.
+// Lien d'essai : /essai/<code> (30 jours, seule l'empreinte du code est ici) ; /essai/fin revient au site habituel.
+// L'essai change seulement l'affichage : il ne donne aucun droit et les pages vérifient toujours la session.
+export const APP_PUBLIC = false;
+const APP_TEST_HASH = 'c5ff39732d92bdce6b6939e7bf087cd13892f351b877ac6fa5a4c4a6fefde62f';
+const appTestCookie = (value, age) => `mnz_essai=${value}; Max-Age=${age}; Path=/; HttpOnly; Secure; SameSite=Lax`;
+const appTestCode = async code => code.length < 100 && await sha256(code) === APP_TEST_HASH;
+export async function appEnabled(request) {
+  if (APP_PUBLIC) return true;
+  const code = /(?:^|;\s*)mnz_essai=([\w-]+)/.exec(request.headers.get('Cookie') || '')?.[1];
+  return Boolean(code) && appTestCode(code);
+}
+export async function appTestRoute(request) {
+  const code = /^\/essai\/([\w-]+)$/.exec(new URL(request.url).pathname)?.[1];
+  if (!code || request.method !== 'GET') return null;
+  const redirect = cookie => new Response(null, { status: 303, headers: { Location: '/', 'Set-Cookie': cookie, 'Cache-Control': 'private, no-store', 'Referrer-Policy': 'no-referrer', 'X-Robots-Tag': 'noindex' } });
+  if (code === 'fin') return redirect(appTestCookie('', 0));
+  return await appTestCode(code) ? redirect(appTestCookie(code, 30 * 86400)) : null;
+}
+// Photos dont la source reste à confirmer : servies seulement avec l'essai.
+export const appHiddenPhoto = async (request, path) => path.startsWith('/assets/photo-') && !await appEnabled(request);
 
 const appHasCookie = (request, name) => new RegExp('(?:^|;\\s*)' + name + '=[^;\\s]').test(request.headers.get('Cookie') || '');
 export function appRole(request, path = new URL(request.url).pathname) {
@@ -43,13 +66,15 @@ export async function withAppNav(request, response) {
   if (!response.body || !(response.headers.get('Content-Type') || '').startsWith('text/html')) return response;
   const html = await response.text();
   if (!html.includes(APP_NAV)) return new Response(html, response);
+  if (!await appEnabled(request)) return new Response(html.replace(APP_NAV, ''), response);
   const raw = new URL(request.url).pathname;
   const path = raw.length > 1 && raw.endsWith('/') ? raw.slice(0, -1) : raw;
   const role = appRole(request, path);
   const view = appView(path, html);
   // Fiche et conversation : leur propre barre (Contacter, écrire un message) prend la place du menu.
   const bar = view === 'fiche' || view === 'echange' ? '' : appTabs(role, path, html);
-  return new Response(html.replace('<body>', `<body class="app app-${view} app-${role}">`).replace(APP_NAV, () => bar), response);
+  return new Response(html.replace('content="width=device-width, initial-scale=1"', 'content="width=device-width, initial-scale=1, viewport-fit=cover"')
+    .replace('</head>', () => `<style>${mobileCss}</style>\n</head>`).replace('<body>', `<body class="app app-${view} app-${role}">`).replace(APP_NAV, () => bar), response);
 }
 
 // Page /menu : « Profil » de la barre du bas. person : { name, slug } du compte connecté, ou null.
@@ -69,12 +94,16 @@ export function menuPage({ role, person = null, shop = false }) {
   ${account}
   <section><h2>Langue du site</h2><p class="menu-languages">${languages.map(([code, name]) => `<a href="/langue/${code}?retour=/menu" lang="${code}" hreflang="${code}">${name}</a>`).join('')}</p></section>
   ${group('Découvrir', [shop && row('gift', 'Boutique', '/boutique'), row('list', 'Blog', '/blog'), row('help', 'Questions fréquentes', '/faq'), row('eye', 'À propos', '/a-propos')])}
-  ${group('Aide et informations', [row('mail', 'Contactez-nous', '/contact'), row('shield', 'Confidentialité', '/confidentialite'), row('lock', 'Gérer mes cookies', '/confidentialite#cookies'), row('check', 'Conditions d’utilisation', '/cgu'), row('home', 'Mentions légales', '/mentions-legales')])}
+  ${group('Aide et informations', [row('mail', 'Contactez-nous', '/contact'), row('shield', 'Confidentialité', '/confidentialite'), row('lock', 'Gérer mes cookies', '/confidentialite#cookies'), row('check', 'Conditions d’utilisation', '/cgu'), row('home', 'Mentions légales', '/mentions-legales'), !APP_PUBLIC && row('out', 'Quitter la version d’essai', '/essai/fin')])}
 </div></main>`);
 }
 
-export const mobileCss = `
+// Toujours dans la page : ce que seule la version téléphone montre reste caché ailleurs.
+export const mobileHidden = `
 .m-only,.tabbar,.contact-bar,.form-steps,.step-head,.step-nav{display:none}
+`;
+// Ajouté par withAppNav.
+const mobileCss = `
 .menu-page .shell{max-width:620px}
 .menu-page section{margin-top:26px}
 .menu-page h2{font-size:18px;font-weight:600;margin:0 0 10px}
@@ -300,6 +329,7 @@ html[lang=fr] .menu-languages [lang=fr],html[lang=en] .menu-languages [lang=en],
 .app-echange .talk-msg.mine :is(p,.talk-meta){color:#fff}
 .app-echange .talk-page form.talk{position:fixed;z-index:30;left:0;right:0;bottom:0;display:flex;align-items:flex-end;gap:10px;margin:0;padding:12px 16px calc(14px + env(safe-area-inset-bottom));background:var(--card);border-top:1px solid var(--line)}
 .app-echange form.talk .field{flex:1}
+.app-echange form.talk .note{display:none}
 .app-echange form.talk .field>span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 .app-echange form.talk textarea{min-height:52px;height:52px;max-height:140px;field-sizing:content;resize:none;border:0;border-radius:20px;background:var(--blanc);font-size:17px;padding:14px 18px}
 .app-echange form.talk .btn{min-height:52px}
