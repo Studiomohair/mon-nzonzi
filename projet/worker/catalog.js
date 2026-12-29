@@ -1447,7 +1447,7 @@ function contactSection(profile, url, state, env) {
         <p class="kicker">Forfait fiançailles + dot</p><strong class="price">${profilePrice(profile)}</strong>
         <p>Commission incluse.${profile.duration ? ' Durée : ' + escapeHtml(profile.duration) + '.' : ''} Déplacements à convenir. Pour une seule des deux cérémonies, ${firstName} adapte son prix en répondant à votre demande.</p>
         ${paymentsPublic(env) ? `<details class="pay-how"><summary>Comment se passe le paiement ?</summary>${paymentStepsHtml()}</details>` : ''}
-        ${plannerGift(env) ? '<p class="gift-note"><strong>Offert avec votre réservation</strong> : notre planner homme, pour préparer les fiançailles et la dot. <a class="link" href="/boutique">Voir le planner</a></p>' : ''}
+        ${plannerGift(env) ? '<p class="gift-note"><strong>Offert avec votre réservation</strong> : notre planner organisation dot, pour préparer les fiançailles et la dot. <a class="link" href="/boutique">Voir le planner</a></p>' : ''}
         ${body}
       </section>`;
 }
@@ -2115,15 +2115,15 @@ export function paymentsPublic(env) {
 // PLANNER_TEST_EMAILS rend la page visible par son adresse, sans lien ni référencement, et limite l'achat à ces adresses.
 export const plannerOpen = env => env?.PLANNER_ENABLED === 'true' && Boolean(stripeKeyMode(env));
 export const plannerVisible = env => plannerOpen(env) || Boolean(String(env?.PLANNER_TEST_EMAILS || '').trim());
-// Planner homme offert à la famille dont le nzonzi accepte la demande sur le site : boutique ouverte et réservations ouvertes à tous.
+// Planner organisation dot offert à la famille dont le nzonzi accepte la demande sur le site : boutique ouverte et réservations ouvertes à tous.
 export const plannerGift = env => plannerOpen(env) && paymentsPublic(env);
 function plannerTerms(env) {
   if (!plannerVisible(env)) return '';
   return `<h2 id="planner">Planners : conditions de vente</h2>
   <ul>
-    <li><strong>Ce que vous achetez</strong> : l’accès à un planner en ligne pour préparer vos fiançailles et votre dot (planner homme) ou votre mariage (planner couple), vendu par ${publisherName()}. Il s’utilise avec un navigateur récent, sur téléphone ou ordinateur, avec une connexion internet.</li>
+    <li><strong>Ce que vous achetez</strong> : l’accès à un planner en ligne pour préparer vos fiançailles et votre dot (planner organisation dot) ou votre mariage (planner couple), vendu par ${publisherName()}. Il s’utilise avec un navigateur récent, sur téléphone ou ordinateur, avec une connexion internet.</li>
     <li><strong>Prix</strong> : le prix affiché sur la page Boutique, en euros ou en livres sterling, payé en une fois par carte, sur la page sécurisée de Stripe. Il n’y a pas d’abonnement.</li>
-    ${plannerGift(env) ? '<li><strong>Planner homme offert avec une réservation</strong> : la famille dont la demande est acceptée par un nzonzi sur Mon Nzonzi reçoit le planner homme gratuitement, une seule fois par famille, à l’adresse email de sa demande. Si la réservation est annulée ensuite, elle garde son planner. Un planner acheté avant la réservation n’est pas remboursé. Le planner couple reste payant.</li>' : ''}
+    ${plannerGift(env) ? '<li><strong>Planner organisation dot offert avec une réservation</strong> : la famille dont la demande est acceptée par un nzonzi sur Mon Nzonzi reçoit le planner organisation dot gratuitement, une seule fois par famille, à l’adresse email de sa demande. Si la réservation est annulée ensuite, elle garde son planner. Un planner acheté avant la réservation n’est pas remboursé. Le planner couple reste payant.</li>' : ''}
     <li><strong>Livraison</strong> : le lien personnel arrive par email dès que le paiement est confirmé. Toute personne qui a ce lien peut lire et modifier le planner.</li>
     <li><strong>Droit de rétractation</strong> : vous avez en principe 14 jours pour changer d’avis. Comme le planner s’ouvre tout de suite, nous vous demandons avant le paiement d’accepter cet accès immédiat et de renoncer à ce droit.</li>
     <li><strong>Durée</strong> : le planner reste accessible au moins un an après votre dernière cérémonie et après votre dernière visite. Nous vous écrivons 30 jours avant de le supprimer.</li>

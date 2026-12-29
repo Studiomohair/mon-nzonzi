@@ -1,4 +1,4 @@
-// Planner homme, puis planner couple : contenu (articles courants, tâches, exemple, guide). Textes en français, traduits par les
+// Planner organisation dot, puis planner couple : contenu (articles courants, tâches, exemple, guide). Textes en français, traduits par les
 // dictionnaires …Planner (anglais.js, allemand.js, neerlandais.js).
 // Les guides, les articles et le déroulé type sont à faire relire par un nzonzi avant l'ouverture de la vente.
 export const planGroups = { pp: 'Côté papa', pb: 'Boissons, côté papa', mp: 'Côté maman', mb: 'Boissons, côté maman', ar: 'Argent de la dot', on: 'Oncles et tantes', au: 'Autres' };

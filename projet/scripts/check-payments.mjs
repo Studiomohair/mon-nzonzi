@@ -481,7 +481,7 @@ assert.equal(r.status, 200);
 b = booking((await r.json()).id);
 assert.equal(b.ceremony_type, 'fiancailles');
 
-// ——— Planner homme offert dès que le nzonzi accepte (boutique et réservations ouvertes à tous) ———
+// ——— Planner organisation dot offert dès que le nzonzi accepte (boutique et réservations ouvertes à tous) ———
 {
   const g = { ...env, PAYMENTS_ENABLED: 'true', PLANNER_ENABLED: 'true' };
   const gifts = email => db.prepare('SELECT * FROM planners WHERE email = ? ORDER BY kind DESC').all(email);
@@ -497,13 +497,13 @@ assert.equal(b.ceremony_type, 'fiancailles');
   assert.equal(gifts('ferme@example.test').length, 0); assert.doesNotMatch(sent[0].textContent, /planner/);
   // Offre annoncée partout avant l'accord du nzonzi.
   assert.match(await page('/nzonzi/' + slug, null, g), /Offert avec votre réservation/);
-  assert.match(await page('/', null, g), /Planner homme offert<\/strong> si vous réservez/);
+  assert.match(await page('/', null, g), /Planner organisation dot offert<\/strong> si vous réservez/);
   const shop = await page('/boutique', null, g);
-  assert.match(shop, /Planner homme offert avec votre nzonzi/); assert.match(shop, /Ne payez pas le planner homme/);
-  assert.match(await page('/cgu', null, g), /Planner homme offert avec une réservation/);
-  // Fiançailles et dot : le planner homme, son lien par email, dates déjà écrites ; le planner couple reste payant.
+  assert.match(shop, /Planner organisation dot offert avec votre nzonzi/); assert.match(shop, /Ne payez pas le planner organisation dot/);
+  assert.match(await page('/cgu', null, g), /Planner organisation dot offert avec une réservation/);
+  // Fiançailles et dot : le planner organisation dot, son lien par email, dates déjà écrites ; le planner couple reste payant.
   const both = await ask({ email: 'cadeau@example.test', ceremonie: 'both', date_fiancailles: isoDay(100), date: isoDay(200) });
-  assert.match(await space('cadeau@example.test'), /Planner homme offert avec votre nzonzi/); assert.equal(gifts('cadeau@example.test').length, 0, 'rien avant l’accord');
+  assert.match(await space('cadeau@example.test'), /Planner organisation dot offert avec votre nzonzi/); assert.equal(gifts('cadeau@example.test').length, 0, 'rien avant l’accord');
   sent.length = 0;
   r = await accept(both, isoDay(200), { engagement: isoDay(100) }); assert.equal(r.status, 200);
   const { ids } = await r.json();
@@ -511,10 +511,10 @@ assert.equal(b.ceremony_type, 'fiancailles');
   assert.deepEqual([homme.kind, homme.status, homme.gift, homme.amount_cents, homme.booking_ref], ['homme', 'active', 1, 0, both]);
   assert.deepEqual(JSON.parse(homme.dates), { fian: isoDay(100), dot: isoDay(200) }); assert.equal(homme.last_date, isoDay(200));
   assert.equal(sent.length, 2);
-  assert.match(sent[0].textContent, /vous recevez gratuitement notre planner homme/); assert.match(sent[0].htmlContent, /vous recevez gratuitement notre planner homme/); assert.ok(!sent[0].textContent.includes('/planner/'));
-  assert.deepEqual(sent[1].to, [{ email: 'cadeau@example.test' }]); assert.ok(sent[1].textContent.includes(homme.token)); assert.match(sent[1].textContent, /nous vous offrons le planner homme/); assert.doesNotMatch(sent[1].textContent, /couple|Montant payé|SIRET/);
+  assert.match(sent[0].textContent, /vous recevez gratuitement notre planner organisation dot/); assert.match(sent[0].htmlContent, /vous recevez gratuitement notre planner organisation dot/); assert.ok(!sent[0].textContent.includes('/planner/'));
+  assert.deepEqual(sent[1].to, [{ email: 'cadeau@example.test' }]); assert.ok(sent[1].textContent.includes(homme.token)); assert.match(sent[1].textContent, /nous vous offrons le planner organisation dot/); assert.doesNotMatch(sent[1].textContent, /couple|Montant payé|SIRET/);
   assert.equal((await worker.fetch(new Request(origin + '/planner/' + homme.token), g)).status, 200);
-  const mine2 = await space('cadeau@example.test'); assert.ok(mine2.includes('/planner/' + homme.token)); assert.match(mine2, /Votre planner homme offert/);
+  const mine2 = await space('cadeau@example.test'); assert.ok(mine2.includes('/planner/' + homme.token)); assert.match(mine2, /Votre planner organisation dot offert/);
   assert.ok(!(await space('ferme@example.test')).includes(homme.token), 'jamais le lien d’une autre famille');
   assert.ok(!(await page('/partenaire', 'nzonzi', g)).includes(homme.token), 'jamais le lien au nzonzi');
   // Annulation puis nouvel accord, nouvelle demande, tâche quotidienne : la famille garde son planner et n'en reçoit pas d'autre.
@@ -529,7 +529,7 @@ assert.equal(b.ceremony_type, 'fiancailles');
   assert.equal(gifts('ferme@example.test').length, 1); sent.length = 0; await cron(); assert.equal(gifts('ferme@example.test').length, 1); assert.ok(!sent.some(m => /planner/i.test(m.subject)));
   // Planner effacé par la famille : la même réservation ne le redonne pas.
   db.prepare("UPDATE planners SET status = 'deleted', email = '' WHERE email = 'ferme@example.test'").run(); await cron(); assert.equal(gifts('ferme@example.test').length, 0);
-  // Planner homme déjà acheté : rien de plus, et l'email n'annonce pas de cadeau. Planner couple déjà acheté : le planner homme est offert.
+  // Planner organisation dot déjà acheté : rien de plus, et l'email n'annonce pas de cadeau. Planner couple déjà acheté : le planner organisation dot est offert.
   db.prepare("INSERT INTO planners (id, order_id, kind, token, email, status, amount_cents, created_at, paid_at) VALUES ('achat', 'achat', 'homme', 'jeton-achat', 'acheteur@example.test', 'active', 1000, ?, ?)").run(new Date().toISOString(), new Date().toISOString());
   const bought = await ask({ email: 'acheteur@example.test', date: isoDay(200) });
   sent.length = 0;
@@ -550,7 +550,7 @@ assert.equal(b.ceremony_type, 'fiancailles');
       const left = text.replace(/<script[\s\S]*?<\/script>/g, '').match(/[\s\S]{0,60}(?:Offert avec|homme offert|Ne payez pas|ce planner est à vous|recevez gratuitement un planner)/); assert.equal(left && left[0], null, lang + ' ' + path);
     }
   }
-  console.log('Planner homme offert avec une réservation : OK');
+  console.log('Planner organisation dot offert avec une réservation : OK');
 }
 
 // CGU : section paiement seulement quand les paiements sont ouverts à tous.
