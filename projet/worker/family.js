@@ -346,7 +346,7 @@ function familySpacePage(title, body) {
 }
 
 // Tableau de bord : profil, demandes (et ce qui reste à faire), trouver un nzonzi, puis la liste des demandes.
-// Planner homme offert à cette adresse (vérifiée par un code) : son lien, ou '' (worker/planner.js, planBookingGift).
+// Planner organisation dot offert à cette adresse (vérifiée par un code) : son lien, ou '' (worker/planner.js, planBookingGift).
 async function giftedPlanner(env, email) {
   const row = await env.DB.prepare("SELECT token FROM planners WHERE email = ? AND booking_ref != '' AND status = 'active' LIMIT 1").bind(email).first();
   return row ? '/planner/' + row.token : '';
@@ -354,9 +354,9 @@ async function giftedPlanner(env, email) {
 // Le lien du planner une fois le nzonzi d'accord, l'offre avant.
 function giftSection({ gift, planner = '' }) {
   if (!planner && !gift) return '';
-  return `<section class="panel famille-box famille-gift" style="margin-top:18px" aria-labelledby="gift-title"><h2 id="gift-title">${planner ? 'Votre planner homme offert' : 'Planner homme offert avec votre nzonzi'}</h2>
+  return `<section class="panel famille-box famille-gift" style="margin-top:18px" aria-labelledby="gift-title"><h2 id="gift-title">${planner ? 'Votre planner organisation dot offert' : 'Planner organisation dot offert avec votre nzonzi'}</h2>
   <p>${planner ? 'Votre nzonzi a accepté votre demande : ce planner est à vous, pour préparer les fiançailles et la dot.' : 'Dès qu’un nzonzi accepte votre demande, vous recevez gratuitement un planner pour préparer les fiançailles et la dot.'}</p>
-  <div class="actions">${planner ? `<a class="btn secondary" href="${escapeHtml(planner)}">Ouvrir mon planner homme</a>` : '<a class="link" href="/boutique">Voir le planner</a>'}</div></section>`;
+  <div class="actions">${planner ? `<a class="btn secondary" href="${escapeHtml(planner)}">Ouvrir mon planner organisation dot</a>` : '<a class="link" href="/boutique">Voir le planner</a>'}</div></section>`;
 }
 function dashboardPage(account, requests, state = {}) {
   const todo = requests.filter(familyTodo).length;

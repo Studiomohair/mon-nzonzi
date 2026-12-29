@@ -373,7 +373,9 @@ Dans Meta, laisser désactivée la « correspondance avancée automatique ». La
 
 ## Boutique : planners homme et couple (22/12/2026)
 
-Deux produits numériques : planner homme (fiançailles et dot, 3,99 €), planner couple (mairie, église, soirée, 4,99 €), et les deux
+Le planner « organisation dot » s’appelait « planner homme » jusqu’au 29/12/2026 : la clé technique reste `homme` (adresses `?planner=homme`, `#vue-homme`, base, médias), ne pas la changer.
+
+Deux produits numériques : planner organisation dot (fiançailles et dot, 3,99 €), planner couple (mairie, église, soirée, 4,99 €), et les deux
 ensemble (6,99 €). Prix dans `PLAN_OFFERS`, contenu de chaque planner dans `PLANS` (`worker/planner.js`). Migration `0025_planner.sql` (`planners`,
 `planner_items`), appliquée au déploiement. **La vente est fermée par défaut** : `/boutique` répond 404 et rien ne l'annonce.
 
@@ -390,9 +392,9 @@ Pour essayer sans payer, même vente fermée : admin → Boutique → « Offrir 
   retour `/boutique/merci` → planner ouvert une seule fois, lien `/planner/<32 caractères>` par email. Aucun compte, aucun cookie.
 - « Les deux planners » : un paiement, un email, deux lignes `planners` avec le même `order_id` et deux liens séparés. La liste de la dot
   n'apparaît jamais dans le planner couple. Un remboursement partiel les laisse ouverts, un remboursement total ferme les deux.
-- Planner homme offert avec un nzonzi réservé sur le site (demande du propriétaire, 22/12/2026) : dès que le nzonzi accepte la demande (`planBookingGift`), la famille
-  reçoit le planner homme (fiançailles et dot) par email et le retrouve dans son espace famille. Une seule fois par famille, gardé si la réservation
-  est annulée, jamais en double d'un planner homme déjà ouvert à la même adresse. Le planner couple reste payant (4,99 €). Offre visible et active seulement si `PLANNER_ENABLED` et `PAYMENTS_ENABLED` valent
+- Planner organisation dot offert avec un nzonzi réservé sur le site (demande du propriétaire, 22/12/2026) : dès que le nzonzi accepte la demande (`planBookingGift`), la famille
+  reçoit le planner organisation dot (fiançailles et dot) par email et le retrouve dans son espace famille. Une seule fois par famille, gardé si la réservation
+  est annulée, jamais en double d'un planner organisation dot déjà ouvert à la même adresse. Le planner couple reste payant (4,99 €). Offre visible et active seulement si `PLANNER_ENABLED` et `PAYMENTS_ENABLED` valent
   `true` (`plannerGift`). La tâche quotidienne rattrape les réservations en cours sans cadeau. Colonne `booking_ref`, migration `0027_planner_booking.sql`.
 - Documents des prestataires (planner couple) : devis, contrats et factures, PDF ou photo, 10 Mo par document, 200 Mo et 150 documents par
   planner. Gardés sans modification dans le bucket R2 privé des photos (`planner-files/<planner>/<id>`), liste dans `planner_files`. Lus

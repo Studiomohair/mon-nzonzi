@@ -3,23 +3,23 @@ import { payChanges, payEuro, payHeaders, payJson, payLater, payLivemode, payPag
 import { chosenLanguage, plannerDictionary } from './i18n.js';
 import { planCoupleDemo, planCoupleGuide, planCoupleTasks, planDemoItems, planGroups, planGuide, planGuidePhrases, planModel, planMoments, planRun, planTasks, planTrades } from './planner-content.js';
 
-// ——— Boutique : planner homme (fiançailles + dot) et planner couple (mairie, église, soirée) ———
+// ——— Boutique : planner organisation dot (fiançailles + dot) et planner couple (mairie, église, soirée) ———
 // 1. /boutique : page publique, sans compte. /boutique/essai et /boutique/essai/couple : exemples à manipuler, rien n'est gardé.
 // 2. Achat : un email, une case à cocher, puis la page sécurisée de Stripe (paiement unique, tout va sur le compte Mon Nzonzi).
 // 3. Stripe confirme (webhook, ou retour sur /boutique/merci) : le planner s'ouvre et son lien personnel part par email.
 //    « Les deux » : un seul paiement, deux planners (même order_id), chacun avec son lien : la liste de la dot reste privée.
 // 4. /planner/<lien> : le planner. Qui a le lien peut lire et modifier. Aucun compte, aucun cookie.
-// 5. Réservation d'un nzonzi sur le site : le planner homme est offert dès que le nzonzi accepte la demande (planBookingGift).
+// 5. Réservation d'un nzonzi sur le site : le planner organisation dot est offert dès que le nzonzi accepte la demande (planBookingGift).
 // La vente reste fermée tant que PLANNER_ENABLED n'est pas "true" (voir DEPLOIEMENT.md) : /boutique répond 404,
 // ou n'est ouverte qu'aux adresses de PLANNER_TEST_EMAILS. Les planners déjà ouverts marchent toujours.
 const PLANS = {
-  homme: { name: 'Planner homme', open: 'Ouvrir mon planner homme', events: ['fian', 'dot'], lists: ['tasks', 'dot', 'team', 'bud', 'cot'] },
+  homme: { name: 'Planner organisation dot', open: 'Ouvrir mon planner organisation dot', events: ['fian', 'dot'], lists: ['tasks', 'dot', 'team', 'bud', 'cot'] },
   couple: { name: 'Planner couple', open: 'Ouvrir notre planner couple', events: ['mairie', 'eglise', 'soiree'], lists: ['tasks', 'pro', 'run', 'team', 'inv', 'bud', 'cot'] },
 };
 // Offres en vente : prix de chaque planner en centimes (ou en pence).
 // Prix demandés par le propriétaire le 29/12/2026 (homme et couple). Livres : 1 € = 0,837 £ (taux BCE du 21/12/2026), arrondies aux 50 pence supérieurs, moins un penny. À revoir si le taux bouge de plus de 10 %.
 const PLAN_OFFERS = {
-  homme: { name: 'Planner homme', plans: { homme: { eur: 399, gbp: 349 } } },
+  homme: { name: 'Planner organisation dot', plans: { homme: { eur: 399, gbp: 349 } } },
   couple: { name: 'Planner couple', plans: { couple: { eur: 499, gbp: 449 } } },
   deux: { name: 'Les deux planners', plans: { homme: { eur: 310, gbp: 265 }, couple: { eur: 389, gbp: 334 } } },
 };
@@ -128,10 +128,10 @@ const planReadyMail = (rows, origin) => {
   const [row] = rows, two = rows.length > 1;
   return planMail(row, two ? 'Vos deux planners sont prêts' : 'Votre planner est prêt', [
     'Bonjour,',
-    row.booking_ref ? 'Votre nzonzi a accepté votre demande sur Mon Nzonzi : nous vous offrons le planner homme, pour préparer les fiançailles et la dot. Votre lien personnel l’ouvre sur votre téléphone et sur votre ordinateur, sans mot de passe.'
+    row.booking_ref ? 'Votre nzonzi a accepté votre demande sur Mon Nzonzi : nous vous offrons le planner organisation dot, pour préparer les fiançailles et la dot. Votre lien personnel l’ouvre sur votre téléphone et sur votre ordinateur, sans mot de passe.'
       : row.gift ? 'L’équipe Mon Nzonzi vous offre ce planner. Votre lien personnel l’ouvre sur votre téléphone et sur votre ordinateur, sans mot de passe.' : two ? 'Merci pour votre achat. Chaque planner a son lien personnel. Il s’ouvre sur votre téléphone et sur votre ordinateur, sans mot de passe.' : 'Merci pour votre achat. Ce lien personnel ouvre votre planner sur votre téléphone et sur votre ordinateur, sans mot de passe.',
     ...rows.map(r => planLink(r, origin)),
-    two ? 'Gardez cet email. Partagez à deux le lien du planner couple. Celui du planner homme contient la liste de la dot : gardez-le pour vous et votre famille.' : PLAN_MAIL_CARE,
+    two ? 'Gardez cet email. Partagez à deux le lien du planner couple. Celui du planner organisation dot contient la liste de la dot : gardez-le pour vous et votre famille.' : PLAN_MAIL_CARE,
     !row.gift && 'Lien perdu ? Écrivez-nous, ou redemandez-le sur mon-nzonzi.fr/boutique avec cette adresse email.',
     row.booking_ref && 'Lien perdu ? Vous retrouvez votre planner dans votre espace famille, sur mon-nzonzi.fr/famille.',
     !row.gift && `Montant payé : ${planAmount(rows.reduce((total, r) => total + r.amount_cents, 0), row.currency)}`, !row.gift && `Référence : ${payRef(row.order_id)}`,
@@ -207,8 +207,8 @@ async function planSendReady(env, rows, origin) {
   if (sent) await env.DB.prepare("UPDATE planners SET mail_at = ? WHERE order_id = ? AND status = 'active'").bind(new Date().toISOString(), rows[0].order_id).run();
   return sent;
 }
-// ——— Planner homme offert avec une réservation ———
-// Dès que le nzonzi accepte : le planner homme (fiançailles + dot), sans paiement, une seule fois par famille (adresse email) et par réservation.
+// ——— Planner organisation dot offert avec une réservation ———
+// Dès que le nzonzi accepte : le planner organisation dot (fiançailles + dot), sans paiement, une seule fois par famille (adresse email) et par réservation.
 // S'il est déjà ouvert à cette adresse (acheté ou offert), il n'est pas donné une deuxième fois. Si la réservation est annulée, la famille le garde.
 // Le planner couple reste payant.
 export async function planGiftDue(env, reference, familyEmail) {
@@ -216,7 +216,7 @@ export async function planGiftDue(env, reference, familyEmail) {
   return !await env.DB.prepare("SELECT 1 FROM planners WHERE booking_ref = ? OR (email = ? AND kind = 'homme' AND status = 'active' AND (gift = 1 OR livemode = ?))").bind(reference, planEmail(familyEmail), payLivemode(env)).first();
 }
 // Phrase ajoutée à l'email « … a accepté votre demande » ; le lien part dans un email à part, à garder.
-export const PLAN_GIFT_LINE = 'En réservant sur Mon Nzonzi, vous recevez gratuitement notre planner homme, pour préparer les fiançailles et la dot. Son lien arrive dans un autre email.';
+export const PLAN_GIFT_LINE = 'En réservant sur Mon Nzonzi, vous recevez gratuitement notre planner organisation dot, pour préparer les fiançailles et la dot. Son lien arrive dans un autre email.';
 // bookings : les réservations de la demande (une, ou deux pour fiançailles + dot). Leurs dates sont déjà écrites dans le planner.
 export async function planBookingGift(env, bookings, origin = SITE_ORIGIN) {
   const [booking] = bookings;
@@ -391,7 +391,7 @@ function planShop(request, env, { error = '', lostError = '', email = '', offer 
   const lang = chosenLanguage(request) || 'fr', media = (name, type) => `/medias/boutique/${name}-${lang}.${type}`;
   const shot = (name, alt, loading = 'lazy') => `<img src="${media(name, 'webp')}" alt="${alt}" width="663" height="1190" loading="${loading}" decoding="async">`;
   const views = [
-    ['homme', 'Le planner homme <strong>en action</strong>', 'La famille vous remet sa liste. Vous la suivez jusqu’au jour de la dot, sans rien oublier et sans vous perdre dans les messages.', 'Vidéo : le planner homme', '/boutique/essai', [
+    ['homme', 'Le planner organisation dot <strong>en action</strong>', 'La famille vous remet sa liste. Vous la suivez jusqu’au jour de la dot, sans rien oublier et sans vous perdre dans les messages.', 'Vidéo : le planner organisation dot', '/boutique/essai', [
       ['liste', 'Vous savez ce qui est prêt et ce qui reste à acheter.'], ['fiche', 'Chaque article a sa taille, son prix et la personne qui s’en charge.'],
       ['taches', 'Les tâches se placent toutes seules, avec leurs dates.'], ['budget', 'Vous voyez ce que la dot coûte et ce que la famille apporte.']]],
     ['couple', 'Le planner couple <strong>en action</strong>', 'La mairie, l’église, la salle, le traiteur, les invités : tout est au même endroit, et vous le remplissez à deux.', 'Vidéo : le planner couple', '/boutique/essai/couple', [
@@ -424,7 +424,7 @@ function planShop(request, env, { error = '', lostError = '', email = '', offer 
   <div class="shell">${views.map(([key, title, text, label, demo, shots], i) => `<section class="shop-view ${key}" ${i ? '' : 'id="videos" '}aria-labelledby="vue-${key}"><div class="shop-film"><div class="shop-phone"><video controls playsinline preload="none" poster="${media(key + '-affiche', 'webp')}" width="720" height="1280" aria-label="${label}"><source src="${media(key, 'mp4')}" type="video/mp4"></video><button type="button" class="shop-play" aria-label="Lancer la vidéo" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5l12 7-12 7z" fill="#fff"/></svg></button></div>
   <div><h2 id="vue-${key}">${title}</h2><p class="lead">${text}</p><div class="shop-actions"><a class="btn" href="${buy(key)}">Acheter</a><a class="btn secondary" href="${demoLink(demo)}">Essayer gratuitement</a></div><p class="muted">Vidéo de 35 secondes, sans son. Exemple avec une famille fictive.</p></div></div>
   <ul class="shop-shots" tabindex="0" aria-label="Captures d’écran">${shots.map(([name, line]) => `<li><div class="shop-phone">${shot(key + '-' + name, '')}</div><p>${line}</p></li>`).join('')}</ul></section>`).join('')}
-  <section id="planners" aria-labelledby="shop-planners"><h2 id="shop-planners">Choisissez <strong>votre planner</strong></h2>${gift ? `<div class="shop-both shop-free"><div><h3>Planner homme offert avec votre nzonzi</h3><p>Réservez votre nzonzi sur Mon Nzonzi : dès qu’il accepte votre demande, vous recevez le planner homme par email, sans rien payer.</p></div><a class="btn" href="/nzonzi">Voir les nzonzi</a></div>` : ''}<div class="shop-two">${products.map(([key, text, demo, inside]) => `<article class="shop-box ${key}"><h3>${PLAN_OFFERS[key].name}</h3><p>${text}</p><p class="shop-price"><strong>${planPrice(key)}</strong><span>en une fois</span></p><ul>${inside.map(line => `<li>${line}</li>`).join('')}</ul><div class="shop-actions"><a class="btn" href="${buy(key)}">Acheter</a><a class="btn secondary" href="${demoLink(demo)}">Essayer gratuitement</a></div></article>`).join('')}</div>
+  <section id="planners" aria-labelledby="shop-planners"><h2 id="shop-planners">Choisissez <strong>votre planner</strong></h2>${gift ? `<div class="shop-both shop-free"><div><h3>Planner organisation dot offert avec votre nzonzi</h3><p>Réservez votre nzonzi sur Mon Nzonzi : dès qu’il accepte votre demande, vous recevez le planner organisation dot par email, sans rien payer.</p></div><a class="btn" href="/nzonzi">Voir les nzonzi</a></div>` : ''}<div class="shop-two">${products.map(([key, text, demo, inside]) => `<article class="shop-box ${key}"><h3>${PLAN_OFFERS[key].name}</h3><p>${text}</p><p class="shop-price"><strong>${planPrice(key)}</strong><span>en une fois</span></p><ul>${inside.map(line => `<li>${line}</li>`).join('')}</ul><div class="shop-actions"><a class="btn" href="${buy(key)}">Acheter</a><a class="btn secondary" href="${demoLink(demo)}">Essayer gratuitement</a></div></article>`).join('')}</div>
   <div class="shop-both"><div><h3>Les deux planners</h3><p>Chacun garde son propre lien : la liste de la dot reste entre vous et votre famille.</p></div><p class="shop-price"><strong>${planPrice('deux')}</strong><span>au lieu de ${planShort(planOfferCents('homme', currency) + planOfferCents('couple', currency), currency)}</span></p><a class="btn" href="${buy('deux')}">Acheter les deux</a></div>
   ${pounds || planHomeCurrency(request) === 'gbp' || lang === 'en' ? `<p class="shop-money"><span>${pounds ? 'Prix en livres sterling.' : 'Prix en euros.'}</span> <a href="/boutique?devise=${pounds ? 'eur' : 'gbp'}#planners">${pounds ? 'Voir les prix en euros' : 'Voir les prix en livres'}</a></p>` : ''}</section>
   <section class="shop-buy" id="acheter" aria-labelledby="shop-buy"><div class="shop-box"><h2 id="shop-buy">Acheter</h2>
@@ -433,7 +433,7 @@ function planShop(request, env, { error = '', lostError = '', email = '', offer 
   <label class="field" for="shop-email"><span>Votre email, pour recevoir votre lien</span><input id="shop-email" name="email" type="email" autocomplete="email" required maxlength="200" placeholder="vous@exemple.fr" value="${escapeHtml(email)}"></label>
   <label class="shop-trap" aria-hidden="true">Site<input name="site" tabindex="-1" autocomplete="off"></label>
   <label class="check" for="shop-ok"><input type="checkbox" id="shop-ok" name="accord" value="oui" required><span>Je veux y accéder tout de suite et je renonce à mon droit de rétractation de 14 jours. J’accepte les <a href="/cgu#planner">conditions de vente</a>.</span></label>
-  ${gift ? '<p class="muted">Vous réservez un nzonzi sur Mon Nzonzi ? Ne payez pas le planner homme : il vous est offert.</p>' : ''}<button class="btn" type="submit">Commander et payer</button>
+  ${gift ? '<p class="muted">Vous réservez un nzonzi sur Mon Nzonzi ? Ne payez pas le planner organisation dot : il vous est offert.</p>' : ''}<button class="btn" type="submit">Commander et payer</button>
   <p class="muted">Paiement par carte sur la page sécurisée de Stripe. Mon Nzonzi ne voit jamais votre numéro de carte.</p></form>` : '<p>Le paiement est momentanément indisponible. Revenez un peu plus tard.</p>'}
   <form class="shop-lost" id="lien" method="post" action="/boutique/lien"><h3>Vous avez déjà un planner ?</h3>${lostError ? `<p class="shop-error" role="alert">${lostError}</p>` : ''}<label class="field" for="lost-email"><span>Votre email d’achat</span><input id="lost-email" name="email" type="email" autocomplete="email" required maxlength="200"></label><button class="btn secondary" type="submit">Recevoir mon lien</button></form></div>
   <div><h2>Comment <strong>ça marche</strong></h2><ol class="shop-steps">${steps.map(([t, p]) => `<li><h3>${t}</h3><p>${p}</p></li>`).join('')}</ol></div></section>
@@ -461,7 +461,7 @@ export function shopTeaser(request, env) {
   <div><p class="kicker">Boutique</p><h2 id="shop-teaser-title">Préparez votre mariage <strong>sans rien oublier</strong></h2>
   <p>Deux planners en ligne pensés pour les mariages congolais : un pour la dot, un pour la mairie, l’église et la soirée.</p>
   <ul>${offers.map(([key, text]) => `<li><div><h3>${PLAN_OFFERS[key].name}</h3><p>${text}</p></div><strong>${planShort(planOfferCents(key, currency), currency)}</strong></li>`).join('')}</ul>
-  ${plannerGift(env) ? '<p class="shop-teaser-gift"><strong>Planner homme offert</strong> si vous réservez votre nzonzi sur Mon Nzonzi.</p>' : ''}<div class="shop-teaser-actions"><a class="btn" href="/boutique">Découvrir la boutique</a><a class="btn secondary" href="/boutique#videos">Voir les vidéos</a></div></div>
+  ${plannerGift(env) ? '<p class="shop-teaser-gift"><strong>Planner organisation dot offert</strong> si vous réservez votre nzonzi sur Mon Nzonzi.</p>' : ''}<div class="shop-teaser-actions"><a class="btn" href="/boutique">Découvrir la boutique</a><a class="btn secondary" href="/boutique#videos">Voir les vidéos</a></div></div>
   <div class="shop-teaser-phones" aria-hidden="true">${['homme', 'couple'].map(key => `<img src="/medias/boutique/${key}-accueil-${lang}.webp" alt="" width="663" height="1190" loading="lazy" decoding="async">`).join('')}</div>
 </div></div></section>
 `;
@@ -473,11 +473,11 @@ export function blogPlanner(request, env, key) {
   const [title, text, image, main, second] = {
     homme: ['Toute votre dot dans une seule liste', 'Les articles courants sont déjà écrits, côté papa et côté maman. Vous suivez les achats, les tailles, les cotisations et les tâches, avec des rappels par email.', 'homme-liste', ['/boutique/essai', 'Essayer gratuitement'], ['/boutique#vue-homme', 'Voir le planner']],
     couple: ['Vos prestataires, vos invités et votre jour J au même endroit', 'Une fiche par prestataire avec ses devis et ses contrats, les paiements à venir, les invités par famille et le déroulé heure par heure. À remplir à deux.', 'couple-prestataires', ['/boutique/essai/couple', 'Essayer gratuitement'], ['/boutique#vue-couple', 'Voir le planner']],
-    deux: ['Prêts à vous lancer ?', 'Le planner homme pour les fiançailles et la dot, le planner couple pour la mairie, l’église et la soirée. Les deux ensemble coûtent moins cher.', '', ['/boutique?planner=deux#acheter', 'Prendre les deux planners'], ['/boutique', 'Découvrir la boutique']],
+    deux: ['Prêts à vous lancer ?', 'Le planner organisation dot pour les fiançailles et la dot, le planner couple pour la mairie, l’église et la soirée. Les deux ensemble coûtent moins cher.', '', ['/boutique?planner=deux#acheter', 'Prendre les deux planners'], ['/boutique', 'Découvrir la boutique']],
   }[key];
   return `<aside class="blog-planner${image ? '' : ' wide'}" aria-label="${PLAN_OFFERS[key].name}"><div><p class="kicker">${PLAN_OFFERS[key].name}</p><h3>${title}</h3><p>${text}</p>
   <p class="blog-planner-price"><strong>${planShort(planOfferCents(key, currency), currency)}</strong><span>Paiement unique, sans abonnement</span></p>
-  ${key === 'homme' && plannerGift(env) ? '<p class="blog-planner-gift"><strong>Planner homme offert</strong> si vous réservez votre nzonzi sur Mon Nzonzi.</p>' : ''}<div class="shop-teaser-actions"><a class="btn" href="${main[0]}">${main[1]}</a><a class="btn secondary" href="${second[0]}">${second[1]}</a></div></div>
+  ${key === 'homme' && plannerGift(env) ? '<p class="blog-planner-gift"><strong>Planner organisation dot offert</strong> si vous réservez votre nzonzi sur Mon Nzonzi.</p>' : ''}<div class="shop-teaser-actions"><a class="btn" href="${main[0]}">${main[1]}</a><a class="btn secondary" href="${second[0]}">${second[1]}</a></div></div>
   ${image ? `<img src="/medias/boutique/${image}-${lang}.webp" alt="" width="663" height="1190" loading="lazy" decoding="async">` : ''}</aside>`;
 }
 
@@ -792,7 +792,7 @@ export function adminPlannerSection() {
   return `<section aria-labelledby="planner-title" class="admin-first"><h2 id="planner-title">Planners</h2>
   <p id="planner-mode" class="muted" role="status">Chargement…</p>
   <div class="kpi-group"><div id="planner-kpis" class="kpi-row"></div></div>
-  <form id="planner-gift" class="admin-actions" style="align-items:end;margin:18px 0"><label class="field" style="flex:1 1 240px;max-width:360px"><span>Offrir un planner (pour essayer, ou pour un nzonzi qui relit)</span><input type="email" name="email" required maxlength="200" placeholder="email@exemple.fr" style="width:100%"></label><label class="field" style="flex:0 1 200px"><span>Lequel</span><select name="kind" style="width:100%"><option value="homme">Planner homme</option><option value="couple">Planner couple</option></select></label><label class="field" style="flex:0 1 200px"><span>Langue</span><select name="lang" style="width:100%"><option value="fr">Français</option><option value="en">Anglais (en livres)</option><option value="de">Allemand</option><option value="nl">Néerlandais</option></select></label><button class="btn" type="submit">Envoyer le lien</button></form>
+  <form id="planner-gift" class="admin-actions" style="align-items:end;margin:18px 0"><label class="field" style="flex:1 1 240px;max-width:360px"><span>Offrir un planner (pour essayer, ou pour un nzonzi qui relit)</span><input type="email" name="email" required maxlength="200" placeholder="email@exemple.fr" style="width:100%"></label><label class="field" style="flex:0 1 200px"><span>Lequel</span><select name="kind" style="width:100%"><option value="homme">Planner organisation dot</option><option value="couple">Planner couple</option></select></label><label class="field" style="flex:0 1 200px"><span>Langue</span><select name="lang" style="width:100%"><option value="fr">Français</option><option value="en">Anglais (en livres)</option><option value="de">Allemand</option><option value="nl">Néerlandais</option></select></label><button class="btn" type="submit">Envoyer le lien</button></form>
   <div id="list-planners" class="admin-list"></div></section>
   <script>
   (() => {

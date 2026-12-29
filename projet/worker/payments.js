@@ -502,7 +502,7 @@ export async function partnerPaymentsApi(request, env, url, ctx, userId, email) 
       // Paiement déjà ouvert : le lien est dans l'email d'acceptation, pas besoin de l'email « payable ».
       if (payWindowOpen(b.ceremony_date)) await env.DB.prepare('UPDATE bookings SET pay_mail_at = ? WHERE id = ?').bind(now, b.id).run();
     }
-    // Planner homme offert avec la réservation : un souci ici ne bloque jamais l'acceptation (la tâche quotidienne réessaie).
+    // Planner organisation dot offert avec la réservation : un souci ici ne bloque jamais l'acceptation (la tâche quotidienne réessaie).
     const gift = await planGiftDue(env, reference, req.family_email).catch(() => false) ? PLAN_GIFT_LINE : '';
     const sent = await sendMail(env, payFamilyMail(bookings[0], 'accepted', url.origin, bookings[1], gift));
     if (gift) await payLater(ctx, planBookingGift(env, bookings, url.origin).catch(err => console.error('Planner offert :', err?.message || err)));

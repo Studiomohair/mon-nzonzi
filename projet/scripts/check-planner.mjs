@@ -62,7 +62,7 @@ assert.match(html, />3,99\s€/); assert.match(html, />4,99\s€/); assert.match
 // Accueil : bouton à côté de « Se connecter », encart avec les prix, lien en bas de page ; les autres pages ont le bouton sans l'encart.
 html = await (await get('/')).text();
 assert.match(html, /nav-shop" href="\/boutique">Boutique<\/a><details class="nav-login">/); assert.match(html, /<a href="\/boutique">Boutique<\/a><a href="\/blog">/);
-assert.match(html, /<section class="shop-teaser"[\s\S]*Planner homme[\s\S]*>3,99\s€<[\s\S]*Planner couple[\s\S]*>4,99\s€<[\s\S]*Découvrir la boutique/);
+assert.match(html, /<section class="shop-teaser"[\s\S]*Planner organisation dot[\s\S]*>3,99\s€<[\s\S]*Planner couple[\s\S]*>4,99\s€<[\s\S]*Découvrir la boutique/);
 html = await (await get('/blog')).text();
 assert.match(html, /nav-shop"/); assert.doesNotMatch(html, /<section class="shop-teaser"/);
 for (const lang of ['en', 'de', 'nl']) {
@@ -140,7 +140,7 @@ db.prepare('UPDATE planners SET paid_at = ? WHERE id = ?').run(planner.paid_at, 
 // Retour sur le site avant le webhook : la session est vérifiée auprès de Stripe.
 await order('retour@example.test', env, { ip: 2 });
 sessions.get('cs_test_000002').payment_status = 'paid';
-assert.match(await (await get('/boutique/merci?session=cs_test_000002')).text(), /Ouvrir mon planner homme/);
+assert.match(await (await get('/boutique/merci?session=cs_test_000002')).text(), /Ouvrir mon planner organisation dot/);
 assert.equal(row("email = 'retour@example.test'").status, 'active');
 { // Achat compté par Pinterest : cadre à part, vente réelle seulement, jamais la session, l'email ni le lien du planner.
   const pin = { ...env, PINTEREST_TAG_ID: '2612345678901' }, thanks = '/boutique/merci?session=cs_test_000002';
@@ -310,7 +310,7 @@ assert.deepEqual([contract.i, contract.k, contract.n, contract.s, contract.x], [
 r = await get(duo + '/fichiers/' + contract.id);
 assert.deepEqual(new Uint8Array(await r.arrayBuffer()), pdf, 'le fichier rendu est identique');
 assert.equal(r.headers.get('Content-Type'), 'application/pdf'); assert.equal(r.headers.get('X-Content-Type-Options'), 'nosniff'); assert.match(r.headers.get('Cache-Control'), /no-store/); assert.match(r.headers.get('X-Robots-Tag'), /noindex/);
-// Refus : autre origine, page déguisée en PDF, trop lourd, type ou prestataire inconnu, planner homme.
+// Refus : autre origine, page déguisée en PDF, trop lourd, type ou prestataire inconnu, planner organisation dot.
 assert.equal((await upload(duo, 'pro-1', pdf, { from: 'https://pirate.example' })).status, 403);
 assert.equal((await upload(duo, 'pro-1', new TextEncoder().encode('<script>x</script>'))).status, 415);
 assert.equal((await upload(duo, 'pro-1', new Uint8Array(10 * 1024 * 1024 + 1))).status, 413);
@@ -415,13 +415,13 @@ assert.equal(sent.length, 2);
   db.prepare("UPDATE planners SET reminded_at = NULL WHERE email = 'rappel@example.test'").run();
   assert.deepEqual((await (await post('/planner/' + link.token + '/api', { ops: [{ op: 'remind', on: false, to: '' }] })).json()).refused, []);
   sent.length = 0; await cron(at(53)); assert.equal(mine().length, 0, 'rappels arrêtés');
-  // Langue du planner et planner homme : pas de deuxième adresse, articles de la dot restants.
+  // Langue du planner et planner organisation dot : pas de deuxième adresse, articles de la dot restants.
   await post('/api/admin/boutique', { action: 'offrir', email: 'rappel@example.test', kind: 'homme' }, admin);
   const groom = db.prepare("SELECT id, token FROM planners WHERE email = 'rappel@example.test' AND kind = 'homme'").get();
   db.prepare("UPDATE planners SET lang = 'de' WHERE id = ?").run(groom.id);
   r = await (await post('/planner/' + groom.token + '/api', { ops: [{ op: 'remind', on: true, to: 'moitie@example.test' }, { op: 'dates', dates: { fian: '', dot: plus(20) }, names: '' }, { op: 'save', id: 'dot-1', l: 'dot', d: { n: 'Pagne', g: 'pp', q: '', z: '', w: '', e: 0, p: 0, s: 'todo', x: false, m: false } }] })).json();
   assert.deepEqual(r.refused, ['remind']);
-  sent.length = 0; await cron(at(13)); assert.match(mine()[0].subject, /in 7 Tagen/); assert.match(mine()[0].textContent, /Guten Tag[\s\S]*Brautpreis: 1[\s\S]*Meinen Bräutigam-Planer öffnen/); assert.doesNotMatch(mine()[0].textContent, /avant le|Vous recevez|jours/);
+  sent.length = 0; await cron(at(13)); assert.match(mine()[0].subject, /in 7 Tagen/); assert.match(mine()[0].textContent, /Guten Tag[\s\S]*Brautpreis: 1[\s\S]*Meinen Brautpreis-Planer öffnen/); assert.doesNotMatch(mine()[0].textContent, /avant le|Vous recevez|jours/);
 }
 
 // ——— Livres sterling au Royaume-Uni ———
@@ -478,7 +478,7 @@ assert.equal(sent.length, 2);
 const phrases = new Set([...Object.values(content.planGroups), ...content.planModel.flatMap(m => [m.n, m.q]), ...content.planTasks.map(x => x[2]), ...content.planGuidePhrases(content.planGuide), ...content.planGuidePhrases(content.planCoupleGuide), ...content.planCoupleTasks.map(x => x.n), ...content.planTrades, ...Object.values(content.planMoments), ...content.planRun.flatMap(x => [x.n, x.w])]);
 content.planDemoItems(text => { phrases.add(text); return text; });
 content.planCoupleDemo(text => { phrases.add(text); return text; }, () => '');
-for (const w of ['Planner homme', 'Planner couple', 'Les deux planners']) phrases.add(w); // nom du produit sur la page de paiement Stripe
+for (const w of ['Planner organisation dot', 'Planner couple', 'Les deux planners']) phrases.add(w); // nom du produit sur la page de paiement Stripe
 for (const file of ['planner-client.js', 'planner.js']) {
   const source = readFileSync(new URL('../worker/' + file, import.meta.url), 'utf8');
   for (const m of source.matchAll(/(?<![\w.])(?:t|tr|table)\('((?:[^'\\]|\\.)*)'/g)) phrases.add(m[1]);
