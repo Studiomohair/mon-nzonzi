@@ -473,12 +473,34 @@ function familyProfilePage(account, todo, state = {}) {
   </div>`);
 }
 
+// Messages : une ligne par échange avec un nzonzi (onglet « Messages » du téléphone, worker/mobile.js).
+async function familyTalks(env, requests) {
+  const talks = [];
+  for (const r of requests.filter(r => r.talk_token)) {
+    const last = await env.DB.prepare('SELECT sender, body, created_at FROM messages WHERE reference = ? ORDER BY created_at DESC LIMIT 1').bind(r.reference).first().catch(() => null);
+    talks.push({ name: nzName(r), token: r.talk_token, mine: !last || last.sender === 'family', text: last?.body || 'Demande envoyée', at: last?.created_at || r.created_at });
+  }
+  return talks.sort((a, b) => b.at.localeCompare(a.at));
+}
+function familyMessagesPage(talks, todo) {
+  const shortDate = at => new Date(at).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', timeZone: 'Europe/Paris' });
+  return familySpacePage('Mes messages', `<div class="space-head">
+    <p class="kicker">Espace famille</p>
+    <h1>Mes <strong>messages</strong></h1>
+    <p class="lead">Vos échanges avec les nzonzi que vous avez contactés.</p>
+  </div>
+  ${familyTabs('messages', todo)}
+  ${talks.length
+    ? `<ul class="talk-list">${talks.map(t => `<li><a href="/echange/${escapeHtml(t.token)}"><span class="initials" aria-hidden="true">${escapeHtml(familyInitials(t.name))}</span><strong>${escapeHtml(t.name)}</strong><time datetime="${escapeHtml(t.at)}">${escapeHtml(shortDate(t.at))}</time><span class="last">${t.mine ? '<span>Vous :</span> ' : ''}<span>${escapeHtml(t.text)}</span></span></a></li>`).join('')}</ul>`
+    : `<section class="panel famille-box"><p>Aucun message pour le moment. Vos échanges apparaissent ici dès que vous contactez un nzonzi.</p><p><a class="btn" href="/nzonzi">Trouver un nzonzi ${icon('arrow')}</a></p></section>`}`);
+}
+
 // ——— Routes /famille… ———
 export async function familyRoute(request, env, pathname, ctx) {
   const url = new URL(request.url);
   const isRead = request.method === 'GET' || request.method === 'HEAD';
   if (!isRead && request.method !== 'POST') return new Response(null, { status: 405, headers: familyHeaders() });
-  const routes = ['/famille', '/famille/profil', '/famille/preparation', '/famille/preparation/rendez-vous', '/famille/inscription', '/famille/connexion', '/famille/code', '/famille/mot-de-passe-oublie', '/famille/nouveau-mot-de-passe', '/famille/deconnexion'];
+  const routes = ['/famille', '/famille/profil', '/famille/messages', '/famille/preparation', '/famille/preparation/rendez-vous', '/famille/inscription', '/famille/connexion', '/famille/code', '/famille/mot-de-passe-oublie', '/famille/nouveau-mot-de-passe', '/famille/deconnexion'];
   const path = pathname.length > 8 && pathname.endsWith('/') ? pathname.slice(0, -1) : pathname;
   if (!routes.includes(path)) return familyResponse(familyPage('Page introuvable', '<h1>Page introuvable</h1><p><a class="link" href="/famille">Mon espace famille</a></p>'), 404);
   if (!env.DB || !mailEnabled(env)) return familyResponse(familyPage('Espace famille', '<h1>Espace famille</h1><p>L’espace famille ouvre très bientôt.</p>'), 503);
@@ -527,6 +549,12 @@ export async function familyRoute(request, env, pathname, ctx) {
       return view(meeting ? rdvMain(plan, { fresh: url.searchParams.get('nouveau') === '1' }, feedback(notice)) : prepMain(plans, plan));
     };
     if (path.startsWith('/famille/preparation')) return await preparationRoute();
+    if (path === '/famille/messages') {
+      if (!account) return redirect(withNext('/famille/connexion', path));
+      if (!isRead) return new Response(null, { status: 405, headers: familyHeaders() });
+      const requests = await familyRequests(env, account.email);
+      return show(familyMessagesPage(await familyTalks(env, requests), requests.filter(familyTodo).length));
+    }
     if (path === '/famille' || path === '/famille/profil') {
       if (!account) return redirect(path === '/famille' ? '/famille/connexion' : withNext('/famille/connexion', path));
       const requests = await familyRequests(env, account.email);

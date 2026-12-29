@@ -2,6 +2,7 @@ import { blogArticles } from './blog.js';
 import { familyLoginPath, familySession } from './family.js';
 import { languageSwitch, chosenLanguage, translateMail } from './i18n.js';
 import { sendPush } from './push.js';
+import { APP_NAV, mobileCss } from './mobile.js';
 
 // Adresse publique (liens canoniques, sitemap, données structurées).
 const SITE_ORIGIN = 'https://mon-nzonzi.fr';
@@ -97,6 +98,16 @@ export function ceremonyDates(row, format = d => formatDate.format(new Date(d + 
 }
 const safeId = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
 const glyphs = {
+  home: '<path d="M4 11 12 4l8 7v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z"/>',
+  list: '<path d="m4 7 1.5 1.5L8 6M4 14l1.5 1.5L8 13M12 7h8M12 14h8M12 20h8"/>',
+  inbox: '<path d="M4 13 6.5 5h11L20 13v6H4zM4 13h5l1 2.5h4l1-2.5h5"/>',
+  user: '<circle cx="12" cy="8" r="4"/><path d="M4.5 20c1-4 4-5.5 7.5-5.5s6.5 1.5 7.5 5.5"/>',
+  bell: '<path d="M6 16v-5a6 6 0 0 1 12 0v5l1.5 2h-15zM10 21h4"/>',
+  help: '<circle cx="12" cy="12" r="8.5"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 16.8v.1"/>',
+  out: '<path d="M10 4H5v16h5M14 8l4 4-4 4M18 12H9"/>',
+  next: '<path d="m9 5 7 7-7 7"/>',
+  share: '<path d="M12 15V4M8 7.5 12 4l4 3.5M5 12v7a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-7"/>',
+  filter: '<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>',
   eye: '<path d="M2.5 12s3.5-6.5 9.5-6.5 9.5 6.5 9.5 6.5-3.5 6.5-9.5 6.5S2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="2.8"/>',
   arrow: '<path d="M4 12h15m-6-6 6 6-6 6"/>',
   back: '<path d="M20 12H5m6-6-6 6 6 6"/>',
@@ -338,6 +349,7 @@ footer .brand-logo{width:180px}
 @media(max-width:720px){.brand-logo{width:168px}footer .brand-logo{width:160px}}
 `;
 
+// mobileCss (mobile.js) : version téléphone façon application, ajoutée après toutes les règles.
 const catalogCss = siteTheme + motionCss + `
 *{box-sizing:border-box}
 html{scroll-padding-top:24px;-webkit-text-size-adjust:100%}
@@ -859,7 +871,7 @@ legend span{display:grid;place-items:center;width:34px;height:34px;border-radius
 }
 @media(max-width:480px){.venue-row{grid-template-columns:1fr}}
 @media(max-width:375px){.site-header .nav-links{gap:6px}.site-header .nav-links .btn{padding:8px 10px;font-size:13px}.two-fields{grid-template-columns:1fr}.hero h1{font-size:38px}}
-`;
+` + mobileCss;
 
 // options.space : navigation de l'espace nzonzi.
 // options.seo : { path, description, fullTitle, type, jsonLd } pour les pages publiques.
@@ -919,7 +931,7 @@ function layout(title, main, options = {}) {
 <html lang="fr">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="${SEARCH_INDEXING && seo ? 'index,follow' : 'noindex,nofollow'}">
 <meta name="theme-color" content="#382D20">
 <title>${escapeHtml(fullTitle)}</title>
@@ -944,6 +956,7 @@ ${languageSwitch}
 ${main}
 <footer><div class="shell"><a class="brand" href="/" aria-label="Mon Nzonzi, accueil">${brandLogo(true)}</a><span>Une parole qui rassemble.</span><span class="footer-links"><a class="social" href="https://www.instagram.com/monnzonzi/" target="_blank" rel="noopener" aria-label="Mon Nzonzi sur Instagram">${icon('instagram')}<span>@monnzonzi</span></a>${closed ? '' : '<a href="/nzonzi">Les nzonzi</a><a href="/a-propos">À propos</a><a href="/faq">FAQ</a>'}<a href="/blog">Blog</a><a href="/famille">Espace famille</a><a href="/partenaire">Espace nzonzi</a><a class="footer-contact" href="/contact">Contactez-nous</a></span>
 <nav class="legal-links" aria-label="Informations légales"><a href="/mentions-legales">Mentions légales</a><a href="/confidentialite">Confidentialité</a><a href="/cgu">Conditions d’utilisation</a></nav></div></footer>
+${space === 'admin' || closed ? '' : APP_NAV}
 ${PWA_REGISTER}
 </body></html>`;
 }
@@ -974,6 +987,15 @@ function card(profile, query) {
     <span class="more" aria-hidden="true">Voir le profil ${icon('arrow')}</span></div></div>
   </article>`;
 }
+// Téléphone : langues les plus parlées par les nzonzi inscrits, à toucher au lieu d'écrire (mobile.js).
+function quickSearches({ q, region, ethnie }, profiles, home) {
+  const count = new Map();
+  for (const profile of profiles) for (const language of profile.languages) if (normalize(language) !== 'francais') count.set(language, (count.get(language) || 0) + 1);
+  const languages = [...count].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([language]) => language);
+  if (languages.length < 2) return '';
+  const link = (label, value) => `<a href="${home ? '/' : '/nzonzi'}${value ? '?q=' + encodeURIComponent(value) : ''}${home ? '#nzonzi' : ''}"${normalize(q) === normalize(value) && !region && !ethnie ? ' aria-current="true"' : ''}>${escapeHtml(label)}</a>`;
+  return `<nav class="quick m-only" aria-label="Recherche par langue">${link('Tous', '')}${languages.map(language => link(language, language)).join('')}</nav>`;
+}
 // Annuaire : recherche et cartes, affichés sur l'accueil et sur sa propre page /nzonzi (home = false).
 function directorySection(filters, regions, profiles, country = '', home = true) {
   const base = home ? '/#nzonzi' : '/nzonzi';
@@ -1003,12 +1025,14 @@ function directorySection(filters, regions, profiles, country = '', home = true)
       : '<div class="panel empty"><h3>Aucun profil pour ces critères</h3><p>Essayez une autre ville, une autre langue ou une autre région.</p><a class="btn secondary" href="' + base + '">Voir tous les nzonzi</a></div>';
   return `<section class="directory" id="nzonzi" aria-labelledby="directory-title"><div class="shell">
   <div class="section-heading"><p class="kicker">L’annuaire</p>${home ? '<h2 id="directory-title">Les <strong>nzonzi</strong></h2>' : '<h1 id="directory-title">Les <strong>nzonzi</strong></h1>'}<p>Chaque profil est vérifié par notre équipe avant d’être publié.</p></div>
-  <form class="filters" role="search" action="${base}" method="get" aria-label="Rechercher un nzonzi">
-    <label class="field">Recherche<span class="searchbox">${icon('search')}<input name="q" type="search" maxlength="100" placeholder="Nom, ville ou langue" value="${escapeHtml(q)}"></span></label>
-    <label class="field">Pays ou région<select name="region"><option value="">Tous</option>${regionOptions(region, true, country)}</select></label>
-    <label class="field">Ethnie<select name="ethnie"><option value="">Toutes</option>${options(ethnies, ethnie)}</select></label>
-    <button type="submit" class="btn">Rechercher</button>
+  <form class="filters${region || ethnie ? ' open' : ''}" role="search" action="${base}" method="get" aria-label="Rechercher un nzonzi">
+    <label class="field search-field">Recherche<span class="searchbox">${icon('search')}<input name="q" type="search" maxlength="100" placeholder="Nom, ville ou langue" value="${escapeHtml(q)}"></span></label>
+    <button type="button" class="filter-toggle m-only" aria-label="Filtrer par région ou ethnie" aria-expanded="${Boolean(region || ethnie)}" onclick="this.setAttribute('aria-expanded',this.form.classList.toggle('open'))">${icon('filter')}</button>
+    <label class="field more-filter">Pays ou région<select name="region"><option value="">Tous</option>${regionOptions(region, true, country)}</select></label>
+    <label class="field more-filter">Ethnie<select name="ethnie"><option value="">Toutes</option>${options(ethnies, ethnie)}</select></label>
+    <button type="submit" class="btn more-filter">Rechercher</button>
   </form>
+  ${quickSearches(filters, profiles, home)}
   <div class="result-bar" role="status"><span>${filtered.length} profil${filtered.length === 1 ? '' : 's'} ${filtered.length === 1 ? 'trouvé' : 'trouvés'}</span>${query ? '<a class="link" href="' + base + '">Effacer les filtres</a>' : ''}</div>
   ${results}
 </div></section>`;
@@ -1325,7 +1349,7 @@ function contactForm(profile, url, state) {
   const name = values.name ?? family?.name ?? '';
   const phone = values.phone ?? family?.phone ?? '';
   return `${state.error ? `<div class="feedback error" role="alert">${escapeHtml(state.error)}</div>` : ''}
-        <form method="post" action="${url}#contact">
+        <form method="post" action="${url}#contact"${state.error || state.welcome ? ' data-reprise' : ''}>
           <h2 id="contact-title">Contacter ${firstName}</h2>
           <p class="muted">${state.masked ? `Votre demande est transmise à ${firstName}, qui vous répond sur Mon Nzonzi.` : `Votre message est envoyé par email à ${firstName}, qui vous répond directement.`}</p>
           ${family ? `<p class="family-who">Connecté·e avec <strong>${escapeHtml(family.email)}</strong> · <a class="link" href="/famille">Mon espace famille</a></p>${state.welcome ? `<div class="feedback" role="status">Votre compte est prêt. Vérifiez votre demande, cochez la case, puis cliquez sur « Envoyer ».</div>` : ''}` : `<p class="family-who">Pour envoyer votre demande, un <strong>compte famille</strong> gratuit est demandé. Vous y suivez ensuite vos demandes et votre réservation. <a class="link" href="/famille/connexion?suite=${encodeURIComponent('/nzonzi/' + profile.slug)}">J’ai déjà un compte</a></p>`}
@@ -1352,6 +1376,8 @@ function contactForm(profile, url, state) {
           ${state.masked ? `<p class="muted">Pour votre sécurité, votre email et votre téléphone ne sont transmis à ${firstName} qu’après la réservation (paiement sur Mon Nzonzi). Inutile de les écrire dans le message.</p>` : ''}
           <label class="check"><input type="checkbox" name="accord" value="oui" required${values.consent ? ' checked' : ''}><span>J’accepte que mes coordonnées et mon message soient transmis à ${firstName} et à l’équipe Mon Nzonzi. <a href="/confidentialite" target="_blank">En savoir plus</a></span></label>
           <button class="btn" type="submit">${family ? 'Envoyer' : 'Créer mon compte et continuer'} ${icon('arrow')}</button>
+          <div class="form-steps">${['Quelle cérémonie ?', 'Quand et où ?', `Votre message à ${firstName}`].map((title, i) => `<div class="step-head"><p class="step-count">Étape ${i + 1} sur 3</p><div class="step-bar" aria-hidden="true"><i style="width:${[33, 66, 100][i]}%"></i></div><h3 tabindex="-1">${title}</h3></div>`).join('')}
+            <div class="step-nav"><button type="button" class="btn secondary" data-avant>Retour</button><button type="button" class="btn" data-suite>Continuer</button></div></div>
         </form>
         <script>
         (() => {
@@ -1384,6 +1410,24 @@ function contactForm(profile, url, state) {
           sync(); syncDates();
           const save = () => { try { localStorage.setItem(key, JSON.stringify({ ...Object.fromEntries(names.map(n => [n, form.elements.namedItem(n)?.value || ''])), ceremonie: (kinds.find(k => k.checked) || {}).value || '' })); } catch {} };
           form.addEventListener('input', save); form.addEventListener('submit', save);
+          // Téléphone : le même formulaire en trois étapes (l'ordinateur garde le formulaire entier).
+          if (matchMedia('(max-width:720px)').matches) {
+            const q = s => form.querySelector(s), box = q('.form-steps');
+            const heads = [...box.querySelectorAll('.step-head')], nav = box.querySelector('.step-nav'), send = q('button[type="submit"]');
+            const [back, next] = nav.children;
+            const parts = [[q('.ceremony-choice')], [q('.ceremony-dates'), form.elements.pays.closest('.field'), q('.venue-row'), field], [form.elements.nom.closest('.two-fields'), form.elements.message.closest('.field'), ...form.querySelectorAll(':scope > .muted, :scope > .family-who, :scope > .feedback'), q('.check')]];
+            const steps = parts.map((list, i) => { const step = document.createElement('div'); step.className = 'form-step'; step.append(heads[i], ...list); form.append(step); return step; });
+            nav.append(send); form.append(nav);
+            let now = 0;
+            const invalid = i => [...steps[i].querySelectorAll('input,select,textarea')].find(x => !x.checkValidity());
+            const go = (i, focus) => { now = i; steps.forEach((s, n) => { s.hidden = n !== i; }); back.hidden = !i; next.hidden = i === 2; send.hidden = i !== 2; form.closest('.contact').scrollTop = 0; if (focus) heads[i].querySelector('h3').focus({ preventScroll: true }); };
+            const forward = () => { const bad = invalid(now); if (bad) bad.reportValidity(); else go(now + 1, true); };
+            next.addEventListener('click', forward);
+            back.addEventListener('click', () => go(now - 1, true));
+            form.addEventListener('keydown', e => { if (e.key === 'Enter' && now < 2 && e.target.matches('input')) { e.preventDefault(); forward(); } });
+            form.addEventListener('invalid', e => { const i = steps.findIndex(s => s.contains(e.target)); if (i >= 0 && i < now) go(i); }, true);
+            go('reprise' in form.dataset ? [0, 1].find(i => invalid(i)) ?? 2 : 0);
+          }
         })();
         </script>`;
 }
@@ -1396,6 +1440,7 @@ function contactSection(profile, url, state, env) {
       ? contactForm(profile, url, { ...state, masked: state.masked ?? paymentsPublic(env) })
       : `<h2 id="contact-title">Contacter ${firstName}</h2><p class="muted">La prise de contact en ligne ouvre très bientôt.</p>`;
   return `<section class="panel contact" id="contact" aria-labelledby="contact-title">
+        <a class="sheet-close m-only" href="#main">${icon('back')} Revenir à la fiche</a>
         <p class="kicker">Forfait fiançailles + dot</p><strong class="price">${profilePrice(profile)}</strong>
         <p>Commission incluse.${profile.duration ? ' Durée : ' + escapeHtml(profile.duration) + '.' : ''} Déplacements à convenir. Pour une seule des deux cérémonies, ${firstName} adapte son prix en répondant à votre demande.</p>
         ${paymentsPublic(env) ? `<details class="pay-how"><summary>Comment se passe le paiement ?</summary>${paymentStepsHtml()}</details>` : ''}
@@ -1414,7 +1459,7 @@ function profileDetails(profile) {
 function profilePage(profile, query, state = {}, env = {}) {
   const url = '/nzonzi/' + profile.slug + query;
   return layout(profile.name, `<main class="profile" id="main"><div class="shell">
-    <a class="back" href="/nzonzi${query}">${icon('back')} Tous les nzonzi</a>
+    <div class="fiche-top"><a class="back" href="/nzonzi${query}">${icon('back')} Tous les nzonzi</a><button type="button" class="share m-only" aria-label="Partager cette fiche" hidden>${icon('share')}</button></div>
     <section class="panel profile-head" aria-labelledby="profile-name">
       <div>${profileMotion(profile)}</div>
       <div class="profile-intro"><h1 id="profile-name">${escapeHtml(profile.name)}</h1>
@@ -1430,7 +1475,9 @@ function profilePage(profile, query, state = {}, env = {}) {
       </div>
       ${contactSection(profile, url, state, env)}
     </div>
-  </div></main>`, { seo: { path: '/nzonzi/' + profile.slug, fullTitle: `${profile.name}, nzonzi${profile.city ? ' à ' + profile.city : ''} · fiançailles et dot`, description: shortText(`${profile.name}, nzonzi à ${profile.city} (${regionLabel(profile.region)}). ${profile.summary}`), jsonLd: [
+  </div></main>
+  <div class="contact-bar"><div><strong>${profilePrice(profile)}</strong><small>fiançailles + dot</small></div><a class="btn" href="#contact">Contacter ${escapeHtml(profile.name.split(' ')[0])}</a></div>
+  <script>(()=>{const b=document.querySelector('.share');if(!b||!navigator.share)return;b.hidden=false;b.addEventListener('click',()=>navigator.share({title:document.title,url:location.origin+location.pathname}).catch(()=>{}));})();</script>`, { seo: { path: '/nzonzi/' + profile.slug, fullTitle: `${profile.name}, nzonzi${profile.city ? ' à ' + profile.city : ''} · fiançailles et dot`, description: shortText(`${profile.name}, nzonzi à ${profile.city} (${regionLabel(profile.region)}). ${profile.summary}`), jsonLd: [
     breadcrumbs([['Accueil', '/'], ['Les nzonzi', '/nzonzi'], [profile.name, '/nzonzi/' + profile.slug]]),
   ] } });
 }
@@ -2659,7 +2706,7 @@ const fields = [
 ];
 function el(tag, text, className) { const node = document.createElement(tag); if (text) node.textContent = text; if (className) node.className = className; return node; }
 const plural = (n, word) => n + ' ' + word + (n > 1 ? 's' : '');
-const PAGE_NAMES = { '/': 'Accueil (annuaire)', '/nzonzi': 'Les nzonzi (annuaire)', '/faq': 'FAQ', '/contact': 'Contactez-nous', '/a-propos': 'À propos', '/blog': 'Blog', '/famille': 'Espace famille', '/famille/inscription': 'Créer un compte famille', '/famille/connexion': 'Connexion famille', '/mentions-legales': 'Mentions légales', '/confidentialite': 'Confidentialité', '/cgu': 'Conditions d’utilisation' };
+const PAGE_NAMES = { '/': 'Accueil (annuaire)', '/nzonzi': 'Les nzonzi (annuaire)', '/faq': 'FAQ', '/contact': 'Contactez-nous', '/menu': 'Profil (menu du téléphone)', '/famille/messages': 'Messages (famille)', '/a-propos': 'À propos', '/blog': 'Blog', '/famille': 'Espace famille', '/famille/inscription': 'Créer un compte famille', '/famille/connexion': 'Connexion famille', '/mentions-legales': 'Mentions légales', '/confidentialite': 'Confidentialité', '/cgu': 'Conditions d’utilisation' };
 const pageLabel = path => PAGE_NAMES[path] || (path.startsWith('/nzonzi/') ? 'Fiche nzonzi : ' + path.slice(8) : path.startsWith('/blog/') ? 'Article : ' + path.slice(6) : path);
 const countryNames = (() => { try { return new Intl.DisplayNames(['fr'], { type: 'region' }); } catch { return null; } })();
 const countryLabel = code => {
@@ -3417,13 +3464,13 @@ export function partnerDashboard({ profile = null, requests = null, payments = '
       <p>Remplissez votre fiche en 3 étapes : vous, votre accompagnement, votre tarif. Nous la vérifions, puis elle apparaît dans l’annuaire.</p>
       <div class="actions"><a class="btn" href="/partenaire/profil">Créer mon profil ${icon('arrow')}</a></div>
     </section>`;
-  const requestsCard = `<section class="panel dash-card" aria-labelledby="dash-requests-title">
+  const requestsCard = `<section class="panel dash-card dash-requests${unread ? ' unread' : ''}" aria-labelledby="dash-requests-title">
       <p class="kicker">Demandes</p>
       <h2 id="dash-requests-title"><span class="big">${total}</span> ${total > 1 ? 'demandes' : 'demande'}</h2>
       <p class="note">${requests ? (unread ? `${unread} ${unread > 1 ? 'demandes attendent' : 'demande attend'} votre confirmation de réception.` : 'Vous êtes à jour.') : 'Les familles pourront vous contacter dès que votre fiche sera en ligne.'}</p>
       <div class="actions"><a class="link" href="#demandes">Voir mes demandes et messages</a></div>
     </section>`;
-  const paymentsCard = payments ? `<section class="panel dash-card" aria-labelledby="dash-payments-title">
+  const paymentsCard = payments ? `<section class="panel dash-card dash-payments" aria-labelledby="dash-payments-title">
       <p class="kicker">Paiements</p>
       <h2 id="dash-payments-title">${icon('lock')} Mes paiements</h2>
       <p class="note">Paiements et virements des réservations faites sur Mon Nzonzi.</p>

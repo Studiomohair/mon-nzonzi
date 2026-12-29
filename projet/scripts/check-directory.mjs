@@ -41,7 +41,7 @@ assert.equal((home.match(/class="location travel"/g) || []).length, 1);
 assert.match(await html('/?q=saint+denis&region=%C3%8Ele-de-France&communaute=Kongo'), /Jean Mavungu/);
 assert.match(await html('/?region=Hauts-de-France&communaute=Kongo'), /Aucun profil/);
 // Recherche par ethnie : liste complète dans le menu déroulant, « Kongo » inclut ses sous-groupes.
-assert.match(home, /<label class="field">Ethnie<select name="ethnie"><option value="">Toutes<\/option>.*<option>Kongo \(Manianga\)<\/option>.*<option>Tetela<\/option>/);
+assert.match(home, /<label class="field more-filter">Ethnie<select name="ethnie"><option value="">Toutes<\/option>.*<option>Kongo \(Manianga\)<\/option>.*<option>Tetela<\/option>/);
 assert.doesNotMatch(home, /Communauté<select/);
 assert.match(await html('/?ethnie=Mongo'), /André Mbuyi/);
 assert.doesNotMatch(await html('/?ethnie=Mongo'), /Jean Mavungu/);
