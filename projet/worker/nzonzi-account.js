@@ -1,4 +1,5 @@
 import { breadcrumbs, catalogHeaders, escapeHtml, icon, layout, mailEnabled, rememberLanguage, sendMail } from './catalog.js';
+import { forgetDevicePush } from './push.js';
 import { checkPassword, emailPattern, familySha256, hashPassword, passwordProblem, randomToken, sendCode, useCode } from './family.js';
 import { nzonziWelcomeMail } from './followup.js';
 
@@ -231,6 +232,7 @@ export async function nzonziAuthRoute(request, env, path) {
     if (path === '/partenaire/deconnexion') {
       if (request.method !== 'POST') return nzRedirect('/partenaire');
       const token = nzReadCookie(request);
+      await forgetDevicePush(env, request, 'nzonzi');
       if (token) await env.DB.prepare('DELETE FROM nzonzi_sessions WHERE token_hash = ?').bind(await familySha256(token)).run();
       return nzRedirect('/partenaire/connexion?ok=deconnexion', nzClearCookie);
     }

@@ -1189,6 +1189,7 @@ export const allemand = {
   "Contact": "Kontakt",
   "Email": "E-Mail",
   "<strong>Langue</strong> : si vous consultez le site dans une autre langue que le français, nous gardons ce choix avec votre adresse email pour vous écrire dans cette langue.": "<strong>Sprache</strong>: Wenn Sie die Website in einer anderen Sprache als Französisch nutzen, speichern wir diese Wahl zusammen mit Ihrer E-Mail-Adresse, um Ihnen in dieser Sprache zu schreiben.",
+  "<strong>Notifications</strong> : si vous les activez dans votre espace, nous gardons l’adresse technique donnée par votre navigateur (service de Google, Apple, Mozilla ou Microsoft) pour vous prévenir d’une nouvelle demande, d’un message, d’un rendez-vous ou d’une étape de réservation. Le contenu est chiffré pour votre seul appareil. Vous pouvez les couper à tout moment ; elles s’arrêtent aussi quand vous vous déconnectez sur cet appareil ou supprimez votre compte.": "<strong>Benachrichtigungen</strong>: Wenn Sie sie in Ihrem Bereich aktivieren, speichern wir die technische Adresse, die Ihr Browser bereitstellt (Dienst von Google, Apple, Mozilla oder Microsoft), um Sie über eine neue Anfrage, eine Nachricht, einen Termin oder einen Buchungsschritt zu informieren. Der Inhalt ist nur für Ihr Gerät verschlüsselt. Sie können sie jederzeit ausschalten; sie enden auch, wenn Sie sich auf diesem Gerät abmelden oder Ihr Konto löschen.",
   "Fiançailles : date à définir": "Verlobung: Datum noch offen",
   "Dot : date à définir": "Brautpreis: Datum noch offen",
   "Emails Mon Nzonzi": "E-Mails von Mon Nzonzi",
@@ -1604,6 +1605,24 @@ export const allemand = {
   "Prêts à vous lancer ?": "Bereit loszulegen?",
   "Le planner homme pour les fiançailles et la dot, le planner couple pour la mairie, l’église et la soirée. Les deux ensemble coûtent moins cher.": "Der Planer für den Bräutigam für Verlobung und Brautpreis, der Planer für das Paar für Standesamt, Kirche und Feier. Zusammen kosten sie weniger.",
   "Prendre les deux planners": "Beide Planer kaufen",
+  // App installable et notifications (appPanel, pwaRoute dans worker/catalog.js).
+  "L’app Mon Nzonzi": "Die Mon Nzonzi App",
+  "Mon Nzonzi <strong>sur votre téléphone</strong>": "Mon Nzonzi <strong>auf Ihrem Handy</strong>",
+  "Recevez une notification sur ce téléphone à chaque nouvelle demande, nouveau message, réservation ou paiement. Les emails continuent d’arriver comme avant.": "Erhalten Sie auf diesem Handy eine Benachrichtigung bei jeder neuen Anfrage, neuen Nachricht, Buchung oder Zahlung. E-Mails kommen weiterhin wie bisher.",
+  "Recevez une notification sur ce téléphone quand un nzonzi vous répond, vous écrit, ou quand votre réservation avance. Les emails continuent d’arriver comme avant.": "Erhalten Sie auf diesem Handy eine Benachrichtigung, wenn ein Nzonzi Ihnen antwortet oder schreibt oder wenn Ihre Buchung vorankommt. E-Mails kommen weiterhin wie bisher.",
+  "Activer les notifications": "Benachrichtigungen aktivieren",
+  "Couper les notifications sur cet appareil": "Benachrichtigungen auf diesem Gerät ausschalten",
+  "Installer l’app": "App installieren",
+  "<strong>Sur iPhone ou iPad :</strong> ouvrez ce site dans Safari, touchez le bouton Partager (le carré avec une flèche), puis « Sur l’écran d’accueil ». Ouvrez ensuite Mon Nzonzi depuis la nouvelle icône pour activer les notifications.": "<strong>Auf iPhone oder iPad:</strong> Öffnen Sie diese Website in Safari, tippen Sie auf „Teilen“ (das Quadrat mit dem Pfeil) und dann auf „Zum Home-Bildschirm“. Öffnen Sie Mon Nzonzi anschließend über das neue Symbol, um Benachrichtigungen zu aktivieren.",
+  "Notifications activées sur cet appareil.": "Benachrichtigungen sind auf diesem Gerät aktiviert.",
+  "Notifications coupées sur cet appareil.": "Benachrichtigungen sind auf diesem Gerät ausgeschaltet.",
+  "Les notifications sont bloquées pour Mon Nzonzi. Autorisez-les dans les réglages de votre téléphone ou de votre navigateur, puis réessayez.": "Benachrichtigungen für Mon Nzonzi sind blockiert. Erlauben Sie sie in den Einstellungen Ihres Handys oder Browsers und versuchen Sie es erneut.",
+  "Ce navigateur ne permet pas les notifications. Essayez avec Chrome, Safari ou Firefox à jour.": "Dieser Browser unterstützt keine Benachrichtigungen. Versuchen Sie es mit einem aktuellen Chrome, Safari oder Firefox.",
+  "Une erreur est survenue. Réessayez dans un instant.": "Ein Fehler ist aufgetreten. Bitte versuchen Sie es gleich noch einmal.",
+  "L’app est installée sur cet appareil.": "Die App ist auf diesem Gerät installiert.",
+  "Pas de connexion": "Keine Verbindung",
+  "Pas de <strong>connexion internet</strong>": "Keine <strong>Internetverbindung</strong>",
+  "Vérifiez votre connexion (wifi ou données mobiles), puis réessayez.": "Prüfen Sie Ihre Verbindung (WLAN oder mobile Daten) und versuchen Sie es erneut.",
 };
 // Phrases propres aux emails (worker/i18n.js, translateMail) : jamais appliquées aux pages du site.
 export const allemandEmails = {

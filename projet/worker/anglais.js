@@ -1187,6 +1187,7 @@ export const anglais = {
   "Contact": "Contact",
   "Email": "Email",
   "<strong>Langue</strong> : si vous consultez le site dans une autre langue que le français, nous gardons ce choix avec votre adresse email pour vous écrire dans cette langue.": "<strong>Language</strong>: if you use the site in a language other than French, we keep this choice with your email address so that we can write to you in that language.",
+  "<strong>Notifications</strong> : si vous les activez dans votre espace, nous gardons l’adresse technique donnée par votre navigateur (service de Google, Apple, Mozilla ou Microsoft) pour vous prévenir d’une nouvelle demande, d’un message, d’un rendez-vous ou d’une étape de réservation. Le contenu est chiffré pour votre seul appareil. Vous pouvez les couper à tout moment ; elles s’arrêtent aussi quand vous vous déconnectez sur cet appareil ou supprimez votre compte.": "<strong>Notifications</strong>: if you turn them on in your account, we keep the technical address provided by your browser (a Google, Apple, Mozilla or Microsoft service) to let you know about a new request, a message, an appointment or a booking step. The content is encrypted for your device only. You can turn them off at any time; they also stop when you log out on that device or delete your account.",
   "Fiançailles : date à définir": "Engagement: date to be confirmed",
   "Dot : date à définir": "Dowry ceremony: date to be confirmed",
   "Emails Mon Nzonzi": "Mon Nzonzi emails",
@@ -1602,6 +1603,24 @@ export const anglais = {
   "Prêts à vous lancer ?": "Ready to get started?",
   "Le planner homme pour les fiançailles et la dot, le planner couple pour la mairie, l’église et la soirée. Les deux ensemble coûtent moins cher.": "The groom’s planner for the engagement and the dowry, the couple’s planner for the town hall, the church and the evening party. Together they cost less.",
   "Prendre les deux planners": "Get both planners",
+  // App installable et notifications (appPanel, pwaRoute dans worker/catalog.js).
+  "L’app Mon Nzonzi": "The Mon Nzonzi app",
+  "Mon Nzonzi <strong>sur votre téléphone</strong>": "Mon Nzonzi <strong>on your phone</strong>",
+  "Recevez une notification sur ce téléphone à chaque nouvelle demande, nouveau message, réservation ou paiement. Les emails continuent d’arriver comme avant.": "Get a notification on this phone for every new request, new message, booking or payment. Emails keep arriving as before.",
+  "Recevez une notification sur ce téléphone quand un nzonzi vous répond, vous écrit, ou quand votre réservation avance. Les emails continuent d’arriver comme avant.": "Get a notification on this phone when a nzonzi replies or writes to you, or when your booking moves forward. Emails keep arriving as before.",
+  "Activer les notifications": "Turn on notifications",
+  "Couper les notifications sur cet appareil": "Turn off notifications on this device",
+  "Installer l’app": "Install the app",
+  "<strong>Sur iPhone ou iPad :</strong> ouvrez ce site dans Safari, touchez le bouton Partager (le carré avec une flèche), puis « Sur l’écran d’accueil ». Ouvrez ensuite Mon Nzonzi depuis la nouvelle icône pour activer les notifications.": "<strong>On iPhone or iPad:</strong> open this site in Safari, tap the Share button (the square with an arrow), then “Add to Home Screen”. Then open Mon Nzonzi from the new icon to turn on notifications.",
+  "Notifications activées sur cet appareil.": "Notifications are on for this device.",
+  "Notifications coupées sur cet appareil.": "Notifications are off for this device.",
+  "Les notifications sont bloquées pour Mon Nzonzi. Autorisez-les dans les réglages de votre téléphone ou de votre navigateur, puis réessayez.": "Notifications are blocked for Mon Nzonzi. Allow them in your phone or browser settings, then try again.",
+  "Ce navigateur ne permet pas les notifications. Essayez avec Chrome, Safari ou Firefox à jour.": "This browser does not support notifications. Try an up-to-date Chrome, Safari or Firefox.",
+  "Une erreur est survenue. Réessayez dans un instant.": "Something went wrong. Please try again in a moment.",
+  "L’app est installée sur cet appareil.": "The app is installed on this device.",
+  "Pas de connexion": "No connection",
+  "Pas de <strong>connexion internet</strong>": "No <strong>internet connection</strong>",
+  "Vérifiez votre connexion (wifi ou données mobiles), puis réessayez.": "Check your connection (Wi-Fi or mobile data), then try again.",
 };
 // Phrases propres aux emails (worker/i18n.js, translateMail) : jamais appliquées aux pages du site.
 export const anglaisEmails = {

@@ -135,3 +135,8 @@ Prochain objectif fonctionnel ; maintien ou changement d’hébergement ; authen
 - `/nzonzi` est une vraie page (annuaire seul, `nzonziListPage` dans `worker/catalog.js`) au lieu d'une redirection vers `/#nzonzi` : Google ne propose pas une ancre comme lien annexe. L'accueil garde son annuaire (même fonction `directorySection`).
 - `/partenaire/inscription` est la seule page de `/partenaire` ouverte à Google (« Devenir nzonzi »), dans le sitemap et `robots.txt` ; les autres restent en noindex.
 - Descriptions limitées à environ 155 signes (`shortText`), autre nom du site (`alternateName`), fil d'Ariane sur toutes les pages publiques, prix des planners en données structurées. Les liens annexes sont choisis par Google : rien ne permet de les imposer.
+
+## Mise à jour du 29/12/2026 (app installable et notifications)
+- Le site s'installe comme une app (manifeste, icônes, service worker, page « Pas de connexion »). Panneau « L'app Mon Nzonzi » dans les espaces nzonzi et famille : installer, activer ou couper les notifications.
+- Notifications Web Push (`worker/push.js`) envoyées avec certains emails (option `push` de `sendMail`) : demandes, messages, réservations, paiements, rendez-vous. Clé VAPID créée et gardée en base, aucun secret à ajouter. Migration `0030_push_notifications.sql`. Détails dans `projet/DEPLOIEMENT.md`.
+- Étape suivante prévue (février 2027) : apps App Store et Play Store qui reprennent ce site (Capacitor), et suppression du compte par le nzonzi lui-même (exigée par Apple).

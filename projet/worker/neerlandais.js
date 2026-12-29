@@ -1187,6 +1187,7 @@ export const neerlandais = {
   "Contact": "Contact",
   "Email": "E-mail",
   "<strong>Langue</strong> : si vous consultez le site dans une autre langue que le français, nous gardons ce choix avec votre adresse email pour vous écrire dans cette langue.": "<strong>Taal</strong>: als u de site in een andere taal dan het Frans gebruikt, bewaren we die keuze bij uw e-mailadres om u in die taal te schrijven.",
+  "<strong>Notifications</strong> : si vous les activez dans votre espace, nous gardons l’adresse technique donnée par votre navigateur (service de Google, Apple, Mozilla ou Microsoft) pour vous prévenir d’une nouvelle demande, d’un message, d’un rendez-vous ou d’une étape de réservation. Le contenu est chiffré pour votre seul appareil. Vous pouvez les couper à tout moment ; elles s’arrêtent aussi quand vous vous déconnectez sur cet appareil ou supprimez votre compte.": "<strong>Meldingen</strong>: als u ze inschakelt in uw omgeving, bewaren we het technische adres dat uw browser geeft (dienst van Google, Apple, Mozilla of Microsoft) om u te laten weten dat er een nieuwe aanvraag, een bericht, een afspraak of een stap in uw boeking is. De inhoud is versleuteld voor alleen uw toestel. U kunt ze op elk moment uitschakelen; ze stoppen ook wanneer u zich op dat toestel afmeldt of uw account verwijdert.",
   "Fiançailles : date à définir": "Verloving: datum nog te bepalen",
   "Dot : date à définir": "Bruidsschat: datum nog te bepalen",
   "Emails Mon Nzonzi": "E-mails van Mon Nzonzi",
@@ -1602,6 +1603,24 @@ export const neerlandais = {
   "Prêts à vous lancer ?": "Klaar om te beginnen?",
   "Le planner homme pour les fiançailles et la dot, le planner couple pour la mairie, l’église et la soirée. Les deux ensemble coûtent moins cher.": "De planner voor de bruidegom voor verloving en bruidsschat, de planner voor het koppel voor gemeentehuis, kerk en feest. Samen kosten ze minder.",
   "Prendre les deux planners": "Beide planners kopen",
+  // App installable et notifications (appPanel, pwaRoute dans worker/catalog.js).
+  "L’app Mon Nzonzi": "De Mon Nzonzi-app",
+  "Mon Nzonzi <strong>sur votre téléphone</strong>": "Mon Nzonzi <strong>op uw telefoon</strong>",
+  "Recevez une notification sur ce téléphone à chaque nouvelle demande, nouveau message, réservation ou paiement. Les emails continuent d’arriver comme avant.": "Ontvang op deze telefoon een melding bij elke nieuwe aanvraag, elk nieuw bericht, elke boeking of betaling. E-mails komen gewoon nog binnen.",
+  "Recevez une notification sur ce téléphone quand un nzonzi vous répond, vous écrit, ou quand votre réservation avance. Les emails continuent d’arriver comme avant.": "Ontvang op deze telefoon een melding wanneer een nzonzi u antwoordt of schrijft, of wanneer uw boeking verder gaat. E-mails komen gewoon nog binnen.",
+  "Activer les notifications": "Meldingen inschakelen",
+  "Couper les notifications sur cet appareil": "Meldingen uitschakelen op dit toestel",
+  "Installer l’app": "App installeren",
+  "<strong>Sur iPhone ou iPad :</strong> ouvrez ce site dans Safari, touchez le bouton Partager (le carré avec une flèche), puis « Sur l’écran d’accueil ». Ouvrez ensuite Mon Nzonzi depuis la nouvelle icône pour activer les notifications.": "<strong>Op iPhone of iPad:</strong> open deze site in Safari, tik op de knop Delen (het vierkantje met een pijl) en daarna op ‘Zet op beginscherm’. Open Mon Nzonzi vervolgens via het nieuwe pictogram om meldingen in te schakelen.",
+  "Notifications activées sur cet appareil.": "Meldingen staan aan op dit toestel.",
+  "Notifications coupées sur cet appareil.": "Meldingen staan uit op dit toestel.",
+  "Les notifications sont bloquées pour Mon Nzonzi. Autorisez-les dans les réglages de votre téléphone ou de votre navigateur, puis réessayez.": "Meldingen zijn geblokkeerd voor Mon Nzonzi. Sta ze toe in de instellingen van uw telefoon of browser en probeer het opnieuw.",
+  "Ce navigateur ne permet pas les notifications. Essayez avec Chrome, Safari ou Firefox à jour.": "Deze browser ondersteunt geen meldingen. Probeer een recente versie van Chrome, Safari of Firefox.",
+  "Une erreur est survenue. Réessayez dans un instant.": "Er is iets misgegaan. Probeer het zo meteen opnieuw.",
+  "L’app est installée sur cet appareil.": "De app is geïnstalleerd op dit toestel.",
+  "Pas de connexion": "Geen verbinding",
+  "Pas de <strong>connexion internet</strong>": "Geen <strong>internetverbinding</strong>",
+  "Vérifiez votre connexion (wifi ou données mobiles), puis réessayez.": "Controleer uw verbinding (wifi of mobiele data) en probeer het opnieuw.",
 };
 // Phrases propres aux emails (worker/i18n.js, translateMail) : jamais appliquées aux pages du site.
 export const neerlandaisEmails = {
