@@ -2223,7 +2223,7 @@ export function trackingConfig(env) {
 export const trackingActive = env => Object.keys(trackingConfig(env)).length > 0;
 // Pages où les pixels peuvent être chargés (après accord) : pages publiques uniquement.
 export function trackedPath(pathname) {
-  return !/^\/(partenaire|famille|reservation|echange|stripe|api|avis|photo|planner|boutique\/merci|hors-ligne)(\/|$)/.test(pathname);
+  return !/^\/(partenaire|famille|reservation|echange|stripe|api|avis|photo|planner|boutique\/merci|boutique\/mesure|hors-ligne)(\/|$)/.test(pathname);
 }
 // CSP élargie aux seules plateformes actives.
 export function trackingCsp(base, config) {
@@ -2273,6 +2273,21 @@ export function consentSnippet(config, { lead = false } = {}) {
 </div>
 <script>${consentScript(config, lead)}</script>`;
 }
+// Achat d'un planner compté par Pinterest. La page de remerciement contient des secrets (session Stripe dans son adresse, lien
+// du planner) : la balise n'y est jamais chargée. Elle l'est dans cette petite page vide, affichée en cadre invisible,
+// et seulement si le visiteur a déjà cliqué sur « Accepter ». Pas de </body> : aucun autre script n'y est ajouté.
+export function purchaseMeasure(env, { offer, cents, currency, ref }) {
+  const { pinterest } = trackingConfig(env);
+  if (!pinterest) return null;
+  const event = { event_id: ref, order_id: ref, value: cents / 100, currency: currency.toUpperCase(), order_quantity: 1, line_items: [{ product_id: 'planner-' + offer, product_price: cents / 100, product_quantity: 1 }] };
+  return new Response(`<!doctype html><html lang="fr"><meta charset="utf-8"><title>Mesure</title><script>(()=>{if(!/(?:^|; )mnz_cookies=oui(?:;|$)/.test(document.cookie))return;
+const key='mnz_achat:${ref}';try{if(localStorage.getItem(key))return;localStorage.setItem(key,'1')}catch{}
+window.pintrk=function(){window.pintrk.queue.push(Array.prototype.slice.call(arguments))};window.pintrk.queue=[];window.pintrk.version='3.0';
+const s=document.createElement('script');s.async=true;s.src='https://s.pinimg.com/ct/core.js';document.head.appendChild(s);
+pintrk('load','${pinterest}');pintrk('page');pintrk('track','checkout',${JSON.stringify(event)})})()</script></html>`, { headers: {
+    'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex, nofollow', 'X-Frame-Options': 'SAMEORIGIN',
+    'Content-Security-Policy': trackingCsp("default-src 'none'; script-src 'unsafe-inline'; connect-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'", { pinterest }) } });
+}
 export const cookiesLink = '<a class="cookie-link" href="/confidentialite#cookies" data-cookies>Gérer mes cookies</a>';
 // Section « Cookies » de la politique de confidentialité : décrit les pixels actifs seulement.
 function cookiesSection(env) {
@@ -2286,6 +2301,7 @@ function cookiesSection(env) {
   <p><strong>Cookies de mesure publicitaire, seulement avec votre accord.</strong> Quand vous cliquez sur « Accepter » dans le bandeau, les outils suivants sont chargés sur les pages publiques du site (accueil, fiches des nzonzi, blog, FAQ…) :</p>
   <ul>${list}</ul>
   <p>Ils servent à savoir combien de personnes arrivent sur le site grâce à nos publicités, combien envoient ensuite une demande à un nzonzi, et à montrer nos publicités à des personnes susceptibles d’être intéressées. Ces plateformes déposent leurs propres cookies (par exemple _fbp, _ttp, _ga, _gcl_au, _pin_unauth), pour 13 mois au plus, et reçoivent l’adresse de la page visitée, votre adresse IP et des informations sur votre navigateur. Certaines peuvent transférer ces données hors de l’Union européenne, dans le cadre prévu par le RGPD. Elles ne reçoivent jamais le contenu de vos demandes, vos messages ni vos coordonnées, et ces outils ne sont jamais chargés dans l’espace famille, l’espace nzonzi, les pages de réservation ni les échanges.</p>
+  ${config.pinterest ? '<p>Si vous achetez un planner après avoir accepté, Pinterest reçoit aussi le planner choisi, son prix et un numéro anonyme, pour compter les ventes venues de nos publicités. Il ne reçoit ni votre email ni le lien de votre planner.</p>' : ''}
   <p>Si vous cliquez sur « Refuser », aucun de ces outils n’est chargé et le site fonctionne exactement de la même façon. Votre choix est gardé 6 mois dans le cookie mnz_cookies. Vous pouvez le changer à tout moment : <a class="link" href="/confidentialite#cookies" data-cookies>modifier mes choix</a> (également en bas de chaque page, « Gérer mes cookies »).</p>`;
 }
 function legalPage(title, body) {

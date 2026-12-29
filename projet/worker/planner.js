@@ -1,4 +1,4 @@
-import { SITE_ORIGIN, adminEmails, breadcrumbs, catalogHeaders, escapeHtml, layout, legalInfo, mailButton, mailEnabled, mailLanguage, plannerGift, plannerOpen, plannerVisible, regionCountry, sendMail, sha256 } from './catalog.js';
+import { SITE_ORIGIN, adminEmails, breadcrumbs, catalogHeaders, escapeHtml, layout, legalInfo, mailButton, mailEnabled, mailLanguage, plannerGift, plannerOpen, plannerVisible, purchaseMeasure, regionCountry, sendMail, sha256, trackingConfig } from './catalog.js';
 import { payChanges, payEuro, payHeaders, payJson, payLater, payLivemode, payPage, payReadJson, payRef, payToken, stripeCall, stripeCheckout, stripeMode } from './payments.js';
 import { chosenLanguage, plannerDictionary } from './i18n.js';
 import { planCoupleDemo, planCoupleGuide, planCoupleTasks, planDemoItems, planGroups, planGuide, planGuidePhrases, planModel, planMoments, planRun, planTasks, planTrades } from './planner-content.js';
@@ -316,9 +316,13 @@ async function planThanks(env, url, ctx) {
   // Le bouton direct disparaît après 24 heures : ensuite, seul l'email donne le lien.
   const fresh = open.length && Date.now() - Date.parse(row.paid_at) < PLAN_DAY;
   const links = fresh ? open.map(r => ['/planner/' + r.token, PLANS[r.kind].open]) : [['/boutique', 'Retour à la boutique']];
-  return payPage(rows.length > 1
+  // Vente réelle et récente : comptée par Pinterest dans un cadre à part (purchaseMeasure), sans la session ni le lien.
+  const measure = fresh && row.livemode && trackingConfig(env).pinterest
+    ? `<iframe src="/boutique/mesure?planner=${rows.length > 1 ? 'deux' : row.kind}&amp;devise=${row.currency}&amp;ref=${(await sha256('achat|' + row.order_id)).slice(0, 24)}" referrerpolicy="no-referrer" hidden title="Mesure"></iframe>` : '';
+  const note = rows.length > 1
     ? planNote('Merci, vos planners sont prêts', 'Leurs liens personnels viennent aussi de partir par email. Gardez cet email : il ouvre vos planners sur tous vos appareils.', links)
-    : planNote('Merci, votre planner est prêt', 'Son lien personnel vient aussi de partir par email. Gardez cet email : il ouvre votre planner sur tous vos appareils.', links));
+    : planNote('Merci, votre planner est prêt', 'Son lien personnel vient aussi de partir par email. Gardez cet email : il ouvre votre planner sur tous vos appareils.', links);
+  return payPage(note.replace('</main>', () => measure + '</main>'));
 }
 // links : une adresse et son texte, ou une liste [adresse, texte].
 function planNote(title, text, links, label) {
@@ -532,12 +536,17 @@ function planDemo(request, kind) {
   return payPage(planPageHtml({ lang, kind, currency, asked: currency === planHomeCurrency(request) ? '' : '&amp;devise=' + currency, content: { files: [], ...content, trash: [] } }));
 }
 
-// /boutique, /boutique/essai, /boutique/essai/couple, /boutique/merci, /boutique/lien
+// /boutique, /boutique/essai, /boutique/essai/couple, /boutique/merci, /boutique/mesure, /boutique/lien
 export async function shopRoute(request, env, url, ctx) {
   const path = url.pathname.replace(/\/+$/, ''), read = ['GET', 'HEAD'].includes(request.method);
-  if (!env.DB || !['/boutique', '/boutique/essai', '/boutique/essai/couple', '/boutique/merci', '/boutique/lien'].includes(path)) return null;
+  if (!env.DB || !['/boutique', '/boutique/essai', '/boutique/essai/couple', '/boutique/merci', '/boutique/mesure', '/boutique/lien'].includes(path)) return null;
   // Retour de paiement et lien perdu : toujours possibles, même si la vente est refermée ensuite.
   if (path === '/boutique/merci' && request.method === 'GET') return planThanks(env, url, ctx);
+  if (path === '/boutique/mesure') {
+    const offer = url.searchParams.get('planner') || '', currency = url.searchParams.get('devise'), ref = url.searchParams.get('ref') || '';
+    if (request.method !== 'GET' || !Object.hasOwn(PLAN_OFFERS, offer) || !planCurrencies.includes(currency) || !/^[a-f0-9]{24}$/.test(ref)) return null;
+    return purchaseMeasure(env, { offer, currency, ref, cents: planOfferCents(offer, currency) });
+  }
   if (!plannerVisible(env) && path !== '/boutique/lien') return null;
   if (read) {
     if (path === '/boutique/lien') return new Response(null, { status: 303, headers: { ...payHeaders, Location: '/boutique#lien' } });

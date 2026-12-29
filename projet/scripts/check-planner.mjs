@@ -142,6 +142,26 @@ await order('retour@example.test', env, { ip: 2 });
 sessions.get('cs_test_000002').payment_status = 'paid';
 assert.match(await (await get('/boutique/merci?session=cs_test_000002')).text(), /Ouvrir mon planner homme/);
 assert.equal(row("email = 'retour@example.test'").status, 'active');
+{ // Achat compté par Pinterest : cadre à part, vente réelle seulement, jamais la session, l'email ni le lien du planner.
+  const pin = { ...env, PINTEREST_TAG_ID: '2612345678901' }, thanks = '/boutique/merci?session=cs_test_000002';
+  assert.doesNotMatch(await (await get(thanks, pin)).text(), /mesure/, 'paiement de test');
+  db.prepare("UPDATE planners SET livemode = 1 WHERE email = 'retour@example.test'").run();
+  assert.doesNotMatch(await (await get(thanks)).text(), /mesure/, 'balise absente');
+  const page = await (await get(thanks, pin)).text();
+  assert.doesNotMatch(page, /pinimg|pintrk/);
+  const src = page.match(/<iframe src="([^"]+)" referrerpolicy="no-referrer" hidden/)[1].replaceAll('&amp;', '&');
+  assert.match(src, /^\/boutique\/mesure\?planner=homme&devise=eur&ref=[a-f0-9]{24}$/);
+  const frame = await get(src, pin), code = await frame.text(), paid = row("email = 'retour@example.test'");
+  assert.equal(frame.status, 200); assert.equal(frame.headers.get('X-Frame-Options'), 'SAMEORIGIN');
+  assert.match(frame.headers.get('Content-Security-Policy'), /script-src 'unsafe-inline' https:\/\/s\.pinimg\.com; .*frame-ancestors 'self'/);
+  assert.match(code, /mnz_cookies=oui[\s\S]*'track','checkout',\{[^}]*"value":3\.99,"currency":"EUR"/);
+  for (const secret of [paid.token, paid.order_id, 'cs_test', 'retour@', 'mnz-consent', 'cloudflareinsights', '/suivi']) assert.ok(!code.includes(secret), secret);
+  for (const bad of ['', '?planner=homme&devise=eur&ref=x', '?planner=constructor&devise=eur&ref=' + 'a'.repeat(24)]) assert.equal((await get('/boutique/mesure' + bad, pin)).status, 404, bad);
+  assert.equal((await get(src)).status, 404);
+  assert.match(await (await get('/confidentialite', pin)).text(), /un numéro anonyme/); assert.doesNotMatch(await (await get('/confidentialite')).text(), /un numéro anonyme/);
+  for (const lang of ['en', 'de', 'nl']) assert.doesNotMatch(await (await get('/confidentialite', pin, { Cookie: 'mnz_langue=' + lang })).text(), /un numéro anonyme/, lang);
+  db.prepare("UPDATE planners SET livemode = 0 WHERE email = 'retour@example.test'").run();
+}
 
 // ——— Page du planner : privée, sans compteur extérieur ni pixel, tâches écrites d'avance ———
 r = await get('/planner/' + token); html = await r.text();
