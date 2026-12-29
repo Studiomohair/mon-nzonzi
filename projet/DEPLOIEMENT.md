@@ -352,7 +352,7 @@ publiques → `POST /suivi {"a":"whatsapp"}` (même origine, liste fermée). Auc
 
 Le bandeau cookies n'apparaît que si au moins un identifiant de pixel est actif (Google Tag Manager l'est par défaut). Chaque plateforme reste éteinte tant
 que son identifiant n'est pas renseigné. Cloudflare → Workers & Pages → le Worker → Paramètres → Variables et secrets →
-Ajouter (type Texte), puis Déployer :
+Ajouter (type **Secret** : une variable Texte est effacée au déploiement suivant), puis Déployer :
 
 | Variable | Où le trouver | Format |
 | --- | --- | --- |
