@@ -17,11 +17,11 @@ const PLANS = {
   couple: { name: 'Planner couple', open: 'Ouvrir notre planner couple', events: ['mairie', 'eglise', 'soiree'], lists: ['tasks', 'pro', 'run', 'team', 'inv', 'bud', 'cot'] },
 };
 // Offres en vente : prix de chaque planner en centimes (ou en pence).
-// Prix en livres fixés le 22/12/2026 (1 € = 0,837 £, taux BCE du 21/12), arrondis à la livre supérieure. À revoir si le taux bouge de plus de 10 %.
+// Prix demandés par le propriétaire le 29/12/2026 (homme et couple). Livres : 1 € = 0,837 £ (taux BCE du 21/12/2026), arrondies aux 50 pence supérieurs, moins un penny. À revoir si le taux bouge de plus de 10 %.
 const PLAN_OFFERS = {
-  homme: { name: 'Planner homme', plans: { homme: { eur: 1000, gbp: 900 } } },
-  couple: { name: 'Planner couple', plans: { couple: { eur: 1500, gbp: 1300 } } },
-  deux: { name: 'Les deux planners', plans: { homme: { eur: 800, gbp: 700 }, couple: { eur: 1200, gbp: 1000 } } },
+  homme: { name: 'Planner homme', plans: { homme: { eur: 399, gbp: 349 } } },
+  couple: { name: 'Planner couple', plans: { couple: { eur: 499, gbp: 449 } } },
+  deux: { name: 'Les deux planners', plans: { homme: { eur: 310, gbp: 265 }, couple: { eur: 389, gbp: 334 } } },
 };
 const planOfferCents = (key, currency) => Object.values(PLAN_OFFERS[key].plans).reduce((total, price) => total + price[currency], 0);
 // Devise : livres au Royaume-Uni, îles comprises (pays donné par Cloudflare), euros ailleurs. ?devise=eur ou ?devise=gbp : choix du visiteur.
