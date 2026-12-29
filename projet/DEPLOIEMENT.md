@@ -370,8 +370,8 @@ Dans Meta, laisser désactivée la « correspondance avancée automatique ». La
 
 ## Boutique : planners homme et couple (22/12/2026)
 
-Deux produits numériques : planner homme (fiançailles et dot, 10 €), planner couple (mairie, église, soirée, 15 €), et les deux
-ensemble (20 €). Prix dans `PLAN_OFFERS`, contenu de chaque planner dans `PLANS` (`worker/planner.js`). Migration `0025_planner.sql` (`planners`,
+Deux produits numériques : planner homme (fiançailles et dot, 3,99 €), planner couple (mairie, église, soirée, 4,99 €), et les deux
+ensemble (6,99 €). Prix dans `PLAN_OFFERS`, contenu de chaque planner dans `PLANS` (`worker/planner.js`). Migration `0025_planner.sql` (`planners`,
 `planner_items`), appliquée au déploiement. **La vente est fermée par défaut** : `/boutique` répond 404 et rien ne l'annonce.
 
 | Variable (type Secret) | Effet |
@@ -389,14 +389,14 @@ Pour essayer sans payer, même vente fermée : admin → Boutique → « Offrir 
   n'apparaît jamais dans le planner couple. Un remboursement partiel les laisse ouverts, un remboursement total ferme les deux.
 - Planner homme offert avec un nzonzi réservé sur le site (demande du propriétaire, 22/12/2026) : dès que le nzonzi accepte la demande (`planBookingGift`), la famille
   reçoit le planner homme (fiançailles et dot) par email et le retrouve dans son espace famille. Une seule fois par famille, gardé si la réservation
-  est annulée, jamais en double d'un planner homme déjà ouvert à la même adresse. Le planner couple reste payant (15 €). Offre visible et active seulement si `PLANNER_ENABLED` et `PAYMENTS_ENABLED` valent
+  est annulée, jamais en double d'un planner homme déjà ouvert à la même adresse. Le planner couple reste payant (4,99 €). Offre visible et active seulement si `PLANNER_ENABLED` et `PAYMENTS_ENABLED` valent
   `true` (`plannerGift`). La tâche quotidienne rattrape les réservations en cours sans cadeau. Colonne `booking_ref`, migration `0027_planner_booking.sql`.
 - Documents des prestataires (planner couple) : devis, contrats et factures, PDF ou photo, 10 Mo par document, 200 Mo et 150 documents par
   planner. Gardés sans modification dans le bucket R2 privé des photos (`planner-files/<planner>/<id>`), liste dans `planner_files`. Lus
   seulement par `/planner/<lien>/fichiers/<id>`. Type vérifié sur le contenu du fichier. Retirés : 30 jours dans la corbeille, puis effacés
   par la tâche quotidienne ; « Supprimer mon planner » les efface tout de suite. L'admin n'y a pas accès.
-- Royaume-Uni (îles comprises, pays donné par Cloudflare) : prix en livres, 9 £, 13 £ et 17 £ les deux (taux BCE du 21/12/2026 : 1 € = 0,837 £,
-  arrondi à la livre supérieure). Prix fixes dans `PLAN_OFFERS`, à revoir si le taux bouge de plus de 10 %. `/boutique?devise=gbp` ou `?devise=eur`
+- Royaume-Uni (îles comprises, pays donné par Cloudflare) : prix en livres, 3,49 £, 4,49 £ et 5,99 £ les deux (taux BCE du 21/12/2026 : 1 € = 0,837 £,
+  arrondi aux 50 pence supérieurs, moins un penny). Prix fixes dans `PLAN_OFFERS`, à revoir si le taux bouge de plus de 10 %. `/boutique?devise=gbp` ou `?devise=eur`
   montre l'autre devise. Le budget du planner s'affiche dans la devise payée (colonne `currency`, migration `0026_planner_currency.sql`). Stripe
   convertit en euros au versement.
 - Un lien ouvert sur un appareil sans choix de langue s'affiche dans la langue de l'achat.
