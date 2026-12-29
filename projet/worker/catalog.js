@@ -74,6 +74,9 @@ const siteAssetRoutes = new Map([
   ['/assets/icone-512.png', ['icone-512.png', 'image/png']],
   ['/assets/icone-masquable-512.png', ['icone-masquable-512.png', 'image/png']],
   ['/assets/icone-apple-180.png', ['icone-apple-180.png', 'image/png']],
+  ['/assets/photo-couple-gateau.webp', ['photo-couple-gateau.webp', 'image/webp']],
+  ['/assets/photo-couple-promenade.webp', ['photo-couple-promenade.webp', 'image/webp']],
+  ['/assets/photo-homme-ordinateur.webp', ['photo-homme-ordinateur.webp', 'image/webp']],
   ['/assets/badge-96.png', ['badge-96.png', 'image/png']],
 ]);
 const commissionShare = 0.85;

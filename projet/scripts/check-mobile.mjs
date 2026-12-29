@@ -89,6 +89,13 @@ const talk = await html('/echange/' + token, family);
 assert.match(talk, /<body class="app app-echange app-famille">/);
 assert.equal(tabs(talk), undefined);
 
+// Photos d'illustration de l'accueil : servies par le site, utilisées dans les styles du téléphone.
+for (const name of ['couple-gateau', 'couple-promenade', 'homme-ordinateur']) {
+  assert.ok(home.includes(`url(/assets/photo-${name}.webp)`));
+  const photo = await call(`/assets/photo-${name}.webp`);
+  assert.equal(photo.status, 200);
+  assert.equal(photo.headers.get('Content-Type'), 'image/webp');
+}
 // Traduit comme le reste du site.
 for (const [language, expected] of [['en', ['Home', 'Preparation', 'Messages', 'Profile']], ['de', ['Start', 'Vorbereitung', 'Nachrichten', 'Profil']]]) assert.deepEqual(tabs(await html('/menu', { Cookie: 'mnz_langue=' + language })).map(t => t[0]), expected);
 

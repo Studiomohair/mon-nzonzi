@@ -118,10 +118,15 @@ html[lang=fr] .menu-languages [lang=fr],html[lang=en] .menu-languages [lang=en],
 .tabbar [aria-current] .tab-icon{background:#F3E1D8}
 .tab-count{position:absolute;top:-2px;right:7px;min-width:18px;height:18px;padding:0 4px;border-radius:9px;background:var(--bordeaux);color:#fff;font-size:12px;font-weight:600;line-height:18px;text-align:center}
 /* Accueil : le titre, puis la recherche */
-.app-accueil .hero{width:100%;border-radius:0;background:var(--blanc);color:var(--ink);padding:6px 0 0}
-.app-accueil .hero .shell{display:block}
+/* Photos d'illustration, chargées sur téléphone seulement ; jamais présentées comme un nzonzi ou une famille du site */
+.app-accueil .hero{width:100%;border-radius:0;color:#fff;padding:0;background:linear-gradient(180deg,rgba(56,45,32,.05) 35%,rgba(56,45,32,.86) 88%),url(/assets/photo-couple-gateau.webp) 50% 12%/cover var(--brun)}
+.app-accueil .hero .shell{display:flex;align-items:flex-end;min-height:clamp(250px,76vw,340px);padding-bottom:48px}
+.app-accueil .directory .filters{position:relative;margin-top:-30px;padding-top:0;background:none}
+.app-accueil .directory .filters .searchbox input{box-shadow:0 6px 20px rgba(56,45,32,.14)}
+.app-accueil .directory .filters.open{padding-top:16px;margin-top:-34px;background:var(--blanc);border-radius:28px}
+.app-accueil .about-grid:before{content:'';display:block;width:100%;aspect-ratio:1.25;margin-bottom:20px;border-radius:26px;background:url(/assets/photo-couple-promenade.webp) 50% 40%/cover var(--sage)}
 .app-accueil .hero :is(.kicker,.lead,.hero-actions,.hero-art){display:none}
-.app-accueil .hero h1{margin:0;font-size:30px;line-height:1.12;max-width:15ch}
+.app-accueil .hero h1{margin:0;color:#fff;font-size:30px;line-height:1.12;max-width:15ch}
 .app .directory{padding:0 0 40px}
 .app-accueil .directory .section-heading{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 .app-annuaire .directory .section-heading{margin:0 -16px;padding:4px 16px 0;background:var(--blanc);gap:4px}
@@ -163,7 +168,8 @@ html[lang=fr] .menu-languages [lang=fr],html[lang=en] .menu-languages [lang=en],
 .app .directory .card .rating{grid-column:3;grid-row:3;justify-content:flex-end;align-self:start;margin:0;gap:4px;font-size:15px}
 .app .directory .card .rating .stars{width:1em;overflow:hidden;white-space:nowrap}
 .app .directory .card .rating :is(strong)~*{display:none}
-.app .directory .invite-card{padding:18px;gap:3px;background:#F3E1D8;color:var(--ink);border-radius:22px}
+.app .directory .invite-card:before{content:'';display:block;aspect-ratio:1.8;margin-bottom:12px;border-radius:16px;background:url(/assets/photo-homme-ordinateur.webp) 50% 30%/cover}
+.app .directory .invite-card{padding:14px 14px 18px;gap:3px;background:#F3E1D8;color:var(--ink);border-radius:22px}
 .app .directory .invite-card .kicker{color:var(--ink);font-size:18px;letter-spacing:0;text-transform:none}
 .app .directory .invite-card h3{display:none}
 .app .directory .invite-card p{color:var(--muted);font-size:15px}
