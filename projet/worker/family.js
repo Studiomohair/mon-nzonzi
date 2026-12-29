@@ -1,4 +1,5 @@
-import { CEREMONY_TYPES, PAYMENT_RULES, catalogHeaders, ceremonyDates, escapeHtml, formatDate, icon, layout, mailButton, mailColors, mailEnabled, paymentsPublic, plannerGift, rememberLanguage, sendMail } from './catalog.js';
+import { CEREMONY_TYPES, PAYMENT_RULES, appPanel, catalogHeaders, ceremonyDates, escapeHtml, formatDate, icon, layout, mailButton, mailColors, mailEnabled, paymentsPublic, plannerGift, rememberLanguage, sendMail } from './catalog.js';
+import { forgetAccountPush, forgetDevicePush } from './push.js';
 import { chosenLanguage } from './i18n.js';
 import { familyPlans, findPlan, forgetPreparation, mainPlan, prepAction, prepCard, prepMain, rdvAction, rdvMain } from './preparation.js';
 
@@ -392,6 +393,7 @@ function dashboardPage(account, requests, state = {}) {
       <div class="actions"><a class="link" href="/nzonzi">Voir les nzonzi</a></div>
     </section>
   </div>
+  ${appPanel('famille')}
   ${giftSection(state)}
   <section id="demandes" class="famille-section" aria-labelledby="demandes-title">
     <h2 id="demandes-title">Mes demandes</h2>
@@ -496,6 +498,7 @@ export async function familyRoute(request, env, pathname, ctx) {
     if (path === '/famille/deconnexion') {
       if (request.method !== 'POST') return redirect('/famille');
       const token = readCookie(request);
+      await forgetDevicePush(env, request, 'famille');
       if (token) await env.DB.prepare('DELETE FROM family_sessions WHERE token_hash = ?').bind(await familySha256(token)).run();
       return redirect('/', clearCookie);
     }
@@ -578,6 +581,7 @@ export async function familyRoute(request, env, pathname, ctx) {
         if (!row || !await checkPassword(String(form.get('actuel') || ''), row.password_hash)) return fail(section, 'Mot de passe actuel incorrect.', { emailValue });
         if (action === 'supprimer') {
           await forgetPreparation(env, account.email);
+          await forgetAccountPush(env, 'famille', account.id);
           for (const table of ['family_sessions', 'family_codes']) await env.DB.prepare(`DELETE FROM ${table} WHERE account_id = ?`).bind(account.id).run();
           await env.DB.prepare('DELETE FROM family_accounts WHERE id = ?').bind(account.id).run();
           return show(familyPage('Compte supprimé', '<h1>Votre compte est supprimé</h1><p>Merci d’avoir utilisé Mon Nzonzi.</p><p><a class="btn" href="/">Retour à l’accueil</a></p>'), 200, clearCookie);

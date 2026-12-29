@@ -435,3 +435,29 @@ est `request.cf.asOrganization` (aucune IP gardée). Aucun réglage Cloudflare. 
 - Étapes et textes : `prepGroups` dans `worker/preparation.js` ; toute phrase modifiée doit l'être dans les trois dictionnaires.
 - Migration `0024_preparation.sql` (`preparations`, `preparation_tasks`, `appointments`), appliquée automatiquement au déploiement. Aucun réglage Cloudflare ni Stripe. Données supprimées avec la demande (12 mois) ; liste effacée avec le compte. Confidentialité mise à jour.
 - Contrôle : `node scripts/check-preparation.mjs`.
+
+## Mise à jour du 29/12/2026 (app installable et notifications)
+
+- Le site s'installe sur l'écran d'accueil comme une app : `/manifest.webmanifest` (nom, couleurs, icônes
+  `worker/assets/icone-*.png`), service worker `/sw.js` et page `/hors-ligne` montrée quand le réseau manque.
+  Le service worker ne garde en cache que cette page, la police, le logo et les icônes : toutes les autres pages
+  sont toujours demandées au site (rien de privé sur le téléphone). Changer `PWA_CACHE` (`worker/catalog.js`)
+  quand la liste `PWA_OFFLINE_FILES` change.
+- Panneau « L'app Mon Nzonzi » dans l'espace nzonzi et l'espace famille (`appPanel`) : bouton « Installer l'app »
+  (Android, ordinateur), aide pas à pas sur iPhone (Partager → Sur l'écran d'accueil), « Activer / Couper les
+  notifications » sur cet appareil.
+- Notifications (Web Push, `worker/push.js`) : elles partent en même temps que certains emails, avec l'option
+  `push` de `sendMail` : nouvelle demande et paiements (nzonzi), demande lue, réservation, paiement et messages
+  (famille), rendez-vous (les deux). Jamais pour un code, un mot de passe, une relance ou un bilan. Le texte est
+  l'objet de l'email, dans la langue de la personne. Elles partent même si Brevo est coupé.
+- Clé VAPID : créée automatiquement au premier besoin et gardée en base (`push_keys`). **Aucun secret ni réglage
+  Cloudflare.** Ne pas vider cette table : tous les abonnements y sont liés.
+- Abonnements : `push_subscriptions` (migration `0030_push_notifications.sql`, appliquée au déploiement), un par
+  navigateur, lié au compte et à la session. Retirés à la déconnexion de cet appareil, à la suppression du compte
+  famille, et quand le service du navigateur répond 404/410. Le Worker n'envoie qu'aux services Google, Apple,
+  Mozilla et Microsoft (`PUSH_HOSTS`).
+- iPhone : notifications seulement une fois le site ajouté à l'écran d'accueil (iOS 16.4 ou plus récent).
+- API : `/api/notifications` (GET clé publique ; POST activer ; DELETE couper), contrôle d'origine, session
+  nzonzi ou famille vérifiée côté serveur.
+- Contrôle : `node scripts/check-app.mjs` (déchiffre les notifications avec node:crypto et vérifie la signature).
+  Aperçus : `apercus/app-installable/`.

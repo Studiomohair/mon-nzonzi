@@ -1,5 +1,6 @@
-import { adminEmails, adminPage, layout, catalog, ceremonyDates, comingSoonResponse, consentSnippet, cookiesLink, siteClosed, partnerDashboard, partnerProfilePage, plannerOpen, regions, rememberLanguage, reviewsAdminApi, sendMail, sendReviewInvitations, spaceGatePage, trackedPath, trackingConfig, trackingCsp, visitorCountry } from './catalog.js';
-import { familyRoute, familySha256 } from './family.js';
+import { adminEmails, adminPage, layout, catalog, ceremonyDates, comingSoonResponse, consentSnippet, cookiesLink, siteClosed, partnerDashboard, partnerProfilePage, plannerOpen, pwaRoute, regions, rememberLanguage, reviewsAdminApi, sendMail, sendReviewInvitations, spaceGatePage, trackedPath, trackingConfig, trackingCsp, visitorCountry } from './catalog.js';
+import { familyRoute, familySession, familySha256 } from './family.js';
+import { pushRoute } from './push.js';
 import { familyFollowupCron, familyReadMail, nzonziEmailsRoute, nzonziFollowupCron, nzonziReceivedMail, nzonziRejectMail, nzonziRemovedMail, nzonziWeeklyCron, profileReason, profileReasons, WEEKLY_CRON } from './followup.js';
 import { NZONZI_AUTH_PATHS, nzonziAuthRoute, nzonziLoginPath, nzonziSession } from './nzonzi-account.js';
 import { languageRoute, localize } from './i18n.js';
@@ -347,7 +348,7 @@ export function visitNetwork(request){
 // Compteur de visiteurs du site en temps réel (migration 0017), pour l'onglet Visites de l'admin. Pages publiques
 // seulement (pas l'admin, l'espace nzonzi, l'API ni les paiements), sans robots ni préchargements, et pas l'admin
 // connectée (cookie Cloudflare Access). Une personne = une empreinte du jour (sel + IP + navigateur), jamais l'IP.
-const SITE_VISIT_SKIP=/^\/(partenaire|api|stripe|assets|medias|cdn-cgi|planner|boutique\/merci)(\/|$)/;
+const SITE_VISIT_SKIP=/^\/(partenaire|api|stripe|assets|medias|cdn-cgi|planner|boutique\/merci|hors-ligne)(\/|$)/;
 // Pages dont l'adresse contient un secret (lien du planner, session de paiement) : jamais envoyée à un compteur extérieur.
 const SECRET_PATH=/^\/(planner|boutique\/merci)(\/|$)/;
 // Provenance d'un visiteur : ?utm_source=… (liens partagés), sinon le site d'où il vient (en-tête Referer), regroupé
@@ -703,6 +704,9 @@ async route(request,env,ctx){
  // Pages publiques des réservations (lien personnel de la famille) et webhook Stripe (signé) : hors de Cloudflare Access.
  // Avant l'ouverture : page « Bientôt disponible » à la place de l'accueil, des fiches, de la FAQ et d'« À propos ».
  // Photo publique d'un nzonzi (validée par l'admin), affichée dans l'annuaire et sur sa fiche.
+ // App installable (manifeste, service worker, page « Pas de connexion ») et notifications (worker/push.js).
+ {const pwa=pwaRoute(request,url.pathname);if(pwa)return pwa;}
+ if(url.pathname==='/api/notifications')return pushRoute(request,env,url,{nzonzi:await nzonziSession(request,env),famille:await familySession(request,env)});
  const photoMatch=url.pathname.match(/^\/photo\/nzonzi\/([^/]+)$/);if(photoMatch)return publicPhoto(request,env,photoMatch[1],url.searchParams.get('v'));
  if(url.pathname==='/widget/chiffres.json')return widgetRoute(request,env);
  if(siteClosed(request,env))return comingSoonResponse(request);

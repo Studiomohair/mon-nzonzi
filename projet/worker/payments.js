@@ -530,7 +530,12 @@ const payH1 = (lead, strong) => `<h1 style="margin:0 0 14px;font-size:26px;line-
 
 // Emails envoyés à la famille, selon l'étape de la réservation.
 // gift : phrase sur le planner offert (étape « accepted »), ou ''.
+// Emails des réservations : envoyés aussi en notification sur le téléphone (option push de sendMail).
 function payFamilyMail(row, step, origin, pair = null, gift = '') {
+  const mail = payFamilyMailBody(row, step, origin, pair, gift);
+  return mail && { ...mail, push: origin + '/reservation/' + row.token };
+}
+function payFamilyMailBody(row, step, origin, pair = null, gift = '') {
   const nz = payNz(row);
   const who = [nz.firstName, nz.lastName].filter(Boolean).join(' ');
   const link = origin + '/reservation/' + row.token;
@@ -634,6 +639,10 @@ ${mailDetails([['Référence', payRef(row.id)], ['Payé le', when], ['Objet', pa
   throw new Error('Étape inconnue');
 }
 function payNzonziMail(env, row, step, origin) {
+  const mail = payNzonziMailBody(env, row, step, origin);
+  return mail && { ...mail, push: origin + '/partenaire#demandes' };
+}
+function payNzonziMailBody(env, row, step, origin) {
   const nz = payNz(row);
   const test = !row.livemode;
   const tag = test ? '[TEST] ' : '';
@@ -1229,7 +1238,7 @@ async function talkSave(env, reference, sender, raw, unmasked) {
 }
 function talkMail(to, name, from, body, link, button) {
   return {
-    to: [to], keep: [body],
+    to: [to], keep: [body], push: link,
     subject: `Nouveau message de ${from} sur Mon Nzonzi`,
     html: `<h1 style="margin:0 0 14px;font-size:26px;line-height:1.2;font-weight:normal">Bonjour ${escapeHtml(name)}, <strong>${escapeHtml(from)} vous a écrit.</strong></h1>
 <div style="margin:0 0 22px;padding:16px 18px;border-left:4px solid ${mailColors.bordeaux};background:${mailColors.fond};border-radius:0 12px 12px 0;white-space:pre-wrap">${escapeHtml(body)}</div>

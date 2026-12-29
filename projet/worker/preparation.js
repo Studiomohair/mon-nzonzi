@@ -402,7 +402,7 @@ function rdvMail(rdv, step, target, people, link) {
   const facts = [['Cérémonie', what], ['Rendez-vous', slot], ['Comment', PREP_MODES[rdv.mode]], ['Téléphone', ['confirmed', 'reminder'].includes(step) && rdv.mode === 'telephone' ? phone : '']].filter(([, v]) => v);
   const note = 'Heures affichées à l’heure de Paris.';
   return {
-    to: [to], subject,
+    to: [to], subject, push: link,
     html: `<h1 style="margin:0 0 14px;font-size:26px;line-height:1.2;font-weight:normal">Bonjour ${escapeHtml(name)}, <strong>${escapeHtml(title)}</strong></h1>
 ${mailDetails(facts)}${slots.length ? `<ul style="margin:0 0 14px;padding-left:20px">${slots.map(s => `<li style="margin:0 0 6px">${s}</li>`).join('')}</ul>` : ''}
 <p style="margin:0 0 14px">${escapeHtml(text)}</p>

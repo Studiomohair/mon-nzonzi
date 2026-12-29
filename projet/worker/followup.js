@@ -32,7 +32,7 @@ const fuHello = name => name ? `Bonjour ${name},` : 'Bonjour,';
 const fuAgo = hours => hours >= 48 ? `${Math.floor(hours / 24)} jours` : `${Math.max(1, Math.floor(hours))} heures`;
 
 // Email simple à la charte : titre, paragraphes, un bouton. Les paragraphes sont du texte (échappé ici).
-function fuMail({ to, bcc, subject, name, title, paragraphs, items = [], after = [], button, link, button2, link2, note, unsubscribe, tag = '', keep = [] }) {
+function fuMail({ to, bcc, subject, name, title, paragraphs, items = [], after = [], button, link, button2, link2, note, unsubscribe, tag = '', keep = [], push = '' }) {
   const html = `${tag ? `<p style="margin:0 0 14px;padding:10px 14px;border:1px dashed ${mailColors.bordeaux};border-radius:10px;font-size:13px"><strong>Mode test</strong> · aucun vrai paiement.</p>` : ''}<h1 style="margin:0 0 14px;font-size:26px;line-height:1.2;font-weight:normal">${escapeHtml(fuHello(name))} <strong>${escapeHtml(title)}</strong></h1>
 ${paragraphs.map(p => `<p style="margin:0 0 14px">${escapeHtml(p).replace(/\n/g, '<br>')}</p>`).join('\n')}
 ${items.length ? `<ul style="margin:0 0 14px;padding-left:20px">${items.map(i => `<li style="margin:0 0 6px"><a href="${escapeHtml(i.link)}" style="color:${mailColors.bordeaux}">${escapeHtml(i.label)}</a>${i.detail ? ' · ' + escapeHtml(i.detail) : ''}</li>`).join('')}</ul>` : ''}
@@ -41,7 +41,7 @@ ${button ? `<p style="margin:8px 0 18px">${mailButton(button, link)}</p>` : ''}
 ${button2 ? `<p style="margin:0 0 18px">${mailButton(button2, link2, true)}</p>` : ''}
 ${note ? `<p style="margin:0 0 14px;color:${mailColors.olive};font-size:13px">${escapeHtml(note)}</p>` : ''}<p style="margin:0">Chaleureusement,<br>${FU_SIGN}</p>${unsubscribe ? `<p style="margin:22px 0 0;color:${mailColors.olive};font-size:12px">Vous ne souhaitez plus recevoir les bilans de visites ni nos petits rappels ? <a href="${escapeHtml(unsubscribe)}" style="color:${mailColors.olive}">Se désinscrire en un clic</a>.</p>` : ''}`;
   const text = [fuHello(name), '', title.charAt(0).toUpperCase() + title.slice(1), '', ...paragraphs.flatMap(p => [p, '']), ...(items.length ? [...items.map(i => `- ${i.label}${i.detail ? ' · ' + i.detail : ''} : ${i.link}`), ''] : []), ...after.flatMap(p => [p, '']), ...(button ? [`${button} : ${link}`, ''] : []), ...(button2 ? [`${button2} : ${link2}`, ''] : []), ...(note ? [note, ''] : []), 'Chaleureusement,', FU_SIGN, ...(unsubscribe ? ['', `Se désinscrire des bilans de visites et des rappels : ${unsubscribe}`] : [])].join('\n');
-  return { to, bcc: bcc || [], subject, html, text, keep, ...(unsubscribe ? { headers: { 'List-Unsubscribe': `<${unsubscribe}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' } } : {}) };
+  return { to, bcc: bcc || [], subject, html, text, keep, ...(push ? { push } : {}), ...(unsubscribe ? { headers: { 'List-Unsubscribe': `<${unsubscribe}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' } } : {}) };
 }
 
 // Un email de suivi « réservé » avant l'envoi (jamais deux fois), libéré si l'envoi échoue.
@@ -613,7 +613,7 @@ export function familyReadMail(env, origin, row, nz) {
       `Bonne nouvelle : ${fuWho(nz)} a lu votre demande envoyée via Mon Nzonzi. ${onSite ? 'Il ou elle va vous répondre sur Mon Nzonzi : vous recevrez un email à chaque message.' : 'Il ou elle va vous répondre directement, par email ou par téléphone.'}`,
       'Pas de nouvelles d’ici quelques jours ? Nous vous écrirons pour vous proposer d’autres nzonzi.',
     ],
-    button: 'Suivre ma demande', link: origin + '/famille',
+    button: 'Suivre ma demande', link: origin + '/famille', push: origin + '/famille',
     note: `La fiche de ${nz.firstName} : ${origin}/nzonzi/${row.slug}`,
   });
 }

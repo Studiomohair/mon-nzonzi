@@ -1,6 +1,7 @@
 import { blogArticles } from './blog.js';
 import { familyLoginPath, familySession } from './family.js';
 import { languageSwitch, chosenLanguage, translateMail } from './i18n.js';
+import { sendPush } from './push.js';
 
 // Adresse publique (liens canoniques, sitemap, données structurées).
 const SITE_ORIGIN = 'https://mon-nzonzi.fr';
@@ -68,6 +69,11 @@ const siteAssetRoutes = new Map([
   ['/assets/partage.png', ['partage.png', 'image/png']],
   ['/assets/outfit.woff2', ['outfit.woff2', 'font/woff2']],
   ['/assets/outfit-license.txt', ['outfit-license.txt', 'text/plain; charset=utf-8']],
+  ['/assets/icone-192.png', ['icone-192.png', 'image/png']],
+  ['/assets/icone-512.png', ['icone-512.png', 'image/png']],
+  ['/assets/icone-masquable-512.png', ['icone-masquable-512.png', 'image/png']],
+  ['/assets/icone-apple-180.png', ['icone-apple-180.png', 'image/png']],
+  ['/assets/badge-96.png', ['badge-96.png', 'image/png']],
 ]);
 const commissionShare = 0.85;
 const formatEuro = new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR', maximumFractionDigits: 2, minimumFractionDigits: 0 });
@@ -679,6 +685,18 @@ footer a{text-underline-offset:3px}
 .dash-card .big{font-size:44px;font-weight:600;line-height:1;color:var(--bordeaux)}
 .dash-card .actions{margin-top:auto;display:flex;flex-wrap:wrap;align-items:center;gap:10px 18px;padding-top:6px}
 .dash-card .status{margin-top:0}
+.app-panel{display:flex;gap:18px;align-items:flex-start;margin-top:18px;padding:clamp(20px,3vw,28px)}
+.app-panel .app-icon img{display:block;border-radius:14px}
+.app-panel .app-copy{flex:1;min-width:0}
+.app-panel h2{font-size:22px;margin:4px 0 8px}
+.app-panel .actions{display:flex;flex-wrap:wrap;gap:10px 14px;margin-top:14px}
+.app-panel .app-state{margin:12px 0 0}
+.app-panel .app-state:empty{display:none}
+.app-panel [hidden]{display:none!important}
+@media(max-width:720px){.app-panel{flex-direction:column;gap:12px}.app-panel .app-icon img{width:48px;height:48px;border-radius:12px}}
+.app-panel .app-ios{margin-top:12px;padding:14px 16px;border-radius:12px;background:var(--cream,#E7E5DD)}
+.app-panel .app-ios p{margin:0}
+.offline-page{padding:48px 0 72px}
 .dash-visits{grid-column:1/-1}
 .dash-visits .visits-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px}
 .dash-card .visits-period,.dash-card .visits-period label{margin:0;padding:0;border:0;background:none;box-shadow:none;display:block;width:auto;max-width:none}
@@ -907,7 +925,12 @@ function layout(title, main, options = {}) {
 <title>${escapeHtml(fullTitle)}</title>
 ${seoTags(fullTitle, seo)}
 <link rel="icon" type="image/png" href="/assets/favicon.png">
-<link rel="apple-touch-icon" href="/assets/favicon.png">
+<link rel="apple-touch-icon" href="/assets/icone-apple-180.png">
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="apple-mobile-web-app-title" content="Mon Nzonzi">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
 <link rel="preload" href="/assets/outfit.woff2" as="font" type="font/woff2" crossorigin>
 <style>${catalogCss}</style>
 </head>
@@ -921,6 +944,7 @@ ${languageSwitch}
 ${main}
 <footer><div class="shell"><a class="brand" href="/" aria-label="Mon Nzonzi, accueil">${brandLogo(true)}</a><span>Une parole qui rassemble.</span><span class="footer-links"><a class="social" href="https://www.instagram.com/monnzonzi/" target="_blank" rel="noopener" aria-label="Mon Nzonzi sur Instagram">${icon('instagram')}<span>@monnzonzi</span></a>${closed ? '' : '<a href="/nzonzi">Les nzonzi</a><a href="/a-propos">À propos</a><a href="/faq">FAQ</a>'}<a href="/blog">Blog</a><a href="/famille">Espace famille</a><a href="/partenaire">Espace nzonzi</a><a class="footer-contact" href="/contact">Contactez-nous</a></span>
 <nav class="legal-links" aria-label="Informations légales"><a href="/mentions-legales">Mentions légales</a><a href="/confidentialite">Confidentialité</a><a href="/cgu">Conditions d’utilisation</a></nav></div></footer>
+${PWA_REGISTER}
 </body></html>`;
 }
 
@@ -1237,7 +1261,22 @@ export async function mailLanguage(env, email) {
 }
 // team : email destiné à l'équipe, toujours en français. lang : langue imposée (celle de la page, pour un code demandé à l'instant).
 // keep : textes écrits par une personne, jamais traduits.
-export async function sendMail(env, { to, subject, text, html: inner, replyTo, bcc = [], headers, team = false, lang, keep = [] }) {
+// push : adresse (chemin du site) d'une notification envoyée en même temps sur les téléphones des destinataires
+// qui les ont activées (worker/push.js). Seulement pour les nouvelles demandes, messages, réservations et rendez-vous.
+export async function sendMail(env, mail) {
+  const phones = mail.push && !mail.team ? notifyPhones(env, mail) : null;
+  try { return await sendMailOnly(env, mail); } finally { if (phones) await phones; }
+}
+// Le texte de la notification est l'objet de l'email, dans la langue du destinataire.
+async function notifyPhones(env, { to, subject, push, lang, keep = [] }) {
+  const recipients = [...new Set(to.map(email => String(email || '').trim().toLowerCase()).filter(Boolean))];
+  await Promise.all(recipients.map(async email => {
+    const language = lang || await mailLanguage(env, email);
+    const body = language === 'fr' ? subject : translateMail({ subject, text: '', html: '' }, language, keep).subject;
+    await sendPush(env, [email], { title: 'Mon Nzonzi', body, url: push });
+  })).catch(() => {});
+}
+async function sendMailOnly(env, { to, subject, text, html: inner, replyTo, bcc = [], headers, team = false, lang, keep = [] }) {
   if (!mailEnabled(env)) return false;
   const recipients = [...new Set(to.map(email => email.trim().toLowerCase()).filter(Boolean))];
   if (!recipients.length) return false;
@@ -1596,7 +1635,7 @@ ${masked ? `<p style="margin:0 0 22px">${mailButton('Répondre à la famille', o
 <p style="margin:0 0 22px">${mailButton('Confirmer la réception à la famille', origin + '/partenaire#demandes', true)}</p>
 <p style="margin:0;color:${mailColors.olive};font-size:13px">Vous pouvez aussi simplement répondre à cet email : votre réponse arrive directement chez la famille. En confirmant la réception depuis votre espace, la famille est rassurée.</p>`}`;
     const sent = await sendMail(env, {
-      to: [to], bcc: adminEmails(env),
+      to: [to], bcc: adminEmails(env), push: origin + '/partenaire#demandes',
       subject: `Nouvelle demande de ${values.name} · ${CEREMONY_TYPES[values.type]} · ${values.city}`,
       text, html, keep: [values.message], ...(masked ? {} : { replyTo: { email: values.email, name: values.name } }),
     });
@@ -2134,7 +2173,7 @@ export function trackingConfig(env) {
 export const trackingActive = env => Object.keys(trackingConfig(env)).length > 0;
 // Pages où les pixels peuvent être chargés (après accord) : pages publiques uniquement.
 export function trackedPath(pathname) {
-  return !/^\/(partenaire|famille|reservation|echange|stripe|api|avis|photo|planner|boutique\/merci)(\/|$)/.test(pathname);
+  return !/^\/(partenaire|famille|reservation|echange|stripe|api|avis|photo|planner|boutique\/merci|hors-ligne)(\/|$)/.test(pathname);
 }
 // CSP élargie aux seules plateformes actives.
 export function trackingCsp(base, config) {
@@ -2243,6 +2282,7 @@ ${legalInfo.publisher ? `    <dt>Entrepreneur</dt><dd>${escapeHtml(legalInfo.pub
     <li><strong>Formulaire « Contactez-nous »</strong> : nom, email, téléphone (facultatif), motif et message. Ils nous sont envoyés par email pour vous répondre et ne sont pas enregistrés sur le site.</li>
     ${plannerVisible(env) ? '<li><strong>Planners</strong> : votre email d’achat ou de réservation, et ce que vous écrivez dans votre planner (dates, listes, prénoms, tailles, téléphones, invités, budget, devis et contrats ajoutés, deuxième adresse pour les rappels). Ces informations servent uniquement à faire marcher votre planner et à envoyer vos rappels par email, que vous pouvez arrêter (exécution du contrat, article 6.1.b du RGPD). L’équipe Mon Nzonzi voit les ventes, pas le contenu des planners. Demandez l’accord de vos proches avant de noter leurs informations.</li>' : ''}
     <li><strong>Langue</strong> : si vous consultez le site dans une autre langue que le français, nous gardons ce choix avec votre adresse email pour vous écrire dans cette langue.</li>
+    <li><strong>Notifications</strong> : si vous les activez dans votre espace, nous gardons l’adresse technique donnée par votre navigateur (service de Google, Apple, Mozilla ou Microsoft) pour vous prévenir d’une nouvelle demande, d’un message, d’un rendez-vous ou d’une étape de réservation. Le contenu est chiffré pour votre seul appareil. Vous pouvez les couper à tout moment ; elles s’arrêtent aussi quand vous vous déconnectez sur cet appareil ou supprimez votre compte.</li>
     <li><strong>Données techniques</strong> : adresse IP et journaux techniques, utilisés pour la sécurité du site et contre les envois abusifs. L’adresse IP liée à une demande est conservée sous une forme non lisible (empreinte).</li>
   </ul>
   <h2>Pourquoi et sur quelle base</h2>
@@ -3246,6 +3286,116 @@ const PROFILE_STATES = {
 };
 
 // Tableau de bord : résumé du profil, demandes des familles (et leurs messages), paiements.
+// ——— App installable (PWA) et notifications sur le téléphone ———
+// Le site s'installe sur l'écran d'accueil (manifeste /manifest.webmanifest, icônes, service worker /sw.js avec une page
+// « Pas de connexion »). Les notifications sont activées depuis l'espace nzonzi ou famille (appPanel, worker/push.js).
+// Les textes du panneau sont dans la page (traduits comme le reste), le script ne fait que les afficher.
+const PWA_REGISTER = `<script>if('serviceWorker' in navigator)addEventListener('load',()=>navigator.serviceWorker.register('/sw.js').catch(()=>{}));</script>`;
+const PWA_OFFLINE_FILES = ['/hors-ligne', '/assets/outfit.woff2', '/assets/mon-nzonzi.webp', '/assets/mon-nzonzi-clair.webp', '/assets/favicon.png', '/assets/icone-192.png'];
+const PWA_MANIFEST = {
+  id: '/', name: 'Mon Nzonzi', short_name: 'Mon Nzonzi', lang: 'fr', dir: 'ltr',
+  description: 'Trouvez le nzonzi qui portera la parole de votre famille aux fiançailles et à la dot.',
+  start_url: '/', scope: '/', display: 'standalone', orientation: 'portrait',
+  background_color: '#E7E5DD', theme_color: '#382D20', categories: ['lifestyle', 'social'],
+  icons: [
+    { src: '/assets/icone-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
+    { src: '/assets/icone-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
+    { src: '/assets/icone-masquable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+  ],
+  shortcuts: [
+    { name: 'Espace nzonzi', url: '/partenaire', icons: [{ src: '/assets/icone-192.png', sizes: '192x192' }] },
+    { name: 'Espace famille', url: '/famille', icons: [{ src: '/assets/icone-192.png', sizes: '192x192' }] },
+  ],
+};
+// Service worker : pages toujours demandées au site (rien de privé n'est gardé), page « Pas de connexion » si le réseau
+// manque ; notifications reçues et ouverture de la bonne page au toucher. Changer PWA_CACHE quand ses fichiers changent.
+const PWA_CACHE = 'mnz-hors-ligne-1';
+const PWA_WORKER = `const CACHE=${JSON.stringify(PWA_CACHE)},OFFLINE='/hors-ligne',FILES=${JSON.stringify(PWA_OFFLINE_FILES)};
+self.addEventListener('install',e=>{e.waitUntil(caches.open(CACHE).then(c=>c.addAll(FILES)).then(()=>self.skipWaiting()));});
+self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(n=>n!==CACHE).map(n=>caches.delete(n)))).then(()=>self.clients.claim()));});
+self.addEventListener('fetch',e=>{const r=e.request;if(r.method!=='GET')return;const u=new URL(r.url);if(u.origin!==location.origin)return;
+if(r.mode==='navigate'){e.respondWith(fetch(r).catch(()=>caches.match(OFFLINE).then(p=>p||Response.error())));return;}
+if(u.pathname!==OFFLINE&&FILES.includes(u.pathname))e.respondWith(fetch(r).catch(()=>caches.match(u.pathname).then(p=>p||Response.error())));});
+self.addEventListener('push',e=>{let d={};try{d=e.data?e.data.json():{};}catch(x){}
+e.waitUntil(self.registration.showNotification(d.title||'Mon Nzonzi',{body:d.body||'',icon:'/assets/icone-192.png',badge:'/assets/badge-96.png',tag:d.tag||undefined,data:{url:typeof d.url==='string'&&d.url.startsWith('/')?d.url:'/'}}));});
+self.addEventListener('notificationclick',e=>{e.notification.close();const target=new URL((e.notification.data&&e.notification.data.url)||'/',location.origin).href;
+e.waitUntil(clients.matchAll({type:'window',includeUncontrolled:true}).then(list=>{for(const c of list)if(c.url===target&&'focus' in c)return c.focus();return clients.openWindow(target);}));});
+`;
+const pwaHeaders = (type, cache = 'no-cache') => ({ 'Content-Type': type, 'Cache-Control': cache, 'X-Content-Type-Options': 'nosniff' });
+// /manifest.webmanifest, /sw.js et /hors-ligne (ouverts même quand le site est fermé avant son ouverture).
+export function pwaRoute(request, pathname) {
+  if (!['/manifest.webmanifest', '/sw.js', '/hors-ligne'].includes(pathname)) return null;
+  if (!['GET', 'HEAD'].includes(request.method)) return new Response('Méthode non autorisée', { status: 405 });
+  const body = pathname === '/manifest.webmanifest' ? JSON.stringify(PWA_MANIFEST)
+    : pathname === '/sw.js' ? PWA_WORKER
+    : layout('Pas de connexion', `<main class="legal" id="main"><div class="shell offline-page">
+  <p class="kicker">Mon Nzonzi</p>
+  <h1>Pas de <strong>connexion internet</strong></h1>
+  <p>Vérifiez votre connexion (wifi ou données mobiles), puis réessayez.</p>
+  <p><button class="btn" type="button" id="offline-retry">Réessayer</button></p>
+</div></main>
+<script>document.getElementById('offline-retry').addEventListener('click',()=>location.reload());</script>`);
+  const type = pathname === '/manifest.webmanifest' ? 'application/manifest+json; charset=utf-8' : pathname === '/sw.js' ? 'text/javascript; charset=utf-8' : 'text/html; charset=utf-8';
+  return new Response(request.method === 'HEAD' ? null : body, { headers: pwaHeaders(type, pathname === '/manifest.webmanifest' ? 'public, max-age=3600' : 'no-cache') });
+}
+// Panneau « L'app Mon Nzonzi » des espaces : installer l'app, activer ou couper les notifications sur cet appareil.
+export function appPanel(espace) {
+  const what = espace === 'nzonzi'
+    ? 'Recevez une notification sur ce téléphone à chaque nouvelle demande, nouveau message, réservation ou paiement.'
+    : 'Recevez une notification sur ce téléphone quand un nzonzi vous répond, vous écrit, ou quand votre réservation avance.';
+  return `<section class="panel app-panel" id="app" aria-labelledby="app-title" data-espace="${espace === 'nzonzi' ? 'nzonzi' : 'famille'}">
+    <div class="app-icon" aria-hidden="true"><img src="/assets/icone-192.png" alt="" width="56" height="56"></div>
+    <div class="app-copy">
+      <p class="kicker">L’app Mon Nzonzi</p>
+      <h2 id="app-title">Mon Nzonzi <strong>sur votre téléphone</strong></h2>
+      <p class="note">${what} Les emails continuent d’arriver comme avant.</p>
+      <div class="actions">
+        <button class="btn" type="button" data-push-on hidden>Activer les notifications</button>
+        <button class="btn secondary" type="button" data-push-off hidden>Couper les notifications sur cet appareil</button>
+        <button class="btn secondary" type="button" data-install hidden>Installer l’app</button>
+      </div>
+      <p class="note app-state" role="status" data-state></p>
+      <div class="app-ios" data-ios hidden>
+        <p><strong>Sur iPhone ou iPad :</strong> ouvrez ce site dans Safari, touchez le bouton Partager (le carré avec une flèche), puis « Sur l’écran d’accueil ». Ouvrez ensuite Mon Nzonzi depuis la nouvelle icône pour activer les notifications.</p>
+      </div>
+      <p hidden data-msg="on">Notifications activées sur cet appareil.</p>
+      <p hidden data-msg="off">Notifications coupées sur cet appareil.</p>
+      <p hidden data-msg="denied">Les notifications sont bloquées pour Mon Nzonzi. Autorisez-les dans les réglages de votre téléphone ou de votre navigateur, puis réessayez.</p>
+      <p hidden data-msg="unsupported">Ce navigateur ne permet pas les notifications. Essayez avec Chrome, Safari ou Firefox à jour.</p>
+      <p hidden data-msg="error">Une erreur est survenue. Réessayez dans un instant.</p>
+      <p hidden data-msg="installed">L’app est installée sur cet appareil.</p>
+    </div>
+  </section>
+<script>
+(()=>{const box=document.getElementById('app');if(!box)return;const espace=box.dataset.espace;const q=s=>box.querySelector(s);
+const on=q('[data-push-on]'),off=q('[data-push-off]'),inst=q('[data-install]'),state=q('[data-state]'),ios=q('[data-ios]');
+const say=k=>{state.textContent=k?q('[data-msg="'+k+'"]').textContent:'';};
+const standalone=matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
+const apple=/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+const pushOk='serviceWorker' in navigator&&'PushManager' in window&&'Notification' in window;
+const key=s=>{const b=atob(s.replace(/-/g,'+').replace(/_/g,'/')+'='.repeat((4-s.length%4)%4));return Uint8Array.from(b,c=>c.charCodeAt(0));};
+const send=(method,body)=>fetch('/api/notifications',{method,headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}).then(r=>{if(!r.ok)throw 0;});
+const show=sub=>{on.hidden=Boolean(sub);off.hidden=!sub;};
+let deferred=null;addEventListener('beforeinstallprompt',e=>{e.preventDefault();deferred=e;inst.hidden=false;});
+inst.addEventListener('click',async()=>{if(!deferred)return;deferred.prompt();await deferred.userChoice.catch(()=>{});deferred=null;inst.hidden=true;});
+if(standalone)say('installed');
+if(!pushOk){if(apple&&!standalone)ios.hidden=false;else say('unsupported');return;}
+navigator.serviceWorker.register('/sw.js').catch(()=>{});
+navigator.serviceWorker.ready.then(async reg=>{const sub=await reg.pushManager.getSubscription();
+ if(sub&&Notification.permission==='granted'){show(sub);send('POST',{...sub.toJSON(),espace}).catch(()=>{});}else show(null);
+ if(Notification.permission==='denied')say('denied');});
+on.addEventListener('click',async()=>{on.disabled=true;try{
+ const perm=await Notification.requestPermission();if(perm!=='granted'){say(perm==='denied'?'denied':'');return;}
+ const r=await fetch('/api/notifications',{cache:'no-store'});if(!r.ok)throw 0;const {publicKey}=await r.json();
+ const reg=await navigator.serviceWorker.ready;let sub=await reg.pushManager.getSubscription();
+ if(!sub)sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:key(publicKey)});
+ await send('POST',{...sub.toJSON(),espace});show(sub);say('on');
+}catch(e){say('error');}finally{on.disabled=false;}});
+off.addEventListener('click',async()=>{off.disabled=true;try{const reg=await navigator.serviceWorker.ready;const sub=await reg.pushManager.getSubscription();
+ if(sub){await send('DELETE',{endpoint:sub.endpoint}).catch(()=>{});await sub.unsubscribe();}show(null);say('off');}catch(e){say('error');}finally{off.disabled=false;}});
+})();
+</script>`;
+}
 export function partnerDashboard({ profile = null, requests = null, payments = '', photo = false, visits = null }) {
   const p = profile?.profile || null;
   const unread = (requests || []).filter(r => !r.read_at).length;
@@ -3288,6 +3438,7 @@ export function partnerDashboard({ profile = null, requests = null, payments = '
   </div>
   ${spaceTabs('dashboard', { unread, payments: Boolean(payments) })}
   <div class="dash-grid">${profileCard}${requestsCard}${paymentsCard}${visitsCard}</div>
+  ${appPanel('nzonzi')}
   ${partnerRequests(requests)}
   ${payments}
 </div></main>${p && photo ? `
