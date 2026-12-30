@@ -236,7 +236,18 @@ for (const day of ['2027-03-02', '2027-03-03', '2027-03-04', '2027-03-05']) asse
 // Passage du lundi après-midi : seulement le bilan de la semaine, une fois.
 const { readFileSync } = await import('node:fs');
 const crons = JSON.parse(readFileSync(new URL('../wrangler.toml', import.meta.url), 'utf8').match(/^crons = (.*)$/m)[1]);
-assert.equal(crons.length, 2);
+assert.equal(crons.length, 3);
+// Passage du 30 décembre : seulement la relance « code jamais saisi », une fois.
+at('2026-12-30T08:45:00Z');
+account('nonv30', 'nonv30@example.test', null);
+db.prepare("UPDATE nzonzi_accounts SET created_at = '2026-12-27T10:00:00.000Z' WHERE id = 'nonv30'").run();
+for (const expected of [1, 0]) {
+  sent.length = 0;
+  const waits = [];
+  await worker.scheduled({ cron: crons[2] }, env, { waitUntil: p => waits.push(p) });
+  await Promise.all(waits);
+  assert.deepEqual(sent.map(to), expected ? ['nonv30@example.test'] : []);
+}
 db.prepare("DELETE FROM followup_mails WHERE kind = 'weekly'").run();
 db.prepare("DELETE FROM followup_mails WHERE kind = 'digest'").run();
 at('2027-03-01T13:00:00Z');

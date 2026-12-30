@@ -2,7 +2,7 @@ import { adminEmails, adminPage, layout, catalog, ceremonyDates, comingSoonRespo
 import { familyRoute, familySession, familySha256 } from './family.js';
 import { pushRoute } from './push.js';
 import { appEnabled, appHiddenPhoto, appTestRoute, menuPage, withAppNav } from './mobile.js';
-import { familyFollowupCron, familyReadMail, nzonziEmailsRoute, nzonziFollowupCron, nzonziReceivedMail, nzonziRejectMail, nzonziRemovedMail, nzonziWeeklyCron, profileReason, profileReasons, WEEKLY_CRON } from './followup.js';
+import { familyFollowupCron, familyReadMail, nzonziEmailsRoute, nzonziFollowupCron, nzonziReceivedMail, nzonziRejectMail, nzonziRemovedMail, nzonziSignupCodeCron, nzonziWeeklyCron, profileReason, profileReasons, SIGNUP_CODE_CRON, WEEKLY_CRON } from './followup.js';
 import { NZONZI_AUTH_PATHS, nzonziAuthRoute, nzonziLoginPath, nzonziSession } from './nzonzi-account.js';
 import { languageRoute, localize } from './i18n.js';
 import { partnerRdvApi, preparationCron } from './preparation.js';
@@ -693,6 +693,7 @@ const app = {
 async scheduled(event,env,ctx){
  // Lundi après-midi : seulement le bilan de la semaine, pour les nzonzi qui ne l'ont pas encore reçu.
  if(event?.cron===WEEKLY_CRON)return background(ctx,nzonziWeeklyCron(env));
+ if(event?.cron===SIGNUP_CODE_CRON)return background(ctx,nzonziSignupCodeCron(env));
  await background(ctx,sendReviewInvitations(env));if(env.DB)await background(ctx,forgetOldViews(env,parisDay()));await background(ctx,bookingsCron(env,undefined,Date.now(),ctx));await background(ctx,nzonziFollowupCron(env));await background(ctx,familyFollowupCron(env));await background(ctx,planCron(env));await background(ctx,preparationCron(env));},
 // Langue : /langue/nl ou /langue/fr mémorise le choix ; les pages sont traduites à la sortie (worker/i18n.js).
 async fetch(request,env,ctx){const choice=languageRoute(request);if(choice)return withSecurityHeaders(choice);const response=await app.route(request,env,ctx);await background(ctx,recordSiteVisit(request,env,response));{const action=siteActionOf(request,response);if(action)await background(ctx,recordSiteAction(request,env,action));}await background(ctx,recordSignupPage(request,env,response));return withSecurityHeaders(await withWebAnalytics(request,env,await localize(request,await withAppNav(request,await withShopLink(request,env,await withTracking(request,env,response))))));},

@@ -595,6 +595,15 @@ export async function nzonziWeeklyCron(env, origin = SITE_ORIGIN, now = Date.now
   return done;
 }
 
+// Passage du 30/12/2026 (wrangler.toml) : la relance N2 bis seule, sans attendre le lendemain matin.
+export const SIGNUP_CODE_CRON = '*/15 8-9 30 12 *';   // identique dans wrangler.toml
+export async function nzonziSignupCodeCron(env, origin = SITE_ORIGIN, now = Date.now()) {
+  const done = { signupCode: 0 };
+  if (!env?.DB || !mailEnabled(env)) return done;
+  try { await fuSignupCodeReminders(env, origin, now, fuParisDay(now), done); } catch (error) { console.error('Suivi nzonzi', 'fuSignupCodeReminders', error?.message); }
+  return done;
+}
+
 // Motifs de refus (reject) ou de retrait (unpublish) d'un profil : liste, et libellé d'un index ('' si invalide).
 export const profileReasons = action => action === 'unpublish' ? PROFILE_REMOVE_REASONS : PROFILE_REJECT_REASONS;
 export function profileReason(action, index) {
