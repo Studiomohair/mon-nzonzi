@@ -2576,7 +2576,7 @@ export function adminPage(extra = '', shop = '') {
     <p id="signups-status" class="muted" role="status"></p>
     <ol id="signups-funnel" class="funnel"></ol>
     <ul id="signups-leaks" class="signups-leaks"></ul>
-    <h3 class="visits-h">Inscriptions pas terminées</h3><p class="muted">Comptes créés sans profil envoyé. Ils reçoivent 2 relances automatiques par email une fois leur adresse confirmée ; vous pouvez aussi les contacter vous-même.</p>
+    <h3 class="visits-h">Inscriptions pas terminées</h3><p class="muted">Comptes créés sans profil envoyé. Relances automatiques par email : une le lendemain si l’adresse n’est pas confirmée, puis deux si le profil n’est pas envoyé ; vous pouvez aussi les contacter vous-même.</p>
     <div id="list-abandons" class="admin-list"></div></section>
     <label class="field admin-search"><span>Rechercher un nzonzi</span><input type="search" data-search="nzonzi" placeholder="Nom, ville, email…"></label>
     <section aria-labelledby="pending-title"><h2 id="pending-title">À valider</h2><div id="list-pending" class="admin-list" data-filter="nzonzi"></div></section>
@@ -3021,7 +3021,7 @@ function renderSignups(data) {
     article.append(el('span', stageNames[a.stage] || '', 'admin-state'), el('h3', a.name || a.email));
     const meta = el('div', '', 'admin-meta');
     const mail = el('a', a.email); mail.href = 'mailto:' + a.email; meta.append(mail);
-    for (const t of ['Compte créé le ' + when(a.createdAt), a.profileStartedAt ? 'Profil commencé le ' + when(a.profileStartedAt) : '', a.stage === 'code' ? '' : (a.reminders ? a.reminders + (a.reminders > 1 ? ' relances automatiques envoyées' : ' relance automatique envoyée') : 'Pas encore relancé')]) if (t) meta.append(el('span', t));
+    for (const t of ['Compte créé le ' + when(a.createdAt), a.profileStartedAt ? 'Profil commencé le ' + when(a.profileStartedAt) : '', (a.reminders ? a.reminders + (a.reminders > 1 ? ' relances automatiques envoyées' : ' relance automatique envoyée') : 'Pas encore relancé')]) if (t) meta.append(el('span', t));
     article.append(meta); return article;
   }) : [el('p', 'Personne pour le moment.', 'muted')]));
 }

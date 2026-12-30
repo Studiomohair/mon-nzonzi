@@ -4,6 +4,7 @@
 // {n} remplace un nombre, {x} / {y} / {z} un texte variable (nom, date, montant), lui-même traduit s’il est connu.
 // Choix de vocabulaire : « dot » = bruidsschat, « fiançailles » = verloving, vouvoiement = « u ». « nzonzi » reste tel quel.
 export const neerlandais = {
+  "Cliquez sur le bouton : un code à 6 chiffres arrive tout de suite par email. Vous le saisirez sur la page suivante.": "Klik op de knop: u ontvangt meteen een code van 6 cijfers per e-mail. U vult hem in op de volgende pagina.",
   "Les nzonzi : trouver un porte-parole près de chez vous": "De nzonzi: vind een woordvoerder bij u in de buurt",
   "Devenir nzonzi : créer mon profil gratuitement": "Nzonzi worden: mijn profiel gratis aanmaken",
   "Mon Nzonzi · Trouver un nzonzi pour vos fiançailles et votre dot": "Mon Nzonzi · Vind een nzonzi voor uw verloving en uw bruidsschat",
@@ -642,6 +643,7 @@ export const neerlandais = {
   "Payée le {x} : {y} vous seront versés après la cérémonie du {z}, quand la famille l’aura confirmée.": "Betaald op {x}: {y} wordt aan u uitbetaald na de ceremonie van {z}, zodra de familie die heeft bevestigd.",
   "Aucune demande pour le moment.": "Nog geen aanvragen.",
   "Plus qu’une <strong>étape</strong>": "Nog één <strong>stap</strong>",
+  "Recevoir un <strong>code</strong>": "Een <strong>code</strong> ontvangen",
   "Confirmer mon <strong>adresse</strong>": "Mijn <strong>adres</strong> bevestigen",
   "Confirmez votre adresse email : c’est là que vous recevrez les demandes des familles.": "Bevestig uw e-mailadres: daar ontvangt u de aanvragen van families.",
   "Connexion à mon espace nzonzi · Mon Nzonzi": "Inloggen op mijn nzonzi-ruimte · Mon Nzonzi",
@@ -1654,6 +1656,11 @@ export const neerlandais = {
 };
 // Phrases propres aux emails (worker/i18n.js, translateMail) : jamais appliquées aux pages du site.
 export const neerlandaisEmails = {
+  "Votre inscription sur Mon Nzonzi n’est pas terminée": "Uw inschrijving op Mon Nzonzi is nog niet voltooid",
+  "Vous avez commencé à créer votre compte nzonzi, et nous en sommes très heureux. Il reste à confirmer votre adresse email avec un code à 6 chiffres.": "U bent begonnen met het aanmaken van uw nzonzi-account, en daar zijn we heel blij mee. U hoeft alleen nog uw e-mailadres te bevestigen met een code van 6 cijfers.",
+  "Cliquez sur le bouton ci-dessous : un nouveau code arrive tout de suite par email. Si vous ne le voyez pas, regardez dans les indésirables.": "Klik op de knop hieronder: u ontvangt meteen een nieuwe code per e-mail. Ziet u hem niet, kijk dan bij uw ongewenste e-mail.",
+  "Ensuite, il ne restera plus que votre profil : une dizaine de minutes, et les familles pourront vous découvrir après notre relecture.": "Daarna ontbreekt alleen nog uw profiel: een tiental minuten, en de families kunnen u ontdekken zodra wij het hebben nagelezen.",
+  "Quelque chose vous bloque ? Répondez simplement à cet email, nous vous aidons avec plaisir. Si vous n’êtes pas à l’origine de cette inscription, ignorez ce message.": "Lukt er iets niet? Beantwoord gewoon deze e-mail, we helpen u graag. Als u zich niet hebt ingeschreven, negeer dan dit bericht.",
   "la cérémonie de dot": "de bruidsschatceremonie",
   "la cérémonie de dot le {x}": "de bruidsschatceremonie op {x}",
   "la cérémonie de dot à {y}": "de bruidsschatceremonie in {y}",

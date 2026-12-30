@@ -172,6 +172,13 @@ function nzLoginPage(state = {}) {
     ${legacyNote(state.next)}`);
 }
 function nzCodePage(state = {}) {
+  // Arrivée depuis l'email de relance (worker/followup.js) : l'ancien code a expiré, on propose d'abord d'en recevoir un nouveau.
+  if (state.fresh) return nzPage('Confirmer mon adresse email', { heading: 'Plus qu’une <strong>étape</strong>', lead: 'Confirmez votre adresse email : c’est là que vous recevrez les demandes des familles.', short: true }, `
+    <div><h2>Recevoir un <strong>code</strong></h2></div>
+    <p>Cliquez sur le bouton : un code à 6 chiffres arrive tout de suite par email. Vous le saisirez sur la page suivante.</p>
+    <form method="post" action="/partenaire/code"><input type="hidden" name="email" value="${escapeHtml(state.email || '')}"><input type="hidden" name="action" value="renvoyer">
+      <button class="btn" type="submit">Recevoir un code ${icon('arrow')}</button>
+    </form>`);
   return nzPage('Confirmer mon adresse email', { heading: 'Plus qu’une <strong>étape</strong>', lead: 'Confirmez votre adresse email : c’est là que vous recevrez les demandes des familles.', short: true }, `
     <div><h2>Confirmer mon <strong>adresse</strong></h2></div>
     ${nzFeedback(state.notice || `Nous avons envoyé un code à 6 chiffres à ${state.email}. Il est valable 15 minutes. Pensez à regarder dans les indésirables.`)}${nzFeedback(state.error, true)}
@@ -277,7 +284,7 @@ export async function nzonziAuthRoute(request, env, path) {
 
     if (path === '/partenaire/code') {
       if (!emailPattern.test(emailIn)) return nzRedirect(nzWithNext('/partenaire/inscription', next));
-      if (isRead) return show(nzCodePage({ next, email: emailIn }));
+      if (isRead) return show(nzCodePage({ next, email: emailIn, fresh: url.searchParams.get('nouveau') === '1' }));
       const row = await env.DB.prepare('SELECT id, email, name, verified_at FROM nzonzi_accounts WHERE email = ?').bind(emailIn).first();
       if (form.get('action') === 'renvoyer') {
         const result = row && !row.verified_at ? await sendCode(env, request, { ...row, name: row.name.split(' ')[0] }, 'verify', '', NZ_CODES) : 'sent';
