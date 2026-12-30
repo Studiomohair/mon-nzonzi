@@ -5,6 +5,7 @@
 // « 1er » : « 1. » indique que le jour s’écrit avec un point (« 12. Juni 2027 »).
 // Choix de vocabulaire : « dot » = Brautpreis, « fiançailles » = Verlobung, vouvoiement = « Sie ». « Nzonzi » prend une majuscule.
 export const allemand = {
+  "Cliquez sur le bouton : un code à 6 chiffres arrive tout de suite par email. Vous le saisirez sur la page suivante.": "Klicken Sie auf die Schaltfläche: Ein 6-stelliger Code kommt sofort per E-Mail. Sie geben ihn auf der nächsten Seite ein.",
   "1er": "1.",
   "Les nzonzi : trouver un porte-parole près de chez vous": "Die Nzonzi: eine Person finden, die für Ihre Familie spricht",
   "Devenir nzonzi : créer mon profil gratuitement": "Nzonzi werden: mein Profil kostenlos erstellen",
@@ -644,6 +645,7 @@ export const allemand = {
   "Payée le {x} : {y} vous seront versés après la cérémonie du {z}, quand la famille l’aura confirmée.": "Bezahlt am {x}: {y} werden Ihnen nach der Zeremonie am {z} ausgezahlt, sobald die Familie sie bestätigt hat.",
   "Aucune demande pour le moment.": "Noch keine Anfragen.",
   "Plus qu’une <strong>étape</strong>": "Nur noch ein <strong>Schritt</strong>",
+  "Recevoir un <strong>code</strong>": "<strong>Code</strong> erhalten",
   "Confirmer mon <strong>adresse</strong>": "Meine <strong>Adresse</strong> bestätigen",
   "Confirmez votre adresse email : c’est là que vous recevrez les demandes des familles.": "Bestätigen Sie Ihre E-Mail-Adresse: Dort erhalten Sie die Anfragen der Familien.",
   "Connexion à mon espace nzonzi · Mon Nzonzi": "Anmeldung im Nzonzi-Bereich · Mon Nzonzi",
@@ -1656,6 +1658,11 @@ export const allemand = {
 };
 // Phrases propres aux emails (worker/i18n.js, translateMail) : jamais appliquées aux pages du site.
 export const allemandEmails = {
+  "Votre inscription sur Mon Nzonzi n’est pas terminée": "Ihre Registrierung bei Mon Nzonzi ist noch nicht abgeschlossen",
+  "Vous avez commencé à créer votre compte nzonzi, et nous en sommes très heureux. Il reste à confirmer votre adresse email avec un code à 6 chiffres.": "Sie haben begonnen, Ihr Nzonzi-Konto zu erstellen, und das freut uns sehr. Sie müssen nur noch Ihre E-Mail-Adresse mit einem 6-stelligen Code bestätigen.",
+  "Cliquez sur le bouton ci-dessous : un nouveau code arrive tout de suite par email. Si vous ne le voyez pas, regardez dans les indésirables.": "Klicken Sie auf die Schaltfläche unten: Ein neuer Code kommt sofort per E-Mail. Falls Sie ihn nicht sehen, schauen Sie im Spam-Ordner nach.",
+  "Ensuite, il ne restera plus que votre profil : une dizaine de minutes, et les familles pourront vous découvrir après notre relecture.": "Danach fehlt nur noch Ihr Profil: etwa zehn Minuten, und die Familien können Sie nach unserer Prüfung entdecken.",
+  "Quelque chose vous bloque ? Répondez simplement à cet email, nous vous aidons avec plaisir. Si vous n’êtes pas à l’origine de cette inscription, ignorez ce message.": "Kommen Sie nicht weiter? Antworten Sie einfach auf diese E-Mail, wir helfen Ihnen gern. Wenn Sie sich nicht registriert haben, ignorieren Sie diese Nachricht.",
   "la cérémonie de dot": "die Brautpreis-Zeremonie",
   "la cérémonie de dot le {x}": "die Brautpreis-Zeremonie am {x}",
   "la cérémonie de dot à {y}": "die Brautpreis-Zeremonie in {y}",

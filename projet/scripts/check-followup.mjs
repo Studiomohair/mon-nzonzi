@@ -59,6 +59,10 @@ db.prepare("INSERT INTO followup_mails (kind, ref, sent_at) VALUES ('signup-1', 
 account('n40j', 'n40j@example.test', 40 * 24);  // trop ancien
 account('n1j', 'n1j@example.test', 24);         // trop récent
 account('nonv', 'nonv@example.test', null);     // adresse jamais confirmée
+db.prepare("UPDATE nzonzi_accounts SET created_at = ? WHERE id = 'nonv'").run(ago(5 * 24));
+account('nonvrecent', 'nonvrecent@example.test', null); // compte créé il y a 2 heures : pas encore de relance
+db.prepare("UPDATE nzonzi_accounts SET created_at = ? WHERE id = 'nonvrecent'").run(ago(2));
+account('nonvold', 'nonvold@example.test', null);       // créé il y a plus de 30 jours : plus de relance
 account('awa', 'awa@example.test', 30 * 24);    // a un profil : rien
 const request = (reference, hours, extra = {}) => db.prepare("INSERT INTO contact_requests (reference, profile_slug, family_name, family_email, ceremony_city, ceremony_date, ceremony_type, message, ip_hash, status, created_at, read_at) VALUES (?, ?, ?, ?, 'Paris', ?, ?, 'Bonjour', 'h', ?, ?, ?)")
   .run(reference, slug, extra.name || 'Famille ' + reference, reference + '@famille.test', extra.date ?? '2027-06-12', extra.type || 'dot', extra.status || 'sent', ago(hours), extra.read || null);
@@ -88,6 +92,15 @@ const signup1 = sent.filter(m => m.subject === 'Votre profil Mon Nzonzi vous att
 assert.deepEqual(signup1.map(to), ['n3j@example.test']);
 assert.match(signup1[0].htmlContent, /Bonjour Prénom,[\s\S]*mon-nzonzi\.fr\/partenaire\/profil[\s\S]*Terminer mon profil/);
 assert.deepEqual(sent.filter(m => m.subject === 'Pouvons-nous vous aider à finir votre profil ?').map(to), ['n8j@example.test']);
+// N2 bis : code jamais saisi, une relance avec un lien vers la page « Recevoir un code ».
+const signupCode = sent.filter(m => m.subject === 'Votre inscription sur Mon Nzonzi n’est pas terminée');
+assert.deepEqual(signupCode.map(to), ['nonv@example.test']);
+if (process.env.MNZ_APERCU_CODE) (await import('node:fs')).writeFileSync(process.env.MNZ_APERCU_CODE, signupCode[0].htmlContent);
+const codeLink = signupCode[0].textContent.match(/Recevoir un nouveau code : (\S+)/)[1];
+assert.equal(codeLink, 'https://mon-nzonzi.fr/partenaire/code?email=nonv%40example.test&nouveau=1');
+const codePage = await (await worker.fetch(new Request(codeLink), { ...env, SITE_FERME: 'non' })).text();
+assert.match(codePage, /name="action" value="renvoyer"[\s\S]*Recevoir un code/);
+assert.doesNotMatch(codePage, /Nous avons envoyé un code|name="code"/);
 // N8 : un seul email au nzonzi pour ses deux demandes en attente, copie à l'équipe (72 h).
 const waiting = sent.filter(m => /attendent votre réponse|attend votre réponse/.test(m.subject));
 assert.equal(waiting.length, 1);
@@ -116,7 +129,7 @@ assert.match(digest[0].textContent, /Cérémonies de la semaine \(2\)\n- 14 déc
 const tips = sent.filter(m => m.subject === 'Nos conseils pour que les familles vous choisissent');
 assert.deepEqual(tips.map(to), ['awa@example.test']);
 assert.match(tips[0].textContent, /· quelques lignes de plus sur votre parcours\n· les étapes que vous accompagnez \(vos prestations\)\n· vos années d’expérience\n· la zone où vous vous déplacez/);
-assert.equal(sent.filter(m => !m.subject.startsWith('Comment s’est passée')).length, 7, 'les invitations à donner un avis (existantes) partent aussi');
+assert.equal(sent.filter(m => !m.subject.startsWith('Comment s’est passée')).length, 8, 'les invitations à donner un avis (existantes) partent aussi');
 
 // Deuxième passage le même jour : rien n'est renvoyé.
 sent.length = 0;
@@ -223,7 +236,18 @@ for (const day of ['2027-03-02', '2027-03-03', '2027-03-04', '2027-03-05']) asse
 // Passage du lundi après-midi : seulement le bilan de la semaine, une fois.
 const { readFileSync } = await import('node:fs');
 const crons = JSON.parse(readFileSync(new URL('../wrangler.toml', import.meta.url), 'utf8').match(/^crons = (.*)$/m)[1]);
-assert.equal(crons.length, 2);
+assert.equal(crons.length, 3);
+// Passage du 30 décembre : seulement la relance « code jamais saisi », une fois.
+at('2026-12-30T08:45:00Z');
+account('nonv30', 'nonv30@example.test', null);
+db.prepare("UPDATE nzonzi_accounts SET created_at = '2026-12-27T10:00:00.000Z' WHERE id = 'nonv30'").run();
+for (const expected of [1, 0]) {
+  sent.length = 0;
+  const waits = [];
+  await worker.scheduled({ cron: crons[2] }, env, { waitUntil: p => waits.push(p) });
+  await Promise.all(waits);
+  assert.deepEqual(sent.map(to), expected ? ['nonv30@example.test'] : []);
+}
 db.prepare("DELETE FROM followup_mails WHERE kind = 'weekly'").run();
 db.prepare("DELETE FROM followup_mails WHERE kind = 'digest'").run();
 at('2027-03-01T13:00:00Z');

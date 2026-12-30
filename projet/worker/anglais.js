@@ -4,6 +4,7 @@
 // {n} remplace un nombre, {x} / {y} / {z} un texte variable (nom, date, montant), lui-même traduit s’il est connu.
 // Choix de vocabulaire : « dot » = dowry, « fiançailles » = engagement, « forfait » = package. « nzonzi » reste tel quel (they).
 export const anglais = {
+  "Cliquez sur le bouton : un code à 6 chiffres arrive tout de suite par email. Vous le saisirez sur la page suivante.": "Click the button: a 6-digit code arrives by email right away. You will enter it on the next page.",
   "Les nzonzi : trouver un porte-parole près de chez vous": "Our nzonzi: find a spokesperson near you",
   "Devenir nzonzi : créer mon profil gratuitement": "Become a nzonzi: create my profile for free",
   "Mon Nzonzi · Trouver un nzonzi pour vos fiançailles et votre dot": "Mon Nzonzi · Find a nzonzi for your engagement and dowry ceremony",
@@ -642,6 +643,7 @@ export const anglais = {
   "Payée le {x} : {y} vous seront versés après la cérémonie du {z}, quand la famille l’aura confirmée.": "Paid on {x}: {y} will be paid to you after the ceremony on {z}, once the family has confirmed it.",
   "Aucune demande pour le moment.": "No requests yet.",
   "Plus qu’une <strong>étape</strong>": "Just one more <strong>step</strong>",
+  "Recevoir un <strong>code</strong>": "Get a <strong>code</strong>",
   "Confirmer mon <strong>adresse</strong>": "Confirm my <strong>address</strong>",
   "Confirmez votre adresse email : c’est là que vous recevrez les demandes des familles.": "Confirm your email address: this is where you will receive requests from families.",
   "Connexion à mon espace nzonzi · Mon Nzonzi": "Log in to my nzonzi area · Mon Nzonzi",
@@ -1654,6 +1656,11 @@ export const anglais = {
 };
 // Phrases propres aux emails (worker/i18n.js, translateMail) : jamais appliquées aux pages du site.
 export const anglaisEmails = {
+  "Votre inscription sur Mon Nzonzi n’est pas terminée": "Your Mon Nzonzi registration is not finished",
+  "Vous avez commencé à créer votre compte nzonzi, et nous en sommes très heureux. Il reste à confirmer votre adresse email avec un code à 6 chiffres.": "You started creating your nzonzi account, and we are delighted. All that is left is to confirm your email address with a 6-digit code.",
+  "Cliquez sur le bouton ci-dessous : un nouveau code arrive tout de suite par email. Si vous ne le voyez pas, regardez dans les indésirables.": "Click the button below: a new code arrives by email right away. If you do not see it, check your spam folder.",
+  "Ensuite, il ne restera plus que votre profil : une dizaine de minutes, et les familles pourront vous découvrir après notre relecture.": "After that, only your profile is left: about ten minutes, and families will be able to discover you once we have reviewed it.",
+  "Quelque chose vous bloque ? Répondez simplement à cet email, nous vous aidons avec plaisir. Si vous n’êtes pas à l’origine de cette inscription, ignorez ce message.": "Is something holding you up? Simply reply to this email, we are happy to help. If you did not sign up, ignore this message.",
   "la cérémonie de dot": "the dowry ceremony",
   "la cérémonie de dot le {x}": "the dowry ceremony on {x}",
   "la cérémonie de dot à {y}": "the dowry ceremony in {y}",

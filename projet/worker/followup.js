@@ -5,6 +5,7 @@ import { payLivemode, stripeMode } from './payments.js';
 // N1 bienvenue (après le code de vérification, nouveau nzonzi sans profil) : nzonziWelcomeMail, appelé par nzonzi-account.js.
 // N4 profil à corriger, avec motif (refus dans l'admin) : nzonziRejectMail, appelé par index.js.
 // Tâche quotidienne (nzonziFollowupCron, 8 h UTC) :
+//   N2 bis compte créé mais adresse jamais confirmée : 1 jour après la création (un seul envoi, comptes de moins de 30 jours).
 //   N2 profil pas encore envoyé : 2 jours après la vérification du compte, puis 7 jours (2 envois au plus).
 //   N8 famille sans réponse : 24 h puis 72 h après la demande (copie à l'équipe à 72 h), un seul email par nzonzi et par jour.
 //   N9 rappel de cérémonie : 7 jours puis la veille, pour les réservations payées sur le site.
@@ -15,7 +16,8 @@ const FU_DAY = 24 * 3600 * 1000;
 const FU_REVIEW_HOURS = 48;           // délai de vérification annoncé aux nzonzi
 const FU_SIGNUP_FIRST_DAYS = 2;       // N2 : premier rappel
 const FU_SIGNUP_SECOND_DAYS = 7;      // N2 : second rappel
-const FU_SIGNUP_MAX_DAYS = 30;        // N2 : au-delà, plus de rappel
+const FU_SIGNUP_MAX_DAYS = 30;        // N2 et N2 bis : au-delà, plus de rappel
+const FU_SIGNUP_CODE_HOURS = 24;      // N2 bis : compte créé, code jamais saisi
 const FU_REQUEST_FIRST_HOURS = 24;    // N8 : premier rappel
 const FU_REQUEST_SECOND_HOURS = 72;   // N8 : second rappel, copie à l'équipe
 const FU_REQUEST_MAX_DAYS = 10;       // N8 : au-delà, plus de rappel (visible dans le résumé du lundi)
@@ -121,6 +123,31 @@ async function fuSignupReminders(env, origin, now, today, done) {
       button: 'Terminer mon profil', link: origin + '/partenaire/profil',
     });
     if (await fuSend(env, kind, row.id, now, mail)) done.signup++;
+  }
+}
+
+// N2 bis · Compte créé, mais code jamais saisi (30/12/2026) : sans lui, ni connexion ni profil. Le lien ouvre une page
+// avec un seul bouton pour recevoir un nouveau code (l'ancien n'est valable que 15 minutes).
+async function fuSignupCodeReminders(env, origin, now, today, done) {
+  const { results } = await env.DB.prepare(`SELECT a.id, a.email, a.name FROM nzonzi_accounts a WHERE a.verified_at IS NULL AND a.created_at < ? AND a.created_at > ?
+    AND NOT EXISTS (SELECT 1 FROM nzozi_profiles p WHERE p.user_id = a.id)
+    AND NOT EXISTS (SELECT 1 FROM followup_mails f WHERE f.kind = 'signup-code' AND f.ref = a.id) ORDER BY a.created_at LIMIT 100`)
+    .bind(new Date(now - FU_SIGNUP_CODE_HOURS * 3600000).toISOString(), new Date(now - FU_SIGNUP_MAX_DAYS * FU_DAY).toISOString()).all();
+  for (const row of results) {
+    const mail = fuMail({
+      to: [row.email],
+      subject: 'Votre inscription sur Mon Nzonzi n’est pas terminée',
+      name: fuFirstName(row.name),
+      title: 'il manque une petite étape.',
+      paragraphs: [
+        'Vous avez commencé à créer votre compte nzonzi, et nous en sommes très heureux. Il reste à confirmer votre adresse email avec un code à 6 chiffres.',
+        'Cliquez sur le bouton ci-dessous : un nouveau code arrive tout de suite par email. Si vous ne le voyez pas, regardez dans les indésirables.',
+        'Ensuite, il ne restera plus que votre profil : une dizaine de minutes, et les familles pourront vous découvrir après notre relecture.',
+      ],
+      button: 'Recevoir un nouveau code', link: `${origin}/partenaire/code?email=${encodeURIComponent(row.email)}&nouveau=1`,
+      note: 'Quelque chose vous bloque ? Répondez simplement à cet email, nous vous aidons avec plaisir. Si vous n’êtes pas à l’origine de cette inscription, ignorez ce message.',
+    });
+    if (await fuSend(env, 'signup-code', row.id, now, mail)) done.signupCode++;
   }
 }
 
@@ -549,10 +576,10 @@ export async function nzonziEmailsRoute(request, env, url) {
 
 // Tâche quotidienne (worker/index.js, scheduled). Chaque partie est indépendante : une erreur n'empêche pas les autres.
 export async function nzonziFollowupCron(env, origin = SITE_ORIGIN, now = Date.now()) {
-  const done = { signup: 0, requests: 0, ceremonies: 0, digest: 0, tips: 0, weekly: 0, payments: 0, prepare: 0, firstMission: 0, monthly: 0, inactive: 0 };
+  const done = { signupCode: 0, signup: 0, requests: 0, ceremonies: 0, digest: 0, tips: 0, weekly: 0, payments: 0, prepare: 0, firstMission: 0, monthly: 0, inactive: 0 };
   if (!env?.DB || !mailEnabled(env)) return done;
   const today = fuParisDay(now);
-  for (const step of [fuSignupReminders, fuRequestReminders, fuCeremonyReminders, fuMondayDigest, fuTipsReminders, fuWeeklyReport, fuPaymentsReminders, fuPrepareReminders, fuFirstMission, fuMonthlyReport, fuInactiveReminders]) {
+  for (const step of [fuSignupCodeReminders, fuSignupReminders, fuRequestReminders, fuCeremonyReminders, fuMondayDigest, fuTipsReminders, fuWeeklyReport, fuPaymentsReminders, fuPrepareReminders, fuFirstMission, fuMonthlyReport, fuInactiveReminders]) {
     try { await step(env, origin, now, today, done); } catch (error) { console.error('Suivi nzonzi', step.name, error?.message); }
   }
   return done;
@@ -565,6 +592,15 @@ export async function nzonziWeeklyCron(env, origin = SITE_ORIGIN, now = Date.now
   const done = { weekly: 0 };
   if (!env?.DB || !mailEnabled(env)) return done;
   try { await fuWeeklyReport(env, origin, now, fuParisDay(now), done); } catch (error) { console.error('Suivi nzonzi', 'fuWeeklyReport', error?.message); }
+  return done;
+}
+
+// Passage du 30/12/2026 (wrangler.toml) : la relance N2 bis seule, sans attendre le lendemain matin.
+export const SIGNUP_CODE_CRON = '*/15 8-9 30 12 *';   // identique dans wrangler.toml
+export async function nzonziSignupCodeCron(env, origin = SITE_ORIGIN, now = Date.now()) {
+  const done = { signupCode: 0 };
+  if (!env?.DB || !mailEnabled(env)) return done;
+  try { await fuSignupCodeReminders(env, origin, now, fuParisDay(now), done); } catch (error) { console.error('Suivi nzonzi', 'fuSignupCodeReminders', error?.message); }
   return done;
 }
 
