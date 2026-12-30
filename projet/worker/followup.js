@@ -99,6 +99,20 @@ export function nzonziRejectMail(origin, profile, { reason, comment, published }
 }
 
 // N2 · Compte vérifié, mais profil jamais envoyé.
+function fuSignupMail(origin, row, second) {
+  return fuMail({
+    to: [row.email],
+    subject: second ? 'Pouvons-nous vous aider à finir votre profil ?' : 'Votre profil Mon Nzonzi vous attend',
+    name: fuFirstName(row.name),
+    title: second ? 'nous pensons à vous.' : 'nous sommes heureux de vous avoir parmi nous !',
+    paragraphs: [
+      second ? 'Votre profil n’est pas encore envoyé, et des familles cherchent un nzonzi comme vous.' : 'Votre compte est bien créé. Il ne manque plus que votre profil pour que les familles puissent vous découvrir dans l’annuaire.',
+      'Quelques mots sur votre parcours, vos langues, votre zone et votre tarif : une dizaine de minutes, et c’est parti.',
+      ...(second ? ['Quelque chose vous bloque ? Répondez simplement à cet email, nous vous accompagnons avec plaisir.'] : []),
+    ],
+    button: 'Terminer mon profil', link: origin + '/partenaire/profil',
+  });
+}
 async function fuSignupReminders(env, origin, now, today, done) {
   const { results } = await env.DB.prepare('SELECT a.id, a.email, a.name, a.verified_at FROM nzonzi_accounts a WHERE a.verified_at IS NOT NULL AND a.verified_at < ? AND a.verified_at > ? AND NOT EXISTS (SELECT 1 FROM nzozi_profiles p WHERE p.user_id = a.id) ORDER BY a.verified_at LIMIT 100')
     .bind(new Date(now - FU_SIGNUP_FIRST_DAYS * FU_DAY).toISOString(), new Date(now - FU_SIGNUP_MAX_DAYS * FU_DAY).toISOString()).all();
@@ -110,43 +124,35 @@ async function fuSignupReminders(env, origin, now, today, done) {
     else if (!sent.some(s => s.kind === 'signup-2') && now - Date.parse(row.verified_at) >= FU_SIGNUP_SECOND_DAYS * FU_DAY && now - Date.parse(first.sent_at) >= 4 * FU_DAY) kind = 'signup-2';
     if (!kind) continue;
     const second = kind === 'signup-2';
-    const mail = fuMail({
-      to: [row.email],
-      subject: second ? 'Pouvons-nous vous aider à finir votre profil ?' : 'Votre profil Mon Nzonzi vous attend',
-      name: fuFirstName(row.name),
-      title: second ? 'nous pensons à vous.' : 'nous sommes heureux de vous avoir parmi nous !',
-      paragraphs: [
-        second ? 'Votre profil n’est pas encore envoyé, et des familles cherchent un nzonzi comme vous.' : 'Votre compte est bien créé. Il ne manque plus que votre profil pour que les familles puissent vous découvrir dans l’annuaire.',
-        'Quelques mots sur votre parcours, vos langues, votre zone et votre tarif : une dizaine de minutes, et c’est parti.',
-        ...(second ? ['Quelque chose vous bloque ? Répondez simplement à cet email, nous vous accompagnons avec plaisir.'] : []),
-      ],
-      button: 'Terminer mon profil', link: origin + '/partenaire/profil',
-    });
+    const mail = fuSignupMail(origin, row, second);
     if (await fuSend(env, kind, row.id, now, mail)) done.signup++;
   }
 }
 
 // N2 bis · Compte créé, mais code jamais saisi (30/12/2026) : sans lui, ni connexion ni profil. Le lien ouvre une page
 // avec un seul bouton pour recevoir un nouveau code (l'ancien n'est valable que 15 minutes).
+function fuSignupCodeMail(origin, row) {
+  return fuMail({
+    to: [row.email],
+    subject: 'Votre inscription sur Mon Nzonzi n’est pas terminée',
+    name: fuFirstName(row.name),
+    title: 'il manque une petite étape.',
+    paragraphs: [
+      'Vous avez commencé à créer votre compte nzonzi, et nous en sommes très heureux. Il reste à confirmer votre adresse email avec un code à 6 chiffres.',
+      'Cliquez sur le bouton ci-dessous : un nouveau code arrive tout de suite par email. Si vous ne le voyez pas, regardez dans les indésirables.',
+      'Ensuite, il ne restera plus que votre profil : une dizaine de minutes, et les familles pourront vous découvrir après notre relecture.',
+    ],
+    button: 'Recevoir un nouveau code', link: `${origin}/partenaire/code?email=${encodeURIComponent(row.email)}&nouveau=1`,
+    note: 'Quelque chose vous bloque ? Répondez simplement à cet email, nous vous aidons avec plaisir. Si vous n’êtes pas à l’origine de cette inscription, ignorez ce message.',
+  });
+}
 async function fuSignupCodeReminders(env, origin, now, today, done) {
   const { results } = await env.DB.prepare(`SELECT a.id, a.email, a.name FROM nzonzi_accounts a WHERE a.verified_at IS NULL AND a.created_at < ? AND a.created_at > ?
     AND NOT EXISTS (SELECT 1 FROM nzozi_profiles p WHERE p.user_id = a.id)
     AND NOT EXISTS (SELECT 1 FROM followup_mails f WHERE f.kind = 'signup-code' AND f.ref = a.id) ORDER BY a.created_at LIMIT 100`)
     .bind(new Date(now - FU_SIGNUP_CODE_HOURS * 3600000).toISOString(), new Date(now - FU_SIGNUP_MAX_DAYS * FU_DAY).toISOString()).all();
   for (const row of results) {
-    const mail = fuMail({
-      to: [row.email],
-      subject: 'Votre inscription sur Mon Nzonzi n’est pas terminée',
-      name: fuFirstName(row.name),
-      title: 'il manque une petite étape.',
-      paragraphs: [
-        'Vous avez commencé à créer votre compte nzonzi, et nous en sommes très heureux. Il reste à confirmer votre adresse email avec un code à 6 chiffres.',
-        'Cliquez sur le bouton ci-dessous : un nouveau code arrive tout de suite par email. Si vous ne le voyez pas, regardez dans les indésirables.',
-        'Ensuite, il ne restera plus que votre profil : une dizaine de minutes, et les familles pourront vous découvrir après notre relecture.',
-      ],
-      button: 'Recevoir un nouveau code', link: `${origin}/partenaire/code?email=${encodeURIComponent(row.email)}&nouveau=1`,
-      note: 'Quelque chose vous bloque ? Répondez simplement à cet email, nous vous aidons avec plaisir. Si vous n’êtes pas à l’origine de cette inscription, ignorez ce message.',
-    });
+    const mail = fuSignupCodeMail(origin, row);
     if (await fuSend(env, 'signup-code', row.id, now, mail)) done.signupCode++;
   }
 }
@@ -595,13 +601,34 @@ export async function nzonziWeeklyCron(env, origin = SITE_ORIGIN, now = Date.now
   return done;
 }
 
-// Passage du 30/12/2026 (wrangler.toml) : la relance N2 bis seule, sans attendre le lendemain matin.
-export const SIGNUP_CODE_CRON = '*/15 8-9 30 12 *';   // identique dans wrangler.toml
-export async function nzonziSignupCodeCron(env, origin = SITE_ORIGIN, now = Date.now()) {
-  const done = { signupCode: 0 };
-  if (!env?.DB || !mailEnabled(env)) return done;
-  try { await fuSignupCodeReminders(env, origin, now, fuParisDay(now), done); } catch (error) { console.error('Suivi nzonzi', 'fuSignupCodeReminders', error?.message); }
-  return done;
+// Relance ponctuelle du 30/12/2026 au soir (wrangler.toml), demandée par le propriétaire : toutes les inscriptions pas
+// terminées (code jamais saisi, ou profil jamais envoyé), sans attendre les délais des relances automatiques. Personne n'est
+// relancé deux fois le même jour. Un récapitulatif (qui, quoi) part une fois à l'équipe. Sans effet un autre jour.
+export const SIGNUP_ALL_CRON = '*/15 19-20 30 12 *';   // identique dans wrangler.toml
+const FU_SIGNUP_ALL_DAY = '2026-12-30';
+export async function nzonziSignupAllCron(env, origin = SITE_ORIGIN, now = Date.now()) {
+  const today = fuParisDay(now);
+  if (!env?.DB || !mailEnabled(env) || today !== FU_SIGNUP_ALL_DAY) return;
+  try {
+    const team = new Set(adminEmails(env));
+    const { results } = await env.DB.prepare('SELECT a.id, a.email, a.name, a.verified_at, a.created_at FROM nzonzi_accounts a WHERE NOT EXISTS (SELECT 1 FROM nzozi_profiles p WHERE p.user_id = a.id) ORDER BY a.created_at LIMIT 200').bind().all();
+    const lists = { sent: [], before: [], recent: [], failed: [] };
+    for (const row of results) {
+      if (team.has(row.email.toLowerCase())) continue;
+      const line = `${row.name || 'Sans nom'} · ${row.email} · ${row.verified_at ? 'profil pas envoyé' : 'code jamais saisi'}`;
+      const { results: mails } = await env.DB.prepare("SELECT kind, sent_at FROM followup_mails WHERE ref = ? AND kind LIKE 'signup-%'").bind(row.id).all();
+      const last = mails.filter(m => fuParisDay(Date.parse(m.sent_at)) === today).map(m => m.sent_at).sort().pop();
+      if (last) { (Date.parse(last) >= Date.parse(today + 'T19:00:00Z') ? lists.sent : lists.before).push(line); continue; }
+      // Inscription peut-être encore en cours.
+      if (now - Date.parse(row.created_at) < 3600000) { lists.recent.push(line); continue; }
+      const kind = !row.verified_at ? 'signup-code' : ['signup-1', 'signup-2'].find(k => !mails.some(m => m.kind === k)) || 'signup-3';
+      const mail = row.verified_at ? fuSignupMail(origin, row, kind !== 'signup-1') : fuSignupCodeMail(origin, row);
+      (await fuSend(env, kind, row.id, now, mail) ? lists.sent : lists.failed).push(line);
+    }
+    const sections = [['Relancés ce soir', lists.sent], ['Déjà relancés ce matin, pas de second email', lists.before], ['Inscrits depuis moins d’une heure, pas relancés', lists.recent], ['Envoi échoué, nouvel essai dans 15 minutes', lists.failed]].filter(([title, lines], i) => !i || lines.length);
+    await fuSend(env, 'signup-recap', today, now, { team: true, to: adminEmails(env), subject: `Relance des inscriptions : ${lists.sent.length} envoyée${lists.sent.length > 1 ? 's' : ''} ce soir`,
+      text: ['Bonjour,', '', 'Voici le résultat de la relance des nzonzi qui n’ont pas terminé leur inscription.', '', ...sections.flatMap(([title, lines]) => [`${title} (${lines.length})`, ...lines.map(l => '- ' + l), '']), `Tableau de bord : ${origin}/partenaire/admin`, '', 'Mon Nzonzi'].join('\n') });
+  } catch (error) { console.error('Suivi nzonzi', 'nzonziSignupAllCron', error?.message); }
 }
 
 // Motifs de refus (reject) ou de retrait (unpublish) d'un profil : liste, et libellé d'un index ('' si invalide).

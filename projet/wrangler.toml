@@ -13,9 +13,9 @@ command = "bash scripts/build.sh"
 # aux familles dont la cérémonie a eu lieu (voir worker/catalog.js, « Avis des familles »).
 [triggers]
 # Le lundi à 13 h, 15 h et 17 h UTC : bilan de la semaine pour les nzonzi qui ne l'ont pas reçu le matin (WEEKLY_CRON, worker/followup.js).
-# Le 30 décembre, tous les quarts d'heure de 8 h à 9 h 45 UTC : relance des inscriptions sans code confirmé, demandée pour le jour même
-# (SIGNUP_CODE_CRON, worker/followup.js). Jamais deux envois à la même personne ; à retirer à la prochaine modification.
-crons = ["0 8 * * *", "0 13,15,17 * * MON", "*/15 8-9 30 12 *"]
+# Le 30 décembre 2026, tous les quarts d'heure de 19 h à 20 h 45 UTC : relance de toutes les inscriptions pas terminées, demandée
+# pour le soir même (SIGNUP_ALL_CRON, worker/followup.js). Sans effet les autres années ; à retirer à la prochaine modification.
+crons = ["0 8 * * *", "0 13,15,17 * * MON", "*/15 19-20 30 12 *"]
 
 # Captures et vidéos de la boutique (public/medias/boutique). Le Worker répond toujours en premier (worker/planner.js, shopMedia).
 [assets]
