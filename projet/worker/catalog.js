@@ -918,7 +918,8 @@ document.addEventListener('click', e => { for (const d of document.querySelector
 document.addEventListener('keydown', e => { if (e.key === 'Escape') for (const d of document.querySelectorAll('.nav-login[open]')) { d.open = false; d.querySelector('summary').focus(); } });
 </script>`;
 function layout(title, main, options = {}) {
-  const { space = false, seo = null, closed = false } = options;
+  // app: false : page sans manifeste (planner), pour qu'une icône sur l'écran d'accueil rouvre cette page et pas l'accueil.
+  const { space = false, seo = null, closed = false, app = true } = options;
   const fullTitle = seo?.fullTitle || `${title} · Mon Nzonzi`;
   const links = space
     ? space === 'admin'
@@ -941,7 +942,7 @@ function layout(title, main, options = {}) {
 ${seoTags(fullTitle, seo)}
 <link rel="icon" type="image/png" href="/assets/favicon.png">
 <link rel="apple-touch-icon" href="/assets/icone-apple-180.png">
-<link rel="manifest" href="/manifest.webmanifest">
+${app ? '<link rel="manifest" href="/manifest.webmanifest">' : ''}
 <meta name="apple-mobile-web-app-title" content="Mon Nzonzi">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">

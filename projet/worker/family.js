@@ -600,6 +600,7 @@ export async function familyRoute(request, env, pathname, ctx) {
         }
         try { await env.DB.prepare("UPDATE planners SET email = ? WHERE email = ? AND booking_ref != ''").bind(newEmail, account.email).run(); } catch { /* table absente */ }
         await env.DB.prepare('DELETE FROM family_sessions WHERE account_id = ? AND token_hash != ?').bind(account.id, await familySha256(readCookie(request))).run();
+        await forgetAccountPush(env, 'famille', account.id, request);
         await rememberLanguage(env, request, newEmail);
         // L'ancienne adresse est prévenue (au cas où ce changement ne viendrait pas de la famille).
         await sendMail(env, { to: [account.email], subject: 'L’adresse email de votre compte Mon Nzonzi a changé', text: `Bonjour ${account.name},\n\nL’adresse email de votre compte famille Mon Nzonzi vient d’être remplacée par ${newEmail}. Vos demandes et réservations suivent votre compte : les prochains emails partiront à cette adresse.\n\nSi vous n’êtes pas à l’origine de ce changement, répondez vite à cet email ou écrivez à contact@mon-nzonzi.fr.\n\nL’équipe Mon Nzonzi` });
@@ -638,6 +639,7 @@ export async function familyRoute(request, env, pathname, ctx) {
         await env.DB.prepare('UPDATE family_accounts SET password_hash = ?, updated_at = ? WHERE id = ?').bind(await hashPassword(password), new Date().toISOString(), account.id).run();
         // Les autres appareils sont déconnectés.
         await env.DB.prepare('DELETE FROM family_sessions WHERE account_id = ? AND token_hash != ?').bind(account.id, await familySha256(readCookie(request))).run();
+        await forgetAccountPush(env, 'famille', account.id, request);
         return done('mot_de_passe', 'mot-de-passe');
       }
       return fail('', 'Action inconnue.');
@@ -737,6 +739,7 @@ export async function familyRoute(request, env, pathname, ctx) {
       await env.DB.prepare('UPDATE family_accounts SET password_hash = ?, failed_logins = 0, locked_until = NULL, updated_at = ? WHERE id = ?').bind(await hashPassword(password), new Date().toISOString(), row.id).run();
       // Toutes les anciennes sessions sont fermées.
       await env.DB.prepare('DELETE FROM family_sessions WHERE account_id = ?').bind(row.id).run();
+      await forgetAccountPush(env, 'famille', row.id);
       return redirect(next ? nextUrl(next) : '/famille?ok=mot_de_passe', await openSession(env, row.id));
     }
   } catch {

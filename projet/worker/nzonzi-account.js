@@ -1,5 +1,5 @@
 import { breadcrumbs, catalogHeaders, escapeHtml, icon, layout, mailEnabled, rememberLanguage, sendMail } from './catalog.js';
-import { forgetDevicePush } from './push.js';
+import { forgetAccountPush, forgetDevicePush } from './push.js';
 import { checkPassword, emailPattern, familySha256, hashPassword, passwordProblem, randomToken, sendCode, useCode } from './family.js';
 import { nzonziWelcomeMail } from './followup.js';
 
@@ -351,6 +351,7 @@ export async function nzonziAuthRoute(request, env, path) {
       await env.DB.prepare('UPDATE nzonzi_accounts SET password_hash = ?, failed_logins = 0, locked_until = NULL, updated_at = ? WHERE id = ?').bind(await hashPassword(password), new Date().toISOString(), row.id).run();
       // Toutes les anciennes sessions sont fermées.
       await env.DB.prepare('DELETE FROM nzonzi_sessions WHERE account_id = ?').bind(row.id).run();
+      await forgetAccountPush(env, 'nzonzi', row.id);
       return nzRedirect(after, await nzOpenSession(env, row.id));
     }
   } catch {

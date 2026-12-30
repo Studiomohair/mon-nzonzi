@@ -527,7 +527,7 @@ function planPageHtml({ lang, kind, row = null, content, files = false, currency
   <div class="shell">${demo ? '' : '<p class="pl-save" role="status"><span data-save></span></p>'}<div id="plan-view"></div>
   <div id="plan-guide" hidden><div class="pl-top"><div><h2>${couple ? tr('Le guide du mariage') : tr('Le guide de la dot')}</h2><p>${couple ? tr('De la mairie à la fin de la soirée. Les usages changent selon les familles, les pays et les églises : vérifiez toujours auprès d’eux.') : tr('L’essentiel pour comprendre et bien préparer. Chaque famille a ses usages : en cas de doute, ce sont vos aînés qui ont raison.')}</p></div></div><div class="pl-card">${chapters}</div></div></div>
   </main><dialog class="pl-dialog" id="plan-dialog" aria-labelledby="plan-dialog-title"><form id="plan-form" method="dialog"></form></dialog><div id="plan-toast" role="status" hidden></div>
-  <script type="application/json" id="plan-data" data-i18n="off">${JSON.stringify(data).replace(/</g, '\\u003c')}</script><script data-i18n="off">${PLAN_CLIENT}</script>`);
+  <script type="application/json" id="plan-data" data-i18n="off">${JSON.stringify(data).replace(/</g, '\\u003c')}</script><script data-i18n="off">${PLAN_CLIENT}</script>`, { app: false });
 }
 function planDemo(request, kind) {
   const lang = chosenLanguage(request) || 'fr', tr = planTr(lang), day = n => new Date(Date.now() + n * PLAN_DAY).toISOString().slice(0, 10);
