@@ -6,6 +6,7 @@ import { Script } from 'node:vm';
 import worker from '../dist/server/index.js';
 import { sendMail } from '../worker/catalog.js';
 import { pushEndpointAllowed, pushPath } from '../worker/push.js';
+import { hashPassword } from '../worker/family.js';
 import { createTestDb, familyCookie } from './d1-test-db.mjs';
 
 const { db, DB } = createTestDb();
@@ -187,9 +188,48 @@ const famPageEn = await (await call('/famille', { headers: { Cookie: familyB + '
 assert.match(famPageEn, /Turn on notifications/);
 assert.doesNotMatch(await (await call('/blog')).text(), /data-push-on/);
 
+// ——— Famille et nzonzi connectés dans le même navigateur : ouvrir un espace ne coupe pas les notifications de l'autre ———
+await call('/api/notifications', json('POST', { ...nzPhone.sub, espace: 'nzonzi' }, nzCookie2));
+await call('/api/notifications', json('POST', { ...nzPhone.sub, espace: 'famille' }, familyB + '; ' + nzCookie2));
+sent.length = 0;
+await sendMail(env, { to: ['contact@example.test'], subject: 'Nouvelle demande', text: 'x', push: '/partenaire#demandes' });
+assert.deepEqual(sent.map(m => m.url), [nzPhone.sub.endpoint]);
+// Une seule notification si les deux comptes ont la même adresse.
+db.prepare("UPDATE nzonzi_accounts SET email = 'famille@example.test' WHERE id = ?").run(nzId);
+sent.length = 0;
+await sendMail(env, { to: ['famille@example.test'], subject: 'Nouveau message', text: 'x', push: '/famille' });
+assert.deepEqual(sent.map(m => m.url).sort(), [nzPhone.sub.endpoint, other.sub.endpoint].sort());
+db.prepare("UPDATE nzonzi_accounts SET email = 'compte@example.test' WHERE id = ?").run(nzId);
+
+// ——— Mot de passe changé ou oublié : les autres appareils, déconnectés, ne reçoivent plus rien ———
+const post = (path, cookie, fields) => call(path, { method: 'POST', headers: { Cookie: cookie, Origin: origin, 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(fields).toString() }, mailEnv);
+const endpoints = role => db.prepare('SELECT endpoint FROM push_subscriptions WHERE role = ? ORDER BY endpoint').all(role).map(r => r.endpoint);
+const lost = device(), lostCookie = familyCookie(db, 'famille@example.test');
+await call('/api/notifications', json('POST', { ...lost.sub, espace: 'famille' }, lostCookie));
+db.prepare('UPDATE family_accounts SET password_hash = ? WHERE id = ?').run(await hashPassword('ancien mot de passe 1'), familyId);
+assert.equal((await post('/famille/profil', familyB, { action: 'mot_de_passe', actuel: 'ancien mot de passe 1', mot_de_passe: 'nouveau mot de passe 2' })).status, 303);
+assert.deepEqual(endpoints('famille'), [other.sub.endpoint, nzPhone.sub.endpoint].sort());
+// Mot de passe oublié : tous les appareils du compte (l'appareil utilisé se réinscrit en ouvrant son espace).
+await call('/api/notifications', json('POST', { ...lost.sub, espace: 'famille' }, familyB));
+db.prepare("DELETE FROM family_codes").run();
+let code = '';
+globalThis.fetch = async (url, init) => { code = String(init?.body).match(/\b(\d{6})\b/)?.[1] || code; return new Response('{}', { status: 201 }); };
+await post('/famille/mot-de-passe-oublie', '', { email: 'famille@example.test' });
+assert.equal((await post('/famille/nouveau-mot-de-passe', '', { email: 'famille@example.test', code, mot_de_passe: 'encore un autre 33' })).status, 303);
+assert.deepEqual(endpoints('famille'), []);
+assert.deepEqual(endpoints('nzonzi'), [nzPhone.sub.endpoint]);
+await post('/partenaire/mot-de-passe-oublie', '', { email: 'compte@example.test' });
+assert.equal((await post('/partenaire/nouveau-mot-de-passe', '', { email: 'compte@example.test', code, mot_de_passe: 'encore un autre 44' })).status, 303);
+assert.deepEqual(endpoints('nzonzi'), []);
+
+// ——— Planner ajouté à l'écran d'accueil : il doit rouvrir le planner, pas l'accueil du site (start_url du manifeste) ———
+assert.doesNotMatch(await (await call('/boutique/essai', {}, { ...mailEnv, PLANNER_ENABLED: 'true', STRIPE_SECRET_KEY: 'sk_test_x' })).text(), /rel="manifest"/);
+
 // ——— Suppression du compte famille : tous ses appareils ———
-assert.equal(db.prepare('SELECT COUNT(*) AS n FROM push_subscriptions').get().n, 1);
+db.prepare('DELETE FROM push_subscriptions').run();
 globalThis.fetch = realFetch;
+await call('/api/notifications', json('POST', { ...other.sub, espace: 'famille' }, familyCookie(db, 'famille@example.test')));
+assert.equal(db.prepare('SELECT COUNT(*) AS n FROM push_subscriptions').get().n, 1);
 const { forgetAccountPush } = await import('../worker/push.js');
 await forgetAccountPush(env, 'famille', familyId);
 assert.equal(db.prepare('SELECT COUNT(*) AS n FROM push_subscriptions').get().n, 0);

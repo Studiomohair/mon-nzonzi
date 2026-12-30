@@ -5,7 +5,9 @@
 //   réservation et paiement, rendez-vous. Jamais pour un code, un mot de passe ou une relance.
 // - Le contenu est chiffré pour le seul navigateur abonné (RFC 8291) et signé avec la clé VAPID du site (RFC 8292).
 //   Cette clé est créée une fois et gardée en base (push_keys) : aucun réglage ni secret à ajouter dans Cloudflare.
-// - Déconnexion : l'abonnement de cet appareil est supprimé. Suppression du compte famille : tous ses abonnements.
+// - Un navigateur connecté aux deux espaces a un abonnement par espace (migration 0031).
+// - Déconnexion : l'abonnement de cet appareil est supprimé. Mot de passe ou email changé : ceux des autres appareils,
+//   déconnectés eux aussi. Mot de passe oublié, suppression du compte famille : tous ses abonnements.
 // Module sans dépendance : placé en tête par scripts/bundle-worker.mjs.
 
 const PUSH_CONTACT = 'mailto:contact@mon-nzonzi.fr';
@@ -106,7 +108,7 @@ export async function sendPush(env, emails, { title, body, url, tag }, fetcher =
   if (!list.length) return 0;
   try {
     const marks = list.map(() => '?').join(', ');
-    const { results } = await env.DB.prepare(`SELECT endpoint, p256dh, auth FROM push_subscriptions WHERE
+    const { results } = await env.DB.prepare(`SELECT DISTINCT endpoint, p256dh, auth FROM push_subscriptions WHERE
       (role = 'famille' AND account_id IN (SELECT id FROM family_accounts WHERE lower(email) IN (${marks})))
       OR (role = 'nzonzi' AND (account_id IN (SELECT id FROM nzonzi_accounts WHERE lower(email) IN (${marks}))
         OR account_id IN (SELECT user_id FROM nzozi_profiles WHERE lower(json_extract(profile_json, '$.contactEmail')) IN (${marks}))))
@@ -139,8 +141,10 @@ export async function forgetDevicePush(env, request, role) {
   const hash = await pushSessionHash(request, role);
   if (hash && env?.DB) { try { await env.DB.prepare('DELETE FROM push_subscriptions WHERE role = ? AND session_hash = ?').bind(role, hash).run(); } catch {} }
 }
-export async function forgetAccountPush(env, role, accountId) {
-  if (env?.DB) { try { await env.DB.prepare('DELETE FROM push_subscriptions WHERE role = ? AND account_id = ?').bind(role, accountId).run(); } catch {} }
+// Tous les appareils du compte, sauf celui de cette demande (keep) quand il reste connecté.
+export async function forgetAccountPush(env, role, accountId, keep = null) {
+  const hash = keep ? await pushSessionHash(keep, role) : '';
+  if (env?.DB) { try { await env.DB.prepare("DELETE FROM push_subscriptions WHERE role = ? AND account_id = ? AND (? = '' OR session_hash != ?)").bind(role, accountId, hash, hash).run(); } catch {} }
 }
 
 const pushJson = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' } });
@@ -175,7 +179,7 @@ export async function pushRoute(request, env, url, sessions) {
   const now = new Date().toISOString();
   try {
     await env.DB.prepare(`INSERT INTO push_subscriptions (endpoint, p256dh, auth, role, account_id, session_hash, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)
-      ON CONFLICT(endpoint) DO UPDATE SET p256dh = excluded.p256dh, auth = excluded.auth, role = excluded.role, account_id = excluded.account_id, session_hash = excluded.session_hash, created_at = excluded.created_at`)
+      ON CONFLICT(endpoint, role) DO UPDATE SET p256dh = excluded.p256dh, auth = excluded.auth, account_id = excluded.account_id, session_hash = excluded.session_hash, created_at = excluded.created_at`)
       .bind(endpoint, p256dh, auth, role, account.id, await pushSessionHash(request, role), now).run();
     // Au plus PUSH_MAX_PER_ACCOUNT appareils par compte : les plus anciens sont retirés.
     await env.DB.prepare(`DELETE FROM push_subscriptions WHERE role = ? AND account_id = ? AND endpoint NOT IN (SELECT endpoint FROM push_subscriptions WHERE role = ? AND account_id = ? ORDER BY created_at DESC LIMIT ${PUSH_MAX_PER_ACCOUNT})`).bind(role, account.id, role, account.id).run();
