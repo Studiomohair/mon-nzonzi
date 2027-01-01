@@ -4,7 +4,7 @@ import { chosenLanguage, plannerDictionary } from './i18n.js';
 import { planCoupleDemo, planCoupleGuide, planCoupleTasks, planDemoItems, planGroups, planGuide, planGuidePhrases, planModel, planMoments, planRun, planTasks, planTrades } from './planner-content.js';
 
 // ——— Boutique : planner organisation dot (fiançailles + dot) et planner mariage (mairie, église, soirée) ———
-// 1. /boutique : page publique, sans compte. /boutique/essai et /boutique/essai/couple : exemples à manipuler, rien n'est gardé.
+// 1. /boutique : page publique, sans compte. /boutique/essai et /boutique/essai/couple : exemples retirés du site le 01/01/2027, à la demande du propriétaire ; ils mènent à la boutique (voir PLANNER_DEMO).
 // 2. Achat : un email, une case à cocher, puis la page sécurisée de Stripe (paiement unique, tout va sur le compte Mon Nzonzi).
 // 3. Stripe confirme (webhook, ou retour sur /boutique/merci) : le planner s'ouvre et son lien personnel part par email.
 //    « Les deux » : un seul paiement, deux planners (même order_id), chacun avec son lien : la liste de la dot reste privée.
@@ -389,29 +389,28 @@ const planShopCss = planBaseCss + `
 function planShop(request, env, { error = '', lostError = '', email = '', offer = '', currency = planCurrency(request) } = {}) {
   const open = plannerOpen(env), usable = Boolean(stripeMode(env)) && mailEnabled(env), count = planModel.length, chosen = Object.hasOwn(PLAN_OFFERS, offer) ? offer : 'homme', gift = plannerGift(env);
   const planPrice = key => planShort(planOfferCents(key, currency), currency), pounds = currency === 'gbp', home = currency === planHomeCurrency(request);
-  const buy = key => `/boutique?planner=${key}${home ? '' : '&amp;devise=' + currency}#acheter`, demoLink = path => path + (home ? '' : '?devise=' + currency);
+  const buy = key => `/boutique?planner=${key}${home ? '' : '&amp;devise=' + currency}#acheter`;
   const lang = chosenLanguage(request) || 'fr', media = (name, type) => `/medias/boutique/${name}-${lang}.${type}`;
   const shot = (name, alt, loading = 'lazy') => `<img src="${media(name, 'webp')}" alt="${alt}" width="663" height="1190" loading="${loading}" decoding="async">`;
   const views = [
-    ['homme', 'Le planner organisation dot <strong>en action</strong>', 'La famille vous remet sa liste. Vous la suivez jusqu’au jour de la dot, sans rien oublier et sans vous perdre dans les messages.', 'Vidéo : le planner organisation dot', '/boutique/essai', [
+    ['homme', 'Le planner organisation dot <strong>en action</strong>', 'La famille vous remet sa liste. Vous la suivez jusqu’au jour de la dot, sans rien oublier et sans vous perdre dans les messages.', 'Vidéo : le planner organisation dot', [
       ['liste', 'Vous savez ce qui est prêt et ce qui reste à acheter.'], ['fiche', 'Chaque article a sa taille, son prix et la personne qui s’en charge.'],
       ['taches', 'Les tâches se placent toutes seules, avec leurs dates.'], ['budget', 'Vous voyez ce que la dot coûte et ce que la famille apporte.']]],
-    ['couple', 'Le planner mariage <strong>en action</strong>', 'La mairie, l’église, la salle, le traiteur, les invités : tout est au même endroit, et vous le remplissez à deux.', 'Vidéo : le planner mariage', '/boutique/essai/couple', [
+    ['couple', 'Le planner mariage <strong>en action</strong>', 'La mairie, l’église, la salle, le traiteur, les invités : tout est au même endroit, et vous le remplissez à deux.', 'Vidéo : le planner mariage', [
       ['prestataires', 'Vous voyez les paiements qui approchent.'], ['fiche', 'Téléphone, devis et contrat signé se retrouvent tout de suite.'],
       ['jour', 'Chacun sait quoi faire, et à quelle heure.'], ['invites', 'Vous savez combien de personnes viennent, famille par famille.']]],
   ];
   const products = [
-    ['homme', 'Pour le futur marié, des fiançailles au jour de la dot.', '/boutique/essai', [
+    ['homme', 'Pour le futur marié, des fiançailles au jour de la dot.', [
       `<strong>La liste de la dot</strong> : ${count} articles courants déjà écrits, côté papa et côté maman. Vous suivez qui achète, la taille, le prix, et ce qui se donne en argent.`,
       '<strong>Vos tâches</strong> : de l’annonce aux oncles jusqu’à la dot emballée.', '<strong>Votre délégation</strong> : qui vient, qui fait quoi, qui a confirmé.',
       '<strong>Le budget</strong> : ce qui est prévu, payé, et les cotisations de la famille.', '<strong>Le guide de la dot</strong> : les étapes, les questions à poser aux aînés, les mots à connaître.']],
-    ['couple', 'Pour vous deux, de la mairie à la fin de la soirée.', '/boutique/essai/couple', [
+    ['couple', 'Pour vous deux, de la mairie à la fin de la soirée.', [
       '<strong>Les prestataires</strong> : une fiche pour chacun, avec ses coordonnées, le devis et le contrat signés, les acomptes et les prochains paiements.', '<strong>Le déroulé du jour J</strong> : un modèle heure par heure, à adapter et à envoyer à l’animateur et au DJ.',
       '<strong>Les invités</strong> : comptés par famille, avec les réponses et les tables.', '<strong>Vos tâches, le cortège et le budget</strong> : qui fait quoi, mois par mois, avec les cotisations.',
       '<strong>Le guide du mariage</strong> : la mairie, l’église, les contrats, la soirée congolaise.']],
   ];
   const steps = [
-    ['Vous essayez', 'Sur un exemple, sans compte et sans payer.'],
     ['Vous achetez une seule fois', 'Un email suffit. Pas d’abonnement, pas de mot de passe.'],
     ['Vous recevez votre lien', 'Il ouvre votre planner sur votre téléphone et sur votre ordinateur. Vous pouvez le partager avec un proche qui vous aide.'],
     ['Vous recevez des rappels', 'Un email avant chaque cérémonie, chaque paiement et chaque tâche à faire. Vous pouvez les arrêter quand vous voulez.'],
@@ -423,10 +422,10 @@ function planShop(request, env, { error = '', lostError = '', email = '', offer 
   <p class="lead">Deux planners en ligne pensés pour les mariages congolais : un pour la dot, un pour la mairie, l’église et la soirée.</p>
   <div class="shop-actions"><a class="btn" href="#planners">Choisir mon planner</a><a class="btn secondary" href="#videos">Voir les vidéos</a></div></div>
   <div class="shop-phones" aria-hidden="true">${['homme', 'couple'].map((key, i) => `<div class="shop-phone${i ? ' second' : ''}">${shot(key + '-accueil', '', 'eager')}</div>`).join('')}</div></div></div>
-  <div class="shell">${views.map(([key, title, text, label, demo, shots], i) => `<section class="shop-view ${key}" ${i ? '' : 'id="videos" '}aria-labelledby="vue-${key}"><div class="shop-film"><div class="shop-phone"><video controls playsinline preload="none" poster="${media(key + '-affiche', 'webp')}" width="720" height="1280" aria-label="${label}"><source src="${media(key, 'mp4')}" type="video/mp4"></video><button type="button" class="shop-play" aria-label="Lancer la vidéo" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5l12 7-12 7z" fill="#fff"/></svg></button></div>
-  <div><h2 id="vue-${key}">${title}</h2><p class="lead">${text}</p><div class="shop-actions"><a class="btn" href="${buy(key)}">Acheter</a><a class="btn secondary" href="${demoLink(demo)}">Essayer gratuitement</a></div><p class="muted">Vidéo de 35 secondes, sans son. Exemple avec une famille fictive.</p></div></div>
+  <div class="shell">${views.map(([key, title, text, label, shots], i) => `<section class="shop-view ${key}" ${i ? '' : 'id="videos" '}aria-labelledby="vue-${key}"><div class="shop-film"><div class="shop-phone"><video controls playsinline preload="none" poster="${media(key + '-affiche', 'webp')}" width="720" height="1280" aria-label="${label}"><source src="${media(key, 'mp4')}" type="video/mp4"></video><button type="button" class="shop-play" aria-label="Lancer la vidéo" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5l12 7-12 7z" fill="#fff"/></svg></button></div>
+  <div><h2 id="vue-${key}">${title}</h2><p class="lead">${text}</p><div class="shop-actions"><a class="btn" href="${buy(key)}">Acheter</a></div><p class="muted">Vidéo de 35 secondes, sans son. Exemple avec une famille fictive.</p></div></div>
   <ul class="shop-shots" tabindex="0" aria-label="Captures d’écran">${shots.map(([name, line]) => `<li><div class="shop-phone">${shot(key + '-' + name, '')}</div><p>${line}</p></li>`).join('')}</ul></section>`).join('')}
-  <section id="planners" aria-labelledby="shop-planners"><h2 id="shop-planners">Choisissez <strong>votre planner</strong></h2>${gift ? `<div class="shop-both shop-free"><div><h3>Planner organisation dot offert avec votre nzonzi</h3><p>Réservez votre nzonzi sur Mon Nzonzi : dès qu’il accepte votre demande, vous recevez le planner organisation dot par email, sans rien payer.</p></div><a class="btn" href="/nzonzi">Voir les nzonzi</a></div>` : ''}<div class="shop-two">${products.map(([key, text, demo, inside]) => `<article class="shop-box ${key}"><h3>${planTitle(key)}</h3><p>${text}</p><p class="shop-price"><strong>${planPrice(key)}</strong><span>en une fois</span></p><ul>${inside.map(line => `<li>${line}</li>`).join('')}</ul><div class="shop-actions"><a class="btn" href="${buy(key)}">Acheter</a><a class="btn secondary" href="${demoLink(demo)}">Essayer gratuitement</a></div></article>`).join('')}</div>
+  <section id="planners" aria-labelledby="shop-planners"><h2 id="shop-planners">Choisissez <strong>votre planner</strong></h2>${gift ? `<div class="shop-both shop-free"><div><h3>Planner organisation dot offert avec votre nzonzi</h3><p>Réservez votre nzonzi sur Mon Nzonzi : dès qu’il accepte votre demande, vous recevez le planner organisation dot par email, sans rien payer.</p></div><a class="btn" href="/nzonzi">Voir les nzonzi</a></div>` : ''}<div class="shop-two">${products.map(([key, text, inside]) => `<article class="shop-box ${key}"><h3>${planTitle(key)}</h3><p>${text}</p><p class="shop-price"><strong>${planPrice(key)}</strong><span>en une fois</span></p><ul>${inside.map(line => `<li>${line}</li>`).join('')}</ul><div class="shop-actions"><a class="btn" href="${buy(key)}">Acheter</a></div></article>`).join('')}</div>
   <div class="shop-both"><div><h3>Les deux planners</h3><p>Chacun garde son propre lien : la liste de la dot reste entre vous et votre famille.</p></div><p class="shop-price"><strong>${planPrice('deux')}</strong><span>au lieu de ${planShort(planOfferCents('homme', currency) + planOfferCents('couple', currency), currency)}</span></p><a class="btn" href="${buy('deux')}">Acheter les deux</a></div>
   ${pounds || planHomeCurrency(request) === 'gbp' || lang === 'en' ? `<p class="shop-money"><span>${pounds ? 'Prix en livres sterling.' : 'Prix en euros.'}</span> <a href="/boutique?devise=${pounds ? 'eur' : 'gbp'}#planners">${pounds ? 'Voir les prix en euros' : 'Voir les prix en livres'}</a></p>` : ''}</section>
   <section class="shop-buy" id="acheter" aria-labelledby="shop-buy"><div class="shop-box"><h2 id="shop-buy">Acheter</h2>
@@ -448,7 +447,7 @@ function planShop(request, env, { error = '', lostError = '', email = '', offer 
     film.onended = () => { film.controls = false; button.hidden = false; film.load(); };
   }
   </script>`,
-  { seo: open ? { fullTitle: 'Planner de mariage congolais : dot, église, soirée · Mon Nzonzi', path: '/boutique', description: 'Préparez votre dot et votre mariage congolais : liste de la dot, prestataires, déroulé du jour J, invités, budget et guide. Essai gratuit, paiement unique.', jsonLd: [
+  { seo: open ? { fullTitle: 'Planner de mariage congolais : dot, église, soirée · Mon Nzonzi', path: '/boutique', description: 'Préparez votre dot et votre mariage congolais : liste de la dot, prestataires, déroulé du jour J, invités, budget et guide. Paiement unique, sans abonnement.', jsonLd: [
     breadcrumbs([['Accueil', '/'], ['Boutique', '/boutique']]),
     ...products.map(([key]) => ({ '@context': 'https://schema.org', '@type': 'Product', name: planTitle(key) + ' · mariage congolais', description: planGoogleText[key], image: SITE_ORIGIN + media(key + '-affiche', 'webp'), brand: { '@type': 'Brand', name: 'Mon Nzonzi' },
       offers: { '@type': 'Offer', url: SITE_ORIGIN + '/boutique', price: (planOfferCents(key, currency) / 100).toFixed(2), priceCurrency: currency.toUpperCase(), availability: 'https://schema.org/InStock', ...planGoogleDelivery(currency) } })),
@@ -473,8 +472,8 @@ export function shopTeaser(request, env) {
 export function blogPlanner(request, env, key) {
   const lang = chosenLanguage(request) || 'fr', currency = planHomeCurrency(request);
   const [title, text, image, main, second] = {
-    homme: ['Toute votre dot dans une seule liste', 'Les articles courants sont déjà écrits, côté papa et côté maman. Vous suivez les achats, les tailles, les cotisations et les tâches, avec des rappels par email.', 'homme-liste', ['/boutique/essai', 'Essayer gratuitement'], ['/boutique#vue-homme', 'Voir le planner']],
-    couple: ['Vos prestataires, vos invités et votre jour J au même endroit', 'Une fiche par prestataire avec ses devis et ses contrats, les paiements à venir, les invités par famille et le déroulé heure par heure. À remplir à deux.', 'couple-prestataires', ['/boutique/essai/couple', 'Essayer gratuitement'], ['/boutique#vue-couple', 'Voir le planner']],
+    homme: ['Toute votre dot dans une seule liste', 'Les articles courants sont déjà écrits, côté papa et côté maman. Vous suivez les achats, les tailles, les cotisations et les tâches, avec des rappels par email.', 'homme-liste', ['/boutique?planner=homme#acheter', 'Acheter le planner'], ['/boutique#vue-homme', 'Voir le planner']],
+    couple: ['Vos prestataires, vos invités et votre jour J au même endroit', 'Une fiche par prestataire avec ses devis et ses contrats, les paiements à venir, les invités par famille et le déroulé heure par heure. À remplir à deux.', 'couple-prestataires', ['/boutique?planner=couple#acheter', 'Acheter le planner'], ['/boutique#vue-couple', 'Voir le planner']],
     deux: ['Prêts à vous lancer ?', 'Le planner organisation dot pour les fiançailles et la dot, le planner mariage pour la mairie, l’église et la soirée. Les deux ensemble coûtent moins cher.', '', ['/boutique?planner=deux#acheter', 'Prendre les deux planners'], ['/boutique', 'Découvrir la boutique']],
   }[key];
   return `<aside class="blog-planner${image ? '' : ' wide'}" aria-label="${PLAN_OFFERS[key].name}"><div><p class="kicker">${PLAN_OFFERS[key].name}</p><h3>${title}</h3><p>${text}</p>
@@ -552,6 +551,11 @@ export async function shopRoute(request, env, url, ctx) {
   if (!plannerVisible(env) && path !== '/boutique/lien') return null;
   if (read) {
     if (path === '/boutique/lien') return new Response(null, { status: 303, headers: { ...payHeaders, Location: '/boutique#lien' } });
+    // Les exemples ne s'ouvrent plus sur le site : anciens liens renvoyés vers la boutique. PLANNER_DEMO sert seulement à refaire captures et vidéos, hors ligne.
+    if (path.startsWith('/boutique/essai') && env.PLANNER_DEMO !== 'true') {
+      const params = new URLSearchParams(url.searchParams); params.set('planner', path.endsWith('/couple') ? 'couple' : 'homme');
+      return new Response(null, { status: 302, headers: { ...payHeaders, Location: '/boutique?' + params } });
+    }
     const response = path.startsWith('/boutique/essai') ? planDemo(request, path.endsWith('/couple') ? 'couple' : 'homme') : payPage(planShop(request, env, { offer: url.searchParams.get('planner') || '' }));
     if (path === '/boutique' && plannerOpen(env)) response.headers.set('X-Robots-Tag', catalogHeaders['X-Robots-Tag']);
     return request.method === 'HEAD' ? new Response(null, response) : response;

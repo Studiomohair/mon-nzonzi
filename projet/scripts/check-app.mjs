@@ -223,7 +223,7 @@ assert.equal((await post('/partenaire/nouveau-mot-de-passe', '', { email: 'compt
 assert.deepEqual(endpoints('nzonzi'), []);
 
 // ——— Planner ajouté à l'écran d'accueil : il doit rouvrir le planner, pas l'accueil du site (start_url du manifeste) ———
-assert.doesNotMatch(await (await call('/boutique/essai', {}, { ...mailEnv, PLANNER_ENABLED: 'true', STRIPE_SECRET_KEY: 'sk_test_x' })).text(), /rel="manifest"/);
+assert.doesNotMatch(await (await call('/boutique/essai', {}, { ...mailEnv, PLANNER_DEMO: 'true', PLANNER_ENABLED: 'true', STRIPE_SECRET_KEY: 'sk_test_x' })).text(), /rel="manifest"/);
 
 // ——— Suppression du compte famille : tous ses appareils ———
 db.prepare('DELETE FROM push_subscriptions').run();

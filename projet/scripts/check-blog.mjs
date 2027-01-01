@@ -53,7 +53,7 @@ const shopEnv = { DB, PLANNER_ENABLED: 'true', STRIPE_SECRET_KEY: 'sk_test_x' };
 const guideWith = async headers => (await worker.fetch(new Request('https://test.example' + guide, { headers }), shopEnv)).text();
 const guideHtml = await guideWith({});
 assert.equal((guideHtml.match(/<aside class="blog-planner/g) || []).length, 3);
-for (const link of ['/boutique/essai', '/boutique/essai/couple', '/boutique?planner=deux#acheter', '/boutique#vue-homme', '/boutique#vue-couple']) assert.ok(guideHtml.includes(`href="${link}"`), link);
+for (const link of ['/boutique?planner=homme#acheter', '/boutique?planner=couple#acheter', '/boutique?planner=deux#acheter', '/boutique#vue-homme', '/boutique#vue-couple']) assert.ok(guideHtml.includes(`href="${link}"`), link);
 assert.doesNotMatch(guideHtml, /<!--planner:/);
 for (const lang of ['en', 'de', 'nl']) {
   const html = await guideWith({ Cookie: 'mnz_langue=' + lang });

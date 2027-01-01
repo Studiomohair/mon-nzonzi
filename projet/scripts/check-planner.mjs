@@ -30,7 +30,8 @@ const BUCKET = {
   async delete(keys) { for (const key of [keys].flat()) files.delete(key); }, async list({ prefix }) { return { objects: [...files.keys()].filter(k => k.startsWith(prefix)).map(key => ({ key })) }; },
 };
 const closedEnv = { DB, BUCKET, NZOZI_OPEN_SIGNUP: 'true', NZOZI_ADMIN_EMAILS: 'admin@example.test', BREVO_API_KEY: 'cle', BREVO_SENDER_EMAIL: 'contact@mon-nzonzi.fr', STRIPE_SECRET_KEY: 'sk_test_cle', STRIPE_WEBHOOK_SECRET: 'whsec_test', PAYMENTS_ENABLED: 'true', META_PIXEL_ID: '123456789012345', CF_WEB_ANALYTICS_TOKEN: 'a'.repeat(32) };
-const env = { ...closedEnv, PLANNER_ENABLED: 'true' };
+const liveEnv = { ...closedEnv, PLANNER_ENABLED: 'true' };
+const env = { ...liveEnv, PLANNER_DEMO: 'true' }; // les exemples restent ouverts ici pour vérifier l'affichage du planner
 const testEnv = { ...closedEnv, PLANNER_TEST_EMAILS: 'essai@example.test' };
 const get = (path, e = env, headers = {}) => worker.fetch(new Request(origin + path, { headers: { 'User-Agent': 'Mozilla/5.0 test', ...headers } }), e);
 const form = (path, data, e = env, headers = {}) => worker.fetch(new Request(origin + path, { method: 'POST', redirect: 'manual', headers: { Origin: origin, 'Content-Type': 'application/x-www-form-urlencoded', 'CF-Connecting-IP': '192.0.2.' + (data.ip || 1), ...headers }, body: new URLSearchParams(data) }), e);
@@ -85,6 +86,11 @@ assert.match(await (await get('/cgu')).text(), /id="planner"[\s\S]*renoncer à c
 assert.match(await (await get('/confidentialite')).text(), /<strong>Planners<\/strong>/);
 assert.match(html, /value="homme" checked/); assert.match(await (await get('/boutique?planner=deux')).text(), /value="deux" checked/);
 // Exemple : sans achat, sans adresse d'enregistrement, et sans le guide complet (réservé aux acheteurs).
+// Plus d'essai gratuit sur le site : aucun lien, et les anciennes adresses mènent à la boutique.
+for (const lang of ['fr', 'en', 'de', 'nl']) assert.doesNotMatch(await (await get('/boutique', liveEnv, { Cookie: 'mnz_langue=' + lang })).text(), /boutique\/essai|Essayer gratuitement|Essai gratuit|Vous essayez|Try it|Free trial|ostenlos (aus)?probieren|Gratis proberen/, lang);
+for (const [path, to] of [['/boutique/essai?utm_source=pinterest', '/boutique?utm_source=pinterest&planner=homme'], ['/boutique/essai/couple', '/boutique?planner=couple']]) {
+  const moved = await worker.fetch(new Request(origin + path, { redirect: 'manual' }), liveEnv); assert.equal(moved.status, 302); assert.equal(moved.headers.get('Location'), to);
+}
 html = await (await get('/boutique/essai')).text();
 assert.match(html, /"demo":true/); assert.match(html, /"api":""/);
 assert.match(html, /Les fiançailles<\/strong> : vous remettez une lettre/); assert.doesNotMatch(html, /Remerciez, et ne répondez pas/);
@@ -434,7 +440,7 @@ assert.equal(sent.length, 2);
   for (const country of ['FR', 'BE', 'DE', 'US', 'XX']) { html = await (await from(country, '/boutique')).text(); assert.match(html, />3,99\s€/); assert.doesNotMatch(html, /£|devise=gbp/); }
   assert.match(await (await from('FR', '/boutique', en)).text(), /Prices in euros[\s\S]*devise=gbp#planners/);
   // Choix du visiteur : gardé dans les liens de la page et de l'exemple. Une devise inconnue est ignorée.
-  html = await (await from('GB', '/boutique?devise=eur')).text(); assert.match(html, />3,99\s€/); assert.match(html, /planner=couple&amp;devise=eur#acheter/); assert.match(html, /essai\/couple\?devise=eur"/);
+  html = await (await from('GB', '/boutique?devise=eur')).text(); assert.match(html, />3,99\s€/); assert.match(html, /planner=couple&amp;devise=eur#acheter/); assert.match(html, /planner=couple&amp;devise=eur#acheter"/);
   assert.match(await (await from('FR', '/boutique?devise=usd')).text(), />3,99\s€/);
   html = await (await from('GB', '/boutique/essai/couple', en)).text(); assert.equal(boot(html).currency, 'gbp'); assert.equal(boot(await (await from('FR', '/boutique/essai')).text()).currency, 'eur');
   // Paiement : la devise affichée est la devise payée, puis celle du planner, de l'email et de l'admin.
