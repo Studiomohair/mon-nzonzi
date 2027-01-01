@@ -407,7 +407,8 @@ Pour essayer sans payer, même vente fermée : admin → Boutique → « Offrir 
 - Un lien ouvert sur un appareil sans choix de langue s'affiche dans la langue de l'achat.
 - Paiement refusé avant la page Stripe : la raison est dans les journaux Cloudflare (Workers → mon-nzonzi → Logs) et, pour une adresse de
   `PLANNER_TEST_EMAILS`, à l'écran. La version de l'API Stripe est fixée pour les pages de paiement (`STRIPE_CHECKOUT_VERSION`, `worker/payments.js`).
-- Exemples publics : `/boutique/essai` (homme) et `/boutique/essai/couple`.
+- Exemples (essai gratuit) retirés le 01/01/2027, à la demande du propriétaire : `/boutique/essai` et `/boutique/essai/couple` renvoient vers la boutique.
+  `PLANNER_DEMO=true` les rouvre, seulement en local, pour refaire les captures et les vidéos : ne pas l'ajouter dans Cloudflare.
 - Le lien donne tous les droits : pages non indexées, sans pixel ni compteur extérieur, chemin jamais écrit dans les statistiques.
   Changer le lien ou tout effacer demande l'adresse de l'achat. L'admin ne voit ni les liens ni le contenu.
 - Rappels par email (tâche quotidienne, `planReminder`) : activés par défaut, réglables dans « Mes données ». Une fois par semaine s'il y a

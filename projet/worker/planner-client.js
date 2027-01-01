@@ -1,4 +1,4 @@
-// Planners homme et couple : code exécuté dans le navigateur (page /planner/<lien> et exemples /boutique/essai).
+// Planners homme et couple : code exécuté dans le navigateur (page /planner/<lien> et exemples hors ligne).
 // Ce fichier n'est pas un module du Worker : scripts/bundle-worker.mjs l'insère tel quel dans la page (worker/planner.js).
 // Textes : toujours par la fonction t, traduits par les dictionnaires …Planner (anglais.js, allemand.js, neerlandais.js).
 // Enregistrement : chaque ligne part seule vers le serveur ; en cas de coupure elle reste dans ce navigateur puis repart.
