@@ -19,7 +19,6 @@ let ip = 0;
 const get = (path, cookie = '') => worker.fetch(new Request(origin + path, { headers: cookie ? { Cookie: cookie } : {} }), env);
 const post = (path, data, cookie = '') => worker.fetch(new Request(origin + path, { method: 'POST', headers: { Origin: origin, 'Content-Type': 'application/x-www-form-urlencoded', 'CF-Connecting-IP': '198.51.100.' + (++ip % 200), ...(cookie ? { Cookie: cookie } : {}) }, body: new URLSearchParams(data) }), env);
 const cookieOf = r => (r.headers.get('Set-Cookie') || '').split(';')[0];
-const lastCode = () => sent.findLast(m => /est votre code/.test(m.subject)).subject.match(/^(\d{6})/)[1];
 const to = mail => mail.to.map(t => t.email).join(',');
 const bySubject = text => sent.filter(m => m.subject === text);
 
@@ -39,10 +38,9 @@ for (const [id, firstName, region, city] of [['awa', 'Awa', 'Île-de-France', 'C
   slugs[id] = (await (await api('/api/admin/profils', 'admin', 'POST', { userId: id, action: 'approve', updatedAt: row.updatedAt })).json()).slug;
 }
 
-// ——— F1 : bienvenue après le code, quand la famille ne vient pas d'une fiche ———
+// ——— F1 : bienvenue à l'ouverture du compte, quand la famille ne vient pas d'une fiche ———
 sent.length = 0;
-await post('/famille/inscription', { nom: 'Marie Lukusa', email: 'marie@famille.test', mot_de_passe: 'Kinshasa-2027', accord: 'oui' });
-let r = await post('/famille/code', { email: 'marie@famille.test', code: lastCode() });
+let r = await post('/famille/inscription', { nom: 'Marie Lukusa', email: 'marie@famille.test', mot_de_passe: 'Kinshasa-2027', accord: 'oui' });
 assert.equal(r.status, 303);
 const welcome = bySubject('Bienvenue sur Mon Nzonzi, Marie');
 assert.equal(welcome.length, 1);
@@ -52,9 +50,8 @@ assert.equal(db.prepare("SELECT origin_path FROM family_accounts WHERE email = '
 
 // Famille venue d'une fiche : pas d'email de bienvenue séparé, la bienvenue accompagne la confirmation de sa première demande.
 sent.length = 0;
-await post('/famille/inscription', { nom: 'Famille Kiese', email: 'kiese@famille.test', mot_de_passe: 'Kinshasa-2027', accord: 'oui', suite: '/nzonzi/' + slugs.awa });
+r = await post('/famille/inscription', { nom: 'Famille Kiese', email: 'kiese@famille.test', mot_de_passe: 'Kinshasa-2027', accord: 'oui', suite: '/nzonzi/' + slugs.awa });
 assert.equal(db.prepare("SELECT origin_path FROM family_accounts WHERE email = 'kiese@famille.test'").get().origin_path, '/nzonzi/' + slugs.awa);
-r = await post('/famille/code', { email: 'kiese@famille.test', code: lastCode(), suite: '/nzonzi/' + slugs.awa });
 const kiese = cookieOf(r);
 assert.ok(!sent.some(m => m.subject.startsWith('Bienvenue')));
 const ask = (slug, reference) => post('/nzonzi/' + slug, { reference, nom: 'Famille Kiese', telephone: '0611223344', ville: 'Paris', lieu: 'Pas encore défini', date: '2027-06-12', ceremonie: 'dot', message: 'Bonjour, nous préparons notre dot.', accord: 'oui', site: '' }, kiese);
@@ -88,7 +85,7 @@ const account = (email, name, verifiedHours, createdHours, originPath = '') => {
   db.prepare("INSERT INTO family_accounts (id, email, name, password_hash, origin_path, verified_at, created_at, updated_at) VALUES (?, ?, ?, 'x', ?, ?, ?, ?)").run(id, email, name, originPath, verifiedHours === null ? null : ago(verifiedHours), ago(createdHours), ago(createdHours));
   return id;
 };
-// F2 : code jamais saisi.
+// F2 : compte resté à l'ancienne étape du code.
 account('code30h@famille.test', 'Paul Mavinga', null, 30, '/nzonzi/' + slugs.awa);
 account('code30hsans@famille.test', 'Léa Bitsi', null, 30);
 account('code10h@famille.test', 'Trop Récent', null, 10);
@@ -127,7 +124,7 @@ await cron();
 // F2 : un seul rappel, avec la fiche d'origine ; comptes jamais vérifiés supprimés après 30 jours.
 const code = bySubject('Votre message à Awa n’est pas encore parti');
 assert.deepEqual(code.map(to), ['code30h@famille.test']);
-assert.match(code[0].htmlContent, /Bonjour Paul, <strong>il manque une petite étape\.<\/strong>[\s\S]*écrire à Awa Test[\s\S]*\/famille\/code\?email=code30h%40famille\.test&amp;suite=%2Fnzonzi%2F/);
+assert.match(code[0].htmlContent, /Bonjour Paul, <strong>il manque une petite étape\.<\/strong>[\s\S]*écrire à Awa Test[\s\S]*\/famille\/connexion\?email=code30h%40famille\.test&amp;suite=%2Fnzonzi%2F/);
 assert.deepEqual(bySubject('Votre compte Mon Nzonzi n’est pas encore activé').map(to), ['code30hsans@famille.test']);
 assert.ok(!sent.some(m => /code10h|code31j/.test(to(m))));
 assert.equal(db.prepare('SELECT COUNT(*) AS n FROM family_accounts WHERE id = ?').get(oldId).n, 0);

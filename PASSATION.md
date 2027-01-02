@@ -74,7 +74,7 @@ Prochain objectif fonctionnel ; maintien ou changement d’hébergement ; authen
 - Réservations payantes (Stripe Connect, désactivées par défaut ; quand elles sont actives pour un nzonzi, email et téléphone de la famille masqués jusqu’au paiement de l’acompte) : le nzonzi accepte une demande et fixe le prix, la famille paie un acompte de 30 % (versé au nzonzi après 14 jours) puis le solde à partir de J-80, bloqué jusqu’à sa confirmation après la cérémonie ; litiges et remboursements dans l’admin. Tables `stripe_accounts` et `bookings` (migration 0007), code `projet/worker/payments.js`, contrôle `scripts/check-payments.mjs`, mise en route dans `projet/DEPLOIEMENT.md`.
 
 ## Mise à jour du 29/11/2026 (compte famille)
-- Compte famille obligatoire pour envoyer une demande depuis une fiche (email + mot de passe, adresse confirmée par un code email). « Mon espace famille » sur `/famille`. Code `projet/worker/family.js`, migration `0009_family_accounts.sql`, contrôle `scripts/check-family.mjs`. Détails dans `projet/DEPLOIEMENT.md`.
+- Compte famille obligatoire pour envoyer une demande depuis une fiche (email + mot de passe, sans code à l'inscription depuis le 02/01/2027). « Mon espace famille » sur `/famille`. Code `projet/worker/family.js`, migration `0009_family_accounts.sql`, contrôle `scripts/check-family.mjs`. Détails dans `projet/DEPLOIEMENT.md`.
 
 ## Mise à jour du 01/12/2026 (espace nzonzi)
 - `/partenaire` devient un tableau de bord (résumé du profil, demandes et messages, paiements) ; le formulaire du profil est sur une page dédiée `/partenaire/profil` (onglets « Tableau de bord / Modifier mon profil / Demandes / Paiements »). Les boutons « Créer mon profil » de l'accueil mènent directement à `/partenaire/profil`. Couvert par Cloudflare Access (sous-chemin de `/partenaire`).
@@ -86,7 +86,7 @@ Prochain objectif fonctionnel ; maintien ou changement d’hébergement ; authen
 - `/partenaire/admin` devient un tableau de bord à onglets (`#apercu`, `#nzonzi`, `#familles`, `#demandes`, `#paiements`, `#avis`) : vue d'ensemble (à faire, chiffres clés, dernières activités), recherche dans chaque liste. Nouvelle API en lecture seule `/api/admin/familles` (comptes famille avec nombre de demandes et de réservations). Les liens des emails (`#avis`, `#paiements`) ouvrent le bon onglet.
 
 ## Mise à jour du 05/12/2026 (compte nzonzi avec mot de passe)
-- Les nzonzi ont un vrai compte (email + mot de passe, adresse confirmée par code email) : `/partenaire/inscription`, `/partenaire/connexion`, `/partenaire/mot-de-passe-oublie`. Code `projet/worker/nzonzi-account.js` (réutilise les fonctions de `family.js`), migration `0011_nzonzi_accounts.sql`, contrôle `scripts/check-nzonzi-account.mjs`.
+- Les nzonzi ont un vrai compte (email + mot de passe, sans code à l'inscription depuis le 02/01/2027) : `/partenaire/inscription`, `/partenaire/connexion`, `/partenaire/mot-de-passe-oublie`. Code `projet/worker/nzonzi-account.js` (réutilise les fonctions de `family.js`), migration `0011_nzonzi_accounts.sql`, contrôle `scripts/check-nzonzi-account.mjs`.
 - Cloudflare Access ne protège plus que l'admin (`/partenaire/admin`, `/api/admin/…`) ; `cloudflare/entry.js` ignore les jetons Access ailleurs. Les anciens nzonzi retrouvent leur profil en créant leur mot de passe avec la même adresse. Réglage Access dans `projet/DEPLOIEMENT.md`.
 
 ## Mise à jour du 05/12/2026 (audit avant lancement)

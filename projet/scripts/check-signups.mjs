@@ -68,8 +68,8 @@ assert.equal(db.prepare("SELECT profile_started_at FROM nzonzi_accounts WHERE id
 // Admin : entonnoir et inscriptions pas terminées.
 const data = await admin();
 assert.equal(data.period, '30');
-assert.deepEqual(data.steps, { page: 2, debut: 2, erreur: 1, comptes: 4, confirmes: 3, profilCommence: 2, profilEnvoye: 1, enLigne: 1 });
-assert.deepEqual(Object.fromEntries(data.abandons.map(a => [a.email, [a.stage, a.reminders]])), { 'paul@example.test': ['code', 0], 'vide@example.test': ['profil-vide', 1], 'commence@example.test': ['profil-commence', 0] });
+assert.deepEqual(data.steps, { page: 2, debut: 2, erreur: 1, comptes: 4, profilCommence: 2, profilEnvoye: 1, enLigne: 1 });
+assert.deepEqual(Object.fromEntries(data.abandons.map(a => [a.email, [a.stage, a.reminders]])), { 'paul@example.test': ['profil-vide', 0], 'vide@example.test': ['profil-vide', 1], 'commence@example.test': ['profil-commence', 0] });
 assert.equal((await admin('?periode=tout')).steps.comptes, 4);
 assert.equal((await admin('?periode=n-importe')).period, '30');
 // Réservé à l'admin.

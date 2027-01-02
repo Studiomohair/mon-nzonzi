@@ -1,4 +1,4 @@
-// Compte nzonzi : inscription, code email, connexion par mot de passe, blocage, mot de passe oublié, déconnexion,
+// Compte nzonzi : inscription sans code, connexion par mot de passe, blocage, mot de passe oublié, déconnexion,
 // reprise des nzonzi inscrits avec l'ancienne connexion Cloudflare Access.
 import assert from 'node:assert/strict';
 import worker from '../dist/server/index.js';
@@ -19,7 +19,6 @@ const post = (path, data, cookie = '', from = origin, e = env) => worker.fetch(n
 const api = (path, cookie, method = 'GET', data) => worker.fetch(new Request(origin + path, { method, headers: { Cookie: cookie, Origin: origin, 'Content-Type': 'application/json' }, ...(data ? { body: JSON.stringify(data) } : {}) }), env);
 const cookieOf = r => (r.headers.get('Set-Cookie') || '').split(';')[0];
 const lastCode = () => sent.at(-1).subject.match(/^(\d{6}) est votre code/)[1];
-const age = seconds => db.prepare('UPDATE nzonzi_codes SET created_at = ?').run(new Date(Date.now() - seconds * 1000).toISOString());
 
 // Menu « Se connecter » sur les pages publiques : espace famille et espace nzonzi.
 {
@@ -66,34 +65,23 @@ const closed = { ...env, NZOZI_OPEN_SIGNUP: '', NZOZI_ALLOWED_EMAILS: 'invite@ex
 assert.match(await (await post('/partenaire/inscription', signup, '', origin, closed)).text(), /pas encore ouvertes/);
 assert.equal(sent.length, 0);
 
-// Inscription valide : code envoyé, compte inutilisable avant le code.
+// Faute de frappe dans l'adresse : correction proposée, aucun compte.
+assert.match(await (await post('/partenaire/inscription', { ...signup, email: 'elodie@gmail.con' })).text(), /vouliez-vous écrire elodie@gmail\.com \?/);
+assert.equal(db.prepare('SELECT COUNT(*) AS n FROM nzonzi_accounts').get().n, 0);
+
+// Inscription valide : connecté tout de suite, sans code, et arrivée sur la création du profil.
 r = await post('/partenaire/inscription', signup);
 assert.equal(r.status, 303);
-assert.equal(r.headers.get('Location'), '/partenaire/code?email=elodie%40example.test&suite=%2Fpartenaire%2Fprofil');
-assert.equal(sent.length, 1);
-assert.deepEqual(sent[0].to, [{ email: 'elodie@example.test' }]);
-assert.match(sent[0].htmlContent, /activer votre espace nzonzi/);
+assert.equal(r.headers.get('Location'), '/partenaire/profil');
+assert.equal(sent.length, 1, 'la bienvenue seulement, aucun code');
 const account = db.prepare('SELECT * FROM nzonzi_accounts').get();
 assert.match(account.password_hash, /^pbkdf2-sha256\$100000\$/);
 assert.ok(!account.password_hash.includes('Matadi'));
-assert.equal(account.verified_at, null);
+assert.ok(account.verified_at);
 assert.equal(account.name, 'Élodie Nsimba');
 assert.match(account.id, /^nz-/);
-assert.ok(db.prepare('SELECT code_hash FROM nzonzi_codes').get().code_hash.length === 64);
 assert.equal(db.prepare('SELECT COUNT(*) AS n FROM family_codes').get().n, 0, 'codes nzonzi séparés des codes famille');
-r = await post('/partenaire/connexion', { email: 'elodie@example.test', mot_de_passe: 'Matadi-2027' });
-assert.equal(r.status, 303);
-assert.match(r.headers.get('Location'), /^\/partenaire\/code\?email=/);
-assert.equal(cookieOf(r), '', 'pas de session avant le code');
-// Renvoi limité à un par minute.
-assert.match(await (await post('/partenaire/code', { email: 'elodie@example.test', action: 'renvoyer' })).text(), /Patientez une minute/);
-age(120);
-assert.match(await (await post('/partenaire/code', { email: 'elodie@example.test', action: 'renvoyer' })).text(), /Un nouveau code vient de partir/);
-let code = lastCode();
-assert.equal((await post('/partenaire/code', { email: 'elodie@example.test', code: code === '000000' ? '111111' : '000000' })).status, 400);
-r = await post('/partenaire/code', { email: 'elodie@example.test', code, suite: '/partenaire/profil' });
-assert.equal(r.status, 303);
-assert.equal(r.headers.get('Location'), '/partenaire/profil');
+let code;
 let cookie = cookieOf(r);
 // Nouveau nzonzi : email de bienvenue (N1) avec le lien vers son profil.
 assert.equal(sent.at(-1).subject, 'Bienvenue dans la famille Mon Nzonzi, Élodie !');
@@ -101,7 +89,7 @@ assert.deepEqual(sent.at(-1).to, [{ email: 'elodie@example.test' }]);
 assert.match(sent.at(-1).htmlContent, /quelle joie de vous compter parmi nous[\s\S]*sous 48 h[\s\S]*\/partenaire\/profil/);
 assert.match(sent.at(-1).textContent, /L’équipe Mon Nzonzi$/);
 assert.match(r.headers.get('Set-Cookie'), /^mnz_nzonzi=[A-Za-z0-9_-]{40,}; Path=\/; Max-Age=2592000; HttpOnly; Secure; SameSite=Lax$/);
-assert.equal((await post('/partenaire/code', { email: 'elodie@example.test', code })).status, 400, 'code à usage unique');
+assert.equal((await post('/partenaire/code', { email: 'elodie@example.test', code: '000000' })).status, 400);
 assert.ok(!db.prepare('SELECT token_hash FROM nzonzi_sessions').get().token_hash.includes(cookie.split('=')[1]));
 
 // Connecté : espace nzonzi, profil, API, déconnexion dans l'en-tête et page « Mon compte ».
@@ -162,12 +150,45 @@ cookie = cookieOf(r);
 assert.equal((await get('/partenaire', cookie)).status, 200);
 assert.equal((await post('/partenaire/connexion', { email: 'elodie@example.test', mot_de_passe: 'Boma-Nouveau-1' })).status, 303, 'blocage levé');
 
-// Adresse déjà inscrite : la page ne le dit pas, le titulaire est prévenu par email.
+// Adresse déjà inscrite : mauvais mot de passe, page de connexion et rien ne change ; bon mot de passe (bouton touché deux fois), connecté.
 sent.length = 0;
 r = await post('/partenaire/inscription', { ...signup, mot_de_passe: 'Autre-Mot-2027' });
-assert.equal(r.status, 303);
-assert.match(sent[0].subject, /déjà un compte nzonzi/);
+assert.equal(r.headers.get('Location'), '/partenaire/connexion?ok=existe&email=elodie%40example.test&suite=%2Fpartenaire%2Fprofil');
+assert.equal(cookieOf(r), '');
+assert.match(await (await get(r.headers.get('Location'))).text(), /Vous avez déjà un compte avec cette adresse/);
+r = await post('/partenaire/inscription', { ...signup, mot_de_passe: 'Boma-Nouveau-1' });
+assert.match(cookieOf(r), /^mnz_nzonzi=/);
+// L'inscription ne permet pas de contourner le blocage après 5 essais.
+for (let i = 0; i < 5; i++) await post('/partenaire/inscription', { ...signup, mot_de_passe: 'Essai-2027-' + i });
+assert.equal(cookieOf(await post('/partenaire/inscription', { ...signup, mot_de_passe: 'Boma-Nouveau-1' })), '');
+db.prepare('UPDATE nzonzi_accounts SET locked_until = NULL').run();
+assert.equal(sent.length, 0);
 assert.equal(db.prepare('SELECT COUNT(*) AS n FROM nzonzi_accounts').get().n, 1);
+
+// Comptes restés à l'ancienne étape du code : la connexion, une nouvelle inscription ou le mot de passe oublié suffisent.
+const stuck = (id, email) => db.prepare('INSERT INTO nzonzi_accounts (id, email, name, password_hash, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)').run(id, email, 'Paul Mavinga', db.prepare("SELECT password_hash FROM nzonzi_accounts WHERE id = ?").get(account.id).password_hash, '2026-12-30T10:00:00.000Z', '2026-12-30T10:00:00.000Z');
+for (const n of [1, 2, 3]) stuck('nz-stuck' + n, `paul${n}@example.test`);
+r = await get('/partenaire/code?email=paul1%40example.test&nouveau=1');   // lien des emails de relance déjà partis
+assert.equal(r.headers.get('Location'), '/partenaire/connexion?ok=sans-code&email=paul1%40example.test');
+assert.match(await (await get(r.headers.get('Location'))).text(), /Plus besoin de code/);
+assert.equal(cookieOf(await post('/partenaire/connexion', { email: 'paul1@example.test', mot_de_passe: 'mauvais-mdp' })), '');
+r = await post('/partenaire/connexion', { email: 'paul1@example.test', mot_de_passe: 'Boma-Nouveau-1' });
+assert.equal(r.headers.get('Location'), '/partenaire/profil');
+assert.equal((await get('/partenaire', cookieOf(r))).status, 200);
+r = await post('/partenaire/inscription', { ...signup, email: 'paul2@example.test', mot_de_passe: 'Nouveau-Mot-27' });
+assert.equal((await get('/partenaire', cookieOf(r))).status, 200);
+sent.length = 0;
+await post('/partenaire/mot-de-passe-oublie', { email: 'paul3@example.test' });
+r = await post('/partenaire/nouveau-mot-de-passe', { email: 'paul3@example.test', code: lastCode(), mot_de_passe: 'Nouveau-Mot-27' });
+assert.equal((await get('/partenaire', cookieOf(r))).status, 200);
+// Au plus 20 inscriptions par heure et par connexion internet.
+ip = 0;
+const robot = n => worker.fetch(new Request(origin + '/partenaire/inscription', { method: 'POST', headers: { Origin: origin, 'Content-Type': 'application/x-www-form-urlencoded', 'CF-Connecting-IP': '198.51.100.77' }, body: new URLSearchParams({ ...signup, email: `robot${n}@example.test` }) }), env);
+for (let n = 0; n < 20; n++) assert.equal((await robot(n)).status, 303);
+r = await robot(20);
+assert.equal(r.status, 400);
+assert.match(await r.text(), /Trop d’inscriptions/);
+db.prepare("DELETE FROM nzonzi_accounts WHERE email LIKE 'robot%' OR email LIKE 'paul%'").run();
 
 // Reprise d'un nzonzi inscrit avec l'ancienne connexion (Cloudflare Access) : même email, même user_id, profil retrouvé.
 const legacyId = 'access-sub-1234';
@@ -184,7 +205,16 @@ assert.match(await (await get('/partenaire/inscription?email=jean%40example.test
 sent.length = 0;
 await post('/partenaire/inscription', { prenom: 'Jean', nom: 'Mavungu', email: 'jean@example.test', mot_de_passe: 'Kinshasa-2027', accord: 'oui' });
 assert.equal(db.prepare('SELECT id FROM nzonzi_accounts WHERE email = ?').get('jean@example.test').id, legacyId);
-r = await post('/partenaire/code', { email: 'jean@example.test', code: lastCode() });
+// Ancien profil à reprendre : un code par email reste obligatoire, à l'inscription comme à la connexion (sinon, n'importe qui le prendrait).
+assert.equal(db.prepare('SELECT verified_at FROM nzonzi_accounts WHERE id = ?').get(legacyId).verified_at, null);
+const jeanCode = lastCode();
+r = await post('/partenaire/connexion', { email: 'jean@example.test', mot_de_passe: 'Kinshasa-2027' });
+assert.match(r.headers.get('Location'), /^\/partenaire\/code\?email=/);
+assert.equal(cookieOf(r), '');
+assert.match(await (await get(r.headers.get('Location'))).text(), /name="code"/);
+assert.match(await (await post('/partenaire/code', { email: 'jean@example.test', action: 'renvoyer' })).text(), /Patientez une minute/);
+assert.equal((await post('/partenaire/code', { email: 'jean@example.test', code: jeanCode === '000000' ? '111111' : '000000' })).status, 400);
+r = await post('/partenaire/code', { email: 'jean@example.test', code: jeanCode });
 assert.equal(r.headers.get('Location'), '/partenaire');
 const jean = cookieOf(r);
 const mine = await (await api('/api/profil', jean)).json();
@@ -197,4 +227,4 @@ assert.equal((await (await api('/api/profil', cookie)).json()).profile.firstName
 await post('/partenaire/inscription', { prenom: 'X', nom: 'Y', email: 'JEAN@example.test', mot_de_passe: 'Kinshasa-2027', accord: 'oui' });
 assert.equal(db.prepare('SELECT COUNT(*) AS n FROM nzonzi_accounts').get().n, 2);
 
-console.log('Compte nzonzi : inscription à la charte, code email, connexion, blocage, mot de passe oublié, déconnexion, reprise des anciens comptes, isolation et admin séparé : OK.');
+console.log('Compte nzonzi : inscription à la charte et sans code, anciens comptes débloqués, connexion, blocage, mot de passe oublié, déconnexion, reprise des anciens comptes, isolation et admin séparé : OK.');

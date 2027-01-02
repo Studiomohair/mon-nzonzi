@@ -176,14 +176,16 @@ globalThis.fetch = async (url, options) => { sent.push(JSON.parse(options.body))
 const post = (path, fields, headers = {}) => worker.fetch(new Request(origin + path, { method: 'POST', headers: { Origin: origin, 'Content-Type': 'application/x-www-form-urlencoded', ...headers }, body: new URLSearchParams(fields).toString() }), env);
 const languageOf = email => db.prepare('SELECT lang FROM mail_languages WHERE email = ?').get(email)?.lang;
 const signup = (email, language) => post('/famille/inscription', { nom: 'Marie Lukusa', email, mot_de_passe: 'une phrase longue', accord: 'oui' }, language ? { Cookie: 'mnz_langue=' + language } : {});
-// Inscription en anglais : code en anglais, langue gardée ; en français : rien n'est enregistré.
+// Inscription en anglais : bienvenue puis code (mot de passe oublié) en anglais, langue gardée ; en français : rien n'est enregistré.
 assert.equal((await signup('marie@example.test', 'en')).status, 303);
+assert.equal(sent.shift().subject, 'Welcome to Mon Nzonzi, Marie');
+await post('/famille/mot-de-passe-oublie', { email: 'marie@example.test' }, { Cookie: 'mnz_langue=en' });
 assert.match(sent[0].subject, /^\d{6} is your Mon Nzonzi code$/);
 assert.match(sent[0].htmlContent, /<html lang="en">[\s\S]*Hello Marie Lukusa, <strong>here is your code\.<\/strong>/);
 assert.match(sent[0].textContent, /^Hello Marie Lukusa,\n[\s\S]*The Mon Nzonzi team$/);
 assert.equal(languageOf('marie@example.test'), 'en');
 await signup('paul@example.test');
-assert.match(sent[1].subject, /^\d{6} est votre code Mon Nzonzi$/);
+assert.equal(sent[1].subject, 'Bienvenue sur Mon Nzonzi, Marie');
 assert.equal(languageOf('paul@example.test'), undefined);
 // La langue suit le dernier choix fait par la personne connectée ; le retour au français efface la ligne.
 const session = familyCookie(db, 'famille@example.test', 'Famille Mbemba');
@@ -223,6 +225,6 @@ assert.equal(translateMail({ subject: '', text: 'Bonjour a,\n\nMessage : a\nPhra
 db.exec('DROP TABLE mail_languages');
 sent.length = 0;
 assert.equal((await signup('table@example.test', null)).status, 303);
-assert.match(sent[0].subject, /est votre code Mon Nzonzi$/);
+assert.equal(sent[0].subject, 'Bienvenue sur Mon Nzonzi, Marie');
 
 console.log('Langues (français / anglais / allemand / néerlandais) : OK');

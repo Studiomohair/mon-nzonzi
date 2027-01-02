@@ -2,7 +2,7 @@ import { adminEmails, adminPage, layout, catalog, ceremonyDates, comingSoonRespo
 import { familyRoute, familySession, familySha256 } from './family.js';
 import { pushRoute } from './push.js';
 import { appEnabled, appHiddenPhoto, appTestRoute, menuPage, withAppNav } from './mobile.js';
-import { familyFollowupCron, familyReadMail, nzonziEmailsRoute, nzonziFollowupCron, nzonziReceivedMail, nzonziRejectMail, nzonziRemovedMail, nzonziSignupAllCron, nzonziWeeklyCron, profileReason, profileReasons, SIGNUP_ALL_CRON, WEEKLY_CRON } from './followup.js';
+import { familyFollowupCron, familyReadMail, nzonziEmailsRoute, nzonziFollowupCron, nzonziReceivedMail, nzonziRejectMail, nzonziRemovedMail, nzonziWeeklyCron, profileReason, profileReasons, WEEKLY_CRON } from './followup.js';
 import { NZONZI_AUTH_PATHS, nzonziAuthRoute, nzonziLoginPath, nzonziSession } from './nzonzi-account.js';
 import { languageRoute, localize } from './i18n.js';
 import { partnerRdvApi, preparationCron } from './preparation.js';
@@ -411,8 +411,8 @@ export function siteActionOf(request,response){
  if(request.method!=='POST'||status!==303)return '';
  if(/^\/nzonzi\/[a-z0-9-]{1,80}$/.test(path)&&to.includes('envoye=1'))return 'demande';
  if(path==='/contact'&&to.includes('envoye=1'))return 'contact';
- if(path==='/partenaire/inscription'&&to.startsWith('/partenaire/code'))return 'compte_nzonzi';
- if(path==='/famille/inscription'&&to.startsWith('/famille/code'))return 'compte_famille';
+ if(path==='/partenaire/inscription'&&(response.headers.has('Set-Cookie')||to.startsWith('/partenaire/code')))return 'compte_nzonzi';
+ if(path==='/famille/inscription'&&(response.headers.has('Set-Cookie')||to.startsWith('/famille/code')))return 'compte_famille';
  if(path==='/partenaire/connexion'&&response.headers.has('Set-Cookie'))return 'connexion_nzonzi';
  if(path==='/famille/connexion'&&response.headers.has('Set-Cookie'))return 'connexion_famille';
  if(path.startsWith('/avis/')&&to.startsWith('/avis/'))return 'avis';
@@ -551,7 +551,7 @@ export async function adminSignupsApi(request,env,url,now=Date.now()){
   const verified=accounts.filter(a=>a.verified_at);
   const sent=accounts.filter(a=>a.has_profile);
   return json({period,from:fromDay||null,trackedFrom:SIGNUP_FUNNEL_FROM,
-   steps:{page:step('page'),debut:step('debut'),erreur:step('erreur'),comptes:accounts.length,confirmes:verified.length,profilCommence:verified.filter(a=>a.has_profile||a.profile_started_at).length,profilEnvoye:sent.length,enLigne:sent.filter(a=>a.published).length},
+   steps:{page:step('page'),debut:step('debut'),erreur:step('erreur'),comptes:accounts.length,profilCommence:verified.filter(a=>a.has_profile||a.profile_started_at).length,profilEnvoye:sent.length,enLigne:sent.filter(a=>a.published).length},
    abandons:accounts.filter(a=>!a.has_profile).slice(0,300).map(a=>({name:a.name,email:a.email,createdAt:a.created_at,stage:!a.verified_at?'code':a.profile_started_at?'profil-commence':'profil-vide',profileStartedAt:a.profile_started_at||null,reminders:Number(a.reminders)||0}))});
  }catch{return json({error:'Suivi des inscriptions indisponible.'},503);}
 }
@@ -693,7 +693,6 @@ const app = {
 async scheduled(event,env,ctx){
  // Lundi après-midi : seulement le bilan de la semaine, pour les nzonzi qui ne l'ont pas encore reçu.
  if(event?.cron===WEEKLY_CRON)return background(ctx,nzonziWeeklyCron(env));
- if(event?.cron===SIGNUP_ALL_CRON)return background(ctx,nzonziSignupAllCron(env));
  await background(ctx,sendReviewInvitations(env));if(env.DB)await background(ctx,forgetOldViews(env,parisDay()));await background(ctx,bookingsCron(env,undefined,Date.now(),ctx));await background(ctx,nzonziFollowupCron(env));await background(ctx,familyFollowupCron(env));await background(ctx,planCron(env));await background(ctx,preparationCron(env));},
 // Langue : /langue/nl ou /langue/fr mémorise le choix ; les pages sont traduites à la sortie (worker/i18n.js).
 async fetch(request,env,ctx){const choice=languageRoute(request);if(choice)return withSecurityHeaders(choice);const response=await app.route(request,env,ctx);await background(ctx,recordSiteVisit(request,env,response));{const action=siteActionOf(request,response);if(action)await background(ctx,recordSiteAction(request,env,action));}await background(ctx,recordSignupPage(request,env,response));return withSecurityHeaders(await withWebAnalytics(request,env,await localize(request,await withAppNav(request,await withShopLink(request,env,await withTracking(request,env,response))))));},

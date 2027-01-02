@@ -128,7 +128,7 @@ Messagerie (nzonzi testeurs uniquement, même interrupteur) : la famille écrit 
 
 ## Compte famille (29/11/2026)
 
-Pour envoyer une demande depuis une fiche, la famille crée un compte gratuit : nom, email, téléphone (facultatif) et mot de passe. Son adresse est confirmée par un **code à 6 chiffres** envoyé par Brevo (valable 15 minutes, saisi sur le site). Code : `projet/worker/family.js`, migration `0009_family_accounts.sql` (appliquée automatiquement au déploiement), contrôle `node scripts/check-family.mjs`.
+Pour envoyer une demande depuis une fiche, la famille crée un compte gratuit : nom, email, téléphone (facultatif) et mot de passe. Depuis le 02/01/2027, le compte est ouvert tout de suite, **sans code** (voir « Inscription sans code »). Code : `projet/worker/family.js`, migration `0009_family_accounts.sql` (appliquée automatiquement au déploiement), contrôle `node scripts/check-family.mjs`.
 
 - Pages : `/famille` (Mon espace famille : demandes, état, bouton « Payer l’acompte », messages, informations, changement de mot de passe, suppression du compte), `/famille/inscription`, `/famille/connexion`, `/famille/code`, `/famille/mot-de-passe-oublie`, `/famille/nouveau-mot-de-passe`.
 - Sécurité : mot de passe haché (PBKDF2-SHA256, 100 000 itérations, sel aléatoire) ; 5 essais ratés = connexion bloquée 15 minutes ; 5 essais par code ; au plus 1 code par minute, 6 par jour et par compte, 10 par heure et par adresse IP ; cookie de session `mnz_famille` (HttpOnly, Secure, SameSite=Lax, 30 jours), seule son empreinte est en base ; contrôle d’origine sur chaque formulaire.
@@ -150,8 +150,8 @@ Un nzonzi accompagne souvent la même famille aux fiançailles puis à la dot. C
 
 ## Comptes nzonzi avec mot de passe (05/12/2026)
 
-Les nzonzi créent leur compte sur `/partenaire/inscription` (prénom, nom, email, mot de passe), confirment leur
-adresse avec un code à 6 chiffres (Brevo), puis se connectent sur `/partenaire/connexion`. Mot de passe oublié :
+Les nzonzi créent leur compte sur `/partenaire/inscription` (prénom, nom, email, mot de passe) et arrivent directement
+sur leur profil, sans code depuis le 02/01/2027 ; ensuite ils se connectent sur `/partenaire/connexion`. Mot de passe oublié :
 `/partenaire/mot-de-passe-oublie`. Code : `worker/nzonzi-account.js`, migration `0011_nzonzi_accounts.sql`
 (appliquée automatiquement au déploiement), contrôle `scripts/check-nzonzi-account.mjs`.
 
@@ -161,7 +161,7 @@ adresse avec un code à 6 chiffres (Brevo), puis se connectent sur `/partenaire/
   `mnz_nzonzi` du compte.
 - **Nzonzi déjà inscrits** (ancienne connexion par code Access) : ils créent leur mot de passe une seule fois sur
   `/partenaire/inscription` avec la même adresse email. Leur compte reprend leur ancien identifiant : profil, photo,
-  demandes et paiements Stripe sont retrouvés. « Mot de passe oublié » leur envoie aussi le lien d'inscription.
+  demandes et paiements Stripe sont retrouvés (un code par email leur est demandé, pour que personne ne prenne leur profil). « Mot de passe oublié » leur envoie aussi le lien d'inscription.
 - `NZOZI_OPEN_SIGNUP` = `true` : tout le monde peut créer un compte nzonzi (profil publié seulement après validation).
   Sans cette valeur, seule la liste `NZOZI_ALLOWED_EMAILS` peut s'inscrire.
 
@@ -171,6 +171,19 @@ Réglage Cloudflare Access, **après** le déploiement de ce code :
 3. Politique : remplacer « Everyone » par « Emails » = l'adresse de l'admin (celle de `NZOZI_ADMIN_EMAILS`).
 4. Vérifier : `/partenaire` affiche la page de connexion Mon Nzonzi (sans code Cloudflare), `/partenaire/admin`
    demande toujours le code Cloudflare.
+
+## Inscription sans code (02/01/2027)
+
+Le code à 6 chiffres envoyé par email à l'inscription arrêtait trop de monde : il est retiré pour les nzonzi et les familles.
+
+- Un code reste demandé dans trois cas : mot de passe oublié, changement d'adresse (famille), et inscription avec une adresse
+  qui a déjà un ancien profil nzonzi, des paiements, des demandes ou des réservations sans compte actif. Sans lui, il suffirait
+  de taper l'adresse d'un autre pour voir ses données.
+- Comptes restés à l'étape du code : ils s'ouvrent à la prochaine connexion (ou avec « Mot de passe oublié »). Les liens des anciens
+  emails de relance mènent à la connexion. `verified_at` veut maintenant dire « compte actif ».
+- Adresse déjà inscrite : la page le dit et propose la connexion. Fautes de frappe courantes (`gmail.con`…) signalées.
+  Au plus 20 inscriptions par heure et par connexion internet (`signupAllowed`, `worker/family.js`).
+- Aucune migration ni réglage Cloudflare. Contrôles : `check-nzonzi-account.mjs`, `check-family.mjs`.
 
 ## Compteur de visiteurs (Cloudflare Web Analytics, 05/12/2026)
 
@@ -230,7 +243,7 @@ Cloudflare ne garantit qu'environ 31 jours d'historique détaillé sur l'offre g
 
 ## Suivi des nzonzi par email (09/12/2026, lot 1)
 - Code : `worker/followup.js` (assemblé en dernier par `scripts/bundle-worker.mjs`). Migration `0013_nzonzi_followup.sql` (table `followup_mails`, colonne `nzozi_profiles.reject_reason`), appliquée automatiquement au déploiement.
-- Bienvenue : envoyée juste après le code de vérification à un nouveau nzonzi (sans profil).
+- Bienvenue : envoyée à l'ouverture du compte à un nouveau nzonzi (sans profil).
 - Refus d'un profil dans l'admin : motif obligatoire (liste `PROFILE_REJECT_REASONS` dans `worker/catalog.js`, commentaire obligatoire pour « Autre motif »), envoyé au nzonzi par email et affiché dans sa carte admin.
 - Tâche quotidienne (8 h UTC) : rappel « profil pas encore envoyé » 2 puis 7 jours après la vérification (comptes de moins de 30 jours) ; « une famille attend votre réponse » 24 h puis 72 h après la demande (copie à l'équipe à 72 h, un seul email par nzonzi, demandes de moins de 10 jours) ; rappel de cérémonie 7 jours puis la veille (réservations payées sur le site) ; le lundi, résumé pour `NZOZI_ADMIN_EMAILS` (profils à valider, inscriptions sans profil, demandes sans réponse, paiements non activés, cérémonies de la semaine), seulement s'il y a quelque chose.
 - Une demande compte comme « répondue » dès que le nzonzi a confirmé la réception, accepté ou refusé, ou écrit un message.
@@ -253,7 +266,7 @@ Cloudflare ne garantit qu'environ 31 jours d'historique détaillé sur l'offre g
 - Code : partie « familles » de `worker/followup.js` ; bienvenue dans `worker/family.js` ; annulation faute de paiement dans `worker/payments.js`. Migration `0015_family_followup.sql` (`family_accounts.origin_path`, `reviews.reminder_token_hash`), appliquée automatiquement au déploiement.
 - Bienvenue (F1) juste après le code, si la famille ne vient pas d'une fiche ; sinon, une ligne de bienvenue est ajoutée à la confirmation de sa première demande.
 - « Prénom a bien reçu votre demande » (E4) : même déclencheur qu'avant, désormais à la charte.
-- Tâche quotidienne (8 h UTC) : code jamais saisi, 1 jour après l'inscription (une fois, avec la fiche d'origine) ; comptes jamais vérifiés supprimés après 30 jours ; demande sans réponse du nzonzi après 4 jours, avec jusqu'à 3 nzonzi de la même région (paiements ouverts : seule une réponse sur le site compte) ; rappel de paiement à J-45 puis J-21 (3 jours au moins entre deux emails de paiement) et alerte à `NZOZI_ADMIN_EMAILS` à J-7 ; rappel d'avis 10 jours après l'invitation, avec un second lien (le premier reste valable).
+- Tâche quotidienne (8 h UTC) : compte resté à l'ancienne étape du code, 1 jour après l'inscription (une fois, avec la fiche d'origine) ; comptes jamais vérifiés supprimés après 30 jours ; demande sans réponse du nzonzi après 4 jours, avec jusqu'à 3 nzonzi de la même région (paiements ouverts : seule une réponse sur le site compte) ; rappel de paiement à J-45 puis J-21 (3 jours au moins entre deux emails de paiement) et alerte à `NZOZI_ADMIN_EMAILS` à J-7 ; rappel d'avis 10 jours après l'invitation, avec un second lien (le premier reste valable).
 - Réservation acceptée jamais réglée : annulée le lendemain de la date prévue (comme avant), et la famille est maintenant prévenue (F6).
 - Emails de service, sans lien de désinscription. Les rappels « sans réponse » et « avis » ne partent qu'aux familles qui ont encore un compte vérifié.
 - Contrôle : `node scripts/check-family-followup.mjs`.
@@ -284,7 +297,7 @@ et admin connectée (cookie Cloudflare Access) exclus. Fonctionne sans Cloudflar
 ### Suivi des inscriptions nzonzi (16/12/2026)
 
 En haut de l'onglet Nzonzi de l'admin, bloc « Inscriptions » (7 jours, 30 jours ou depuis le début) : page d'inscription
-ouverte, formulaire commencé, compte créé, email confirmé, profil commencé, profil envoyé, en ligne ; nombre d'abandons à
+ouverte, formulaire commencé, compte créé, profil commencé, profil envoyé, en ligne ; nombre d'abandons à
 chaque étape et liste des comptes sans profil envoyé (étape atteinte, relances déjà envoyées). Migration
 `0018_signup_funnel.sql`, appliquée au déploiement. Les deux premières étapes et les erreurs d'envoi sont comptées sans cookie
 ni adresse IP (empreinte salée du jour, effacée le lendemain) ; « formulaire commencé » et « profil commencé » sont signalés

@@ -1,15 +1,16 @@
 import { breadcrumbs, catalogHeaders, escapeHtml, icon, layout, mailEnabled, rememberLanguage, sendMail } from './catalog.js';
 import { forgetAccountPush, forgetDevicePush } from './push.js';
-import { checkPassword, emailPattern, familySha256, hashPassword, passwordProblem, randomToken, sendCode, useCode } from './family.js';
+import { ACCOUNT_EXISTS_TEXT, checkPassword, emailPattern, emailProblem, familyChanges, familySha256, hashPassword, NO_CODE_TEXT, passwordProblem, randomToken, sendCode, SIGNUP_LIMIT_TEXT, signupAllowed, useCode } from './family.js';
 import { nzonziWelcomeMail } from './followup.js';
 
 // ——— Compte nzonzi (05/12/2026) ———
 // Les nzonzi créent leur compte avec email + mot de passe, sur les pages /partenaire/inscription, /partenaire/connexion…
-// Même fonctionnement que le compte famille (worker/family.js) : adresse confirmée par un code à 6 chiffres envoyé par email,
+// Même fonctionnement que le compte famille (worker/family.js) : compte ouvert tout de suite, sans code (02/01/2027),
 // mot de passe haché (PBKDF2-SHA256), 5 essais ratés = connexion bloquée 15 minutes, mot de passe oublié par code.
 // - Session : cookie mnz_nzonzi (HttpOnly, Secure, SameSite=Lax, 30 jours), seule son empreinte est en base (nzonzi_sessions).
 // - Reprise des nzonzi inscrits avec l'ancienne connexion Cloudflare Access (code à usage unique) : en créant leur compte
 //   avec la même adresse email, ils retrouvent leur profil, leurs demandes et leurs paiements (le compte reprend leur user_id).
+//   Dans ce seul cas, un code par email est demandé : sans lui, n'importe qui pourrait prendre le profil d'un autre.
 // - Cloudflare Access ne protège plus que l'admin (/partenaire/admin et /api/admin/…) : voir cloudflare/entry.js et DEPLOIEMENT.md.
 const NZ_COOKIE = 'mnz_nzonzi';
 const NZ_SESSION_DAYS = 30;
@@ -59,6 +60,35 @@ async function legacyNzonziId(env, email) {
     const stripe = await env.DB.prepare(`SELECT user_id FROM stripe_accounts WHERE lower(email) = ? ${free} ORDER BY updated_at DESC LIMIT 1`).bind(email).first();
     return stripe?.user_id || '';
   } catch { return ''; }
+}
+// Ce compte donnerait-il accès à un profil ou à des paiements déjà enregistrés ? Il faut alors prouver l'adresse par un code.
+async function nzNeedsCode(env, id) {
+  if (await env.DB.prepare('SELECT 1 AS found FROM nzozi_profiles WHERE user_id = ?').bind(id).first()) return true;
+  return Boolean(await env.DB.prepare('SELECT 1 AS found FROM stripe_accounts WHERE user_id = ?').bind(id).first());
+}
+// Mot de passe : 'ok', 'wrong' ou 'locked' (5 essais ratés = 15 minutes de blocage).
+async function nzPasswordCheck(env, row, password) {
+  const now = new Date();
+  if (row.locked_until && new Date(row.locked_until) > now) return 'locked';
+  if (!await checkPassword(password, row.password_hash)) {
+    const failed = Number(row.failed_logins || 0) + 1;
+    if (failed >= NZ_MAX_FAILED) await env.DB.prepare('UPDATE nzonzi_accounts SET failed_logins = 0, locked_until = ? WHERE id = ?').bind(new Date(now.getTime() + NZ_LOCK_MINUTES * 60000).toISOString(), row.id).run();
+    else await env.DB.prepare('UPDATE nzonzi_accounts SET failed_logins = ? WHERE id = ?').bind(failed, row.id).run();
+    return 'wrong';
+  }
+  await env.DB.prepare('UPDATE nzonzi_accounts SET failed_logins = 0, locked_until = NULL WHERE id = ?').bind(row.id).run();
+  return 'ok';
+}
+// Compte rendu actif (inscription, première connexion d'un ancien compte resté au code, ou code saisi) : session ouverte.
+async function nzActivate(env, request, row, next) {
+  const now = new Date().toISOString();
+  await env.DB.prepare('UPDATE nzonzi_accounts SET verified_at = ?, failed_logins = 0, locked_until = NULL, updated_at = ? WHERE id = ?').bind(now, now, row.id).run();
+  // Nouveau nzonzi : directement à la création de son profil. Ancien nzonzi (profil repris) : son tableau de bord.
+  const hasProfile = await env.DB.prepare('SELECT 1 AS found FROM nzozi_profiles WHERE user_id = ?').bind(row.id).first();
+  await rememberLanguage(env, request, row.email);
+  // Nouveau nzonzi : email de bienvenue (N1, worker/followup.js). Un échec d'envoi ne bloque pas la connexion.
+  if (!hasProfile) await sendMail(env, nzonziWelcomeMail(new URL(request.url).origin, row));
+  return nzRedirect(next || (hasProfile ? '/partenaire' : '/partenaire/profil'), await nzOpenSession(env, row.id));
 }
 const allowedEmails = env => new Set((env.NZOZI_ALLOWED_EMAILS || '').split(',').map(s => s.trim().toLowerCase()).filter(Boolean));
 const signupOpenFor = (env, email) => env.NZOZI_OPEN_SIGNUP === 'true' || allowedEmails(env).has(email);
@@ -151,7 +181,7 @@ function nzSignupPage(state = {}) {
       ${nzPassword('Mot de passe', 'new-password', `(${NZ_PASSWORD_MIN} caractères minimum)`)}
       <label class="check"><input type="checkbox" name="accord" value="oui" required${v.consent ? ' checked' : ''}><span>J’accepte les <a href="/cgu" target="_blank">conditions d’utilisation</a> et la <a href="/confidentialite" target="_blank">politique de confidentialité</a>.</span></label>
       <button class="btn" type="submit">Créer mon compte ${icon('arrow')}</button>
-      <p class="note">Nous vous envoyons un code par email pour confirmer votre adresse.</p>
+      <p class="note">Vérifiez bien votre adresse email : c’est là que nous vous écrirons.</p>
     </form>
     <script>
     // Suivi des inscriptions (admin) : signale une seule fois que la personne a commencé à remplir. Rien de ce qu’elle tape n’est envoyé.
@@ -172,13 +202,6 @@ function nzLoginPage(state = {}) {
     ${legacyNote(state.next)}`);
 }
 function nzCodePage(state = {}) {
-  // Arrivée depuis l'email de relance (worker/followup.js) : l'ancien code a expiré, on propose d'abord d'en recevoir un nouveau.
-  if (state.fresh) return nzPage('Confirmer mon adresse email', { heading: 'Plus qu’une <strong>étape</strong>', lead: 'Confirmez votre adresse email : c’est là que vous recevrez les demandes des familles.', short: true }, `
-    <div><h2>Recevoir un <strong>code</strong></h2></div>
-    <p>Cliquez sur le bouton : un code à 6 chiffres arrive tout de suite par email. Vous le saisirez sur la page suivante.</p>
-    <form method="post" action="/partenaire/code"><input type="hidden" name="email" value="${escapeHtml(state.email || '')}"><input type="hidden" name="action" value="renvoyer">
-      <button class="btn" type="submit">Recevoir un code ${icon('arrow')}</button>
-    </form>`);
   return nzPage('Confirmer mon adresse email', { heading: 'Plus qu’une <strong>étape</strong>', lead: 'Confirmez votre adresse email : c’est là que vous recevrez les demandes des familles.', short: true }, `
     <div><h2>Confirmer mon <strong>adresse</strong></h2></div>
     ${nzFeedback(state.notice || `Nous avons envoyé un code à 6 chiffres à ${state.email}. Il est valable 15 minutes. Pensez à regarder dans les indésirables.`)}${nzFeedback(state.error, true)}
@@ -257,69 +280,69 @@ export async function nzonziAuthRoute(request, env, path) {
       const password = String(form.get('mot_de_passe') || '');
       const error = message => show(nzSignupPage({ next, values, error: message }), 400);
       if (!values.firstName || !values.lastName) return error('Indiquez votre prénom et votre nom.');
-      if (!emailPattern.test(values.email)) return error('Vérifiez votre adresse email.');
+      const badEmail = emailProblem(values.email);
+      if (badEmail) return error(badEmail);
       const weak = passwordProblem(password, values.email);
       if (weak) return error(weak);
       if (!values.consent) return error('Cochez la case pour accepter les conditions d’utilisation.');
       if (!signupOpenFor(env, values.email)) return error('Les inscriptions ne sont pas encore ouvertes pour cette adresse. Écrivez-nous à contact@mon-nzonzi.fr.');
       const name = values.firstName + ' ' + values.lastName;
       const now = new Date().toISOString();
-      const existing = await env.DB.prepare('SELECT id, email, name, verified_at FROM nzonzi_accounts WHERE email = ?').bind(values.email).first();
-      if (existing?.verified_at) {
-        // Adresse déjà utilisée : on ne le dit pas sur la page (confidentialité), on prévient par email.
-        await sendMail(env, { to: [existing.email], subject: 'Vous avez déjà un compte nzonzi sur Mon Nzonzi', text: `Bonjour ${existing.name},\n\nQuelqu’un (sans doute vous) a voulu créer un compte nzonzi avec cette adresse, mais vous en avez déjà un.\n\nPour vous connecter : ${url.origin}/partenaire/connexion\nMot de passe oublié : ${url.origin}/partenaire/mot-de-passe-oublie\n\nSi vous n’êtes pas à l’origine de cette demande, ignorez cet email.\n\nL’équipe Mon Nzonzi` });
-        return nzRedirect(nzWithNext('/partenaire/code?email=' + encodeURIComponent(values.email), next));
+      const find = () => env.DB.prepare('SELECT id, email, name, password_hash, verified_at, failed_logins, locked_until FROM nzonzi_accounts WHERE email = ?').bind(values.email).first();
+      let existing = await find();
+      if (!existing?.verified_at) {
+        // Nzonzi déjà inscrit avec l'ancienne connexion : le compte reprend son identifiant (profil, demandes, paiements), après un code.
+        const id = existing?.id || await legacyNzonziId(env, values.email) || 'nz-' + crypto.randomUUID();
+        const proof = await nzNeedsCode(env, id);
+        if (!proof && !await signupAllowed(env, request, id, NZ_CODES)) return error(SIGNUP_LIMIT_TEXT);
+        const hash = await hashPassword(password);
+        const saved = existing
+          ? await env.DB.prepare('UPDATE nzonzi_accounts SET name = ?, password_hash = ?, updated_at = ? WHERE id = ? AND verified_at IS NULL').bind(name, hash, now, id).run()
+          : await env.DB.prepare('INSERT INTO nzonzi_accounts (id, email, name, password_hash, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(email) DO NOTHING').bind(id, values.email, name, hash, now, now).run();
+        if (familyChanges(saved)) {
+          if (!proof) return await nzActivate(env, request, { id, email: values.email, name }, next);
+          await rememberLanguage(env, request, values.email);
+          const result = await sendCode(env, request, { id, email: values.email, name: values.firstName }, 'verify', '', NZ_CODES);
+          if (result === 'failed') return error('L’email n’a pas pu être envoyé. Réessayez dans quelques minutes.');
+          if (result === 'limit') return error('Trop de codes demandés. Réessayez demain ou écrivez-nous.');
+          return nzRedirect(nzWithNext('/partenaire/code?email=' + encodeURIComponent(values.email), next));
+        }
+        // Bouton touché deux fois : le compte vient d'être créé par l'autre envoi.
+        existing = await find();
       }
-      // Nzonzi déjà inscrit avec l'ancienne connexion : le compte reprend son identifiant (profil, demandes, paiements).
-      const id = existing?.id || await legacyNzonziId(env, values.email) || 'nz-' + crypto.randomUUID();
-      const hash = await hashPassword(password);
-      if (existing) await env.DB.prepare('UPDATE nzonzi_accounts SET name = ?, password_hash = ?, updated_at = ? WHERE id = ? AND verified_at IS NULL').bind(name, hash, now, id).run();
-      else await env.DB.prepare('INSERT INTO nzonzi_accounts (id, email, name, password_hash, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(email) DO NOTHING').bind(id, values.email, name, hash, now, now).run();
-      await rememberLanguage(env, request, values.email);
-      const result = await sendCode(env, request, { id, email: values.email, name: values.firstName }, 'verify', '', NZ_CODES);
-      if (result === 'failed') return error('L’email n’a pas pu être envoyé. Réessayez dans quelques minutes.');
-      if (result === 'limit') return error('Trop de codes demandés. Réessayez demain ou écrivez-nous.');
-      return nzRedirect(nzWithNext('/partenaire/code?email=' + encodeURIComponent(values.email), next));
+      // Adresse déjà inscrite : avec le bon mot de passe, la personne est simplement connectée ; sinon, la page de connexion.
+      if (existing?.verified_at && await nzPasswordCheck(env, existing, password) === 'ok') return nzRedirect(after, await nzOpenSession(env, existing.id));
+      return nzRedirect(nzWithNext('/partenaire/connexion?ok=existe&email=' + encodeURIComponent(values.email), next));
     }
 
     if (path === '/partenaire/code') {
       if (!emailPattern.test(emailIn)) return nzRedirect(nzWithNext('/partenaire/inscription', next));
-      if (isRead) return show(nzCodePage({ next, email: emailIn, fresh: url.searchParams.get('nouveau') === '1' }));
       const row = await env.DB.prepare('SELECT id, email, name, verified_at FROM nzonzi_accounts WHERE email = ?').bind(emailIn).first();
+      // Liens des anciens emails de relance : sans profil à protéger, le code ne sert plus, la connexion suffit.
+      if ((isRead || form.get('action') === 'renvoyer') && row && !row.verified_at && !await nzNeedsCode(env, row.id)) return nzRedirect(nzWithNext('/partenaire/connexion?ok=sans-code&email=' + encodeURIComponent(row.email), next));
+      if (isRead) return show(nzCodePage({ next, email: emailIn }));
       if (form.get('action') === 'renvoyer') {
         const result = row && !row.verified_at ? await sendCode(env, request, { ...row, name: row.name.split(' ')[0] }, 'verify', '', NZ_CODES) : 'sent';
         const notice = { sent: 'Un nouveau code vient de partir. Seul le dernier code reçu est valable.', recent: 'Un code vient déjà de partir. Patientez une minute avant d’en demander un autre.' }[result];
         return show(nzCodePage({ next, email: emailIn, notice, error: notice ? '' : result === 'limit' ? 'Trop de codes demandés. Réessayez demain.' : 'L’email n’a pas pu être envoyé. Réessayez.' }), notice ? 200 : 429);
       }
       if (!row || row.verified_at || !await useCode(env, row.id, 'verify', get('code', 6), '', NZ_CODES.table)) return show(nzCodePage({ next, email: emailIn, error: 'Code incorrect ou expiré. Vérifiez le dernier email reçu, ou demandez un nouveau code.' }), 400);
-      const now = new Date().toISOString();
-      await env.DB.prepare('UPDATE nzonzi_accounts SET verified_at = ?, failed_logins = 0, locked_until = NULL, updated_at = ? WHERE id = ?').bind(now, now, row.id).run();
-      // Nouveau nzonzi : directement à la création de son profil. Ancien nzonzi (profil repris) : son tableau de bord.
-      const hasProfile = await env.DB.prepare('SELECT 1 AS found FROM nzozi_profiles WHERE user_id = ?').bind(row.id).first();
-      await rememberLanguage(env, request, row.email);
-      // Nouveau nzonzi : email de bienvenue (N1, worker/followup.js). Un échec d'envoi ne bloque pas la connexion.
-      if (!hasProfile) await sendMail(env, nzonziWelcomeMail(url.origin, row));
-      return nzRedirect(next || (hasProfile ? '/partenaire' : '/partenaire/profil'), await nzOpenSession(env, row.id));
+      return await nzActivate(env, request, row, next);
     }
 
     if (path === '/partenaire/connexion') {
-      if (isRead) return show(nzLoginPage({ next, email: emailIn, notice: url.searchParams.get('ok') === 'deconnexion' ? 'Vous êtes déconnecté. À bientôt !' : '' }));
+      if (isRead) return show(nzLoginPage({ next, email: emailIn, notice: { deconnexion: 'Vous êtes déconnecté. À bientôt !', existe: ACCOUNT_EXISTS_TEXT, 'sans-code': NO_CODE_TEXT }[url.searchParams.get('ok')] || '' }));
       const password = String(form.get('mot_de_passe') || '');
       const error = (message, status = 400) => show(nzLoginPage({ next, email: emailIn, error: message }), status);
       const wrong = 'Email ou mot de passe incorrect.';
       const row = emailPattern.test(emailIn) ? await env.DB.prepare('SELECT id, email, name, password_hash, verified_at, failed_logins, locked_until FROM nzonzi_accounts WHERE email = ?').bind(emailIn).first() : null;
       if (!row) { await hashPassword(password); return error(wrong); }
-      const now = new Date();
-      if (row.locked_until && new Date(row.locked_until) > now) return error(`Trop d’essais. Réessayez dans ${NZ_LOCK_MINUTES} minutes, ou choisissez un nouveau mot de passe avec « Mot de passe oublié ».`, 429);
-      if (!await checkPassword(password, row.password_hash)) {
-        const failed = Number(row.failed_logins || 0) + 1;
-        if (failed >= NZ_MAX_FAILED) await env.DB.prepare('UPDATE nzonzi_accounts SET failed_logins = 0, locked_until = ? WHERE id = ?').bind(new Date(now.getTime() + NZ_LOCK_MINUTES * 60000).toISOString(), row.id).run();
-        else await env.DB.prepare('UPDATE nzonzi_accounts SET failed_logins = ? WHERE id = ?').bind(failed, row.id).run();
-        return error(wrong);
-      }
-      await env.DB.prepare('UPDATE nzonzi_accounts SET failed_logins = 0, locked_until = NULL WHERE id = ?').bind(row.id).run();
+      const check = await nzPasswordCheck(env, row, password);
+      if (check === 'locked') return error(`Trop d’essais. Réessayez dans ${NZ_LOCK_MINUTES} minutes, ou choisissez un nouveau mot de passe avec « Mot de passe oublié ».`, 429);
+      if (check !== 'ok') return error(wrong);
       if (!row.verified_at) {
-        // Adresse jamais confirmée : nouveau code, puis retour à la saisie du code.
+        // Compte d'avant le 02/01/2027 resté à l'étape du code : ouvert maintenant, sauf s'il reprend un ancien profil.
+        if (!await nzNeedsCode(env, row.id)) return await nzActivate(env, request, row, next);
         await sendCode(env, request, { ...row, name: row.name.split(' ')[0] }, 'verify', '', NZ_CODES);
         return nzRedirect(nzWithNext('/partenaire/code?email=' + encodeURIComponent(row.email), next));
       }
@@ -329,7 +352,7 @@ export async function nzonziAuthRoute(request, env, path) {
     if (path === '/partenaire/mot-de-passe-oublie') {
       if (isRead) return show(nzForgotPage({ next, email: emailIn }));
       if (!emailPattern.test(emailIn)) return show(nzForgotPage({ next, email: emailIn, error: 'Vérifiez votre adresse email.' }), 400);
-      const row = await env.DB.prepare('SELECT id, email, name FROM nzonzi_accounts WHERE email = ? AND verified_at IS NOT NULL').bind(emailIn).first();
+      const row = await env.DB.prepare('SELECT id, email, name FROM nzonzi_accounts WHERE email = ?').bind(emailIn).first();
       // Même réponse que l'adresse ait un compte ou non.
       if (row) await sendCode(env, request, { ...row, name: row.name.split(' ')[0] }, 'reset', '', NZ_CODES);
       else if (await legacyNzonziId(env, emailIn)) {
@@ -346,9 +369,9 @@ export async function nzonziAuthRoute(request, env, path) {
       const error = message => show(nzResetPage({ next, email: emailIn, error: message }), 400);
       const weak = passwordProblem(password, emailIn);
       if (weak) return error(weak);
-      const row = await env.DB.prepare('SELECT id FROM nzonzi_accounts WHERE email = ? AND verified_at IS NOT NULL').bind(emailIn).first();
+      const row = await env.DB.prepare('SELECT id FROM nzonzi_accounts WHERE email = ?').bind(emailIn).first();
       if (!row || !await useCode(env, row.id, 'reset', get('code', 6), '', NZ_CODES.table)) return error('Code incorrect ou expiré. Vérifiez le dernier email reçu, ou demandez un nouveau code.');
-      await env.DB.prepare('UPDATE nzonzi_accounts SET password_hash = ?, failed_logins = 0, locked_until = NULL, updated_at = ? WHERE id = ?').bind(await hashPassword(password), new Date().toISOString(), row.id).run();
+      await env.DB.prepare('UPDATE nzonzi_accounts SET password_hash = ?, verified_at = COALESCE(verified_at, ?), failed_logins = 0, locked_until = NULL, updated_at = ? WHERE id = ?').bind(await hashPassword(password), new Date().toISOString(), new Date().toISOString(), row.id).run();
       // Toutes les anciennes sessions sont fermées.
       await env.DB.prepare('DELETE FROM nzonzi_sessions WHERE account_id = ?').bind(row.id).run();
       await forgetAccountPush(env, 'nzonzi', row.id);

@@ -1596,7 +1596,7 @@ async function sendContactRequest(request, env, profile, query) {
   const reference = fields.get('reference') || '';
   const values = {
     reference: safeId.test(reference) ? reference : undefined,
-    // Email : celui du compte famille, vérifié par code.
+    // Email : celui du compte famille.
     name: get('nom', 100), email: family.email, phone: get('telephone', 40),
     city: get('ville', 100), country: get('pays', 40), venue: get('lieu', 40), address: get('adresse', 200), date: get('date', 10), message: get('message', 2000),
     // Cérémonie : dot par défaut (anciens formulaires) ; pour les fiançailles seules, leur date devient la date de la demande.
@@ -2383,7 +2383,7 @@ ${legalInfo.publisher ? `    <dt>Entrepreneur</dt><dd>${escapeHtml(legalInfo.pub
   <h2>Mesure d’audience</h2>
   <p>Pour connaître la fréquentation du site, nous utilisons Cloudflare Web Analytics, sans cookie et sans identifiant permettant de vous suivre d’un site à l’autre. Nous voyons uniquement des statistiques globales : nombre de visites, pages consultées, pays, type d’appareil et site d’où vient la visite (par exemple Instagram ou Google). Ces données ne servent pas à de la publicité.</p>
   <p>Pour connaître la fréquentation en temps réel et montrer à chaque nzonzi combien de personnes consultent sa fiche et depuis quels pays, le site compte aussi lui-même les visites des pages et des fiches, sans cookie. Votre adresse IP n’est pas enregistrée : seule une empreinte chiffrée et impossible à relier à vous, effacée le lendemain, évite de compter deux fois la même visite dans la journée. Seuls des totaux par jour sont conservés : nombre de visites, pages vues, actions (par exemple formulaire envoyé ou clic vers WhatsApp), site d’où viennent les visites, pays et nom du réseau (fournisseur d’accès ou hébergeur), déduits de la connexion, sans adresse précise. Aucun parcours individuel n’est enregistré.</p>
-  <p>De la même façon, pour améliorer l’inscription des nzonzi, le site compte combien de personnes ouvrent la page d’inscription, commencent à la remplir ou reçoivent un message d’erreur. Rien de ce que vous tapez n’est envoyé avant que vous cliquiez sur « Créer mon compte ». Une fois votre compte créé, nous savons si vous avez confirmé votre adresse, commencé et envoyé votre profil, pour vous aider à terminer votre inscription.</p>
+  <p>De la même façon, pour améliorer l’inscription des nzonzi, le site compte combien de personnes ouvrent la page d’inscription, commencent à la remplir ou reçoivent un message d’erreur. Rien de ce que vous tapez n’est envoyé avant que vous cliquiez sur « Créer mon compte ». Une fois votre compte créé, nous savons si vous avez commencé et envoyé votre profil, pour vous aider à terminer votre inscription.</p>
   <h2>Vos droits</h2>
   <p>Vous pouvez demander l’accès à vos données, leur correction, leur suppression, leur portabilité, ou vous opposer à leur utilisation, en écrivant à ${contactLink()}. Nous répondons sous un mois.</p>
   <p>Si vous estimez que vos droits ne sont pas respectés, vous pouvez saisir la CNIL : <a href="https://www.cnil.fr/fr/plaintes" target="_blank" rel="noopener">cnil.fr/fr/plaintes</a>. Si vous vivez en Belgique, vous pouvez aussi saisir l’Autorité de protection des données (<a href="https://www.autoriteprotectiondonnees.be" target="_blank" rel="noopener">autoriteprotectiondonnees.be</a>) ; au Luxembourg, la CNPD (<a href="https://cnpd.public.lu" target="_blank" rel="noopener">cnpd.public.lu</a>) ; en Allemagne, l’autorité de protection des données de votre Land (liste sur <a href="https://www.bfdi.bund.de" target="_blank" rel="noopener">bfdi.bund.de</a>) ; au Royaume-Uni, l’Information Commissioner’s Office (<a href="https://ico.org.uk" target="_blank" rel="noopener">ico.org.uk</a>), la loi britannique sur la protection des données s’appliquant alors aussi ; en Suisse, le Préposé fédéral à la protection des données et à la transparence (<a href="https://www.edoeb.admin.ch" target="_blank" rel="noopener">edoeb.admin.ch</a>), la loi suisse sur la protection des données s’appliquant alors aussi.</p>`),
@@ -2394,7 +2394,7 @@ ${legalInfo.publisher ? `    <dt>Entrepreneur</dt><dd>${escapeHtml(legalInfo.pub
   <h2>2. Pour les familles</h2>
   <ul>
     <li>La consultation de l’annuaire et l’envoi d’une demande sont gratuits et sans engagement.</li>
-    <li>Pour envoyer une demande, la famille crée un compte gratuit avec son email (confirmé par un code) et un mot de passe personnel, qu’elle garde secret. Elle peut supprimer son compte à tout moment depuis son espace.</li>
+    <li>Pour envoyer une demande, la famille crée un compte gratuit avec son email et un mot de passe personnel, qu’elle garde secret. Elle peut supprimer son compte à tout moment depuis son espace.</li>
     <li>Le prix affiché sur une fiche est un forfait indicatif qui couvre les fiançailles et la dot avec le même nzonzi, commission Mon Nzonzi incluse. Pour une seule des deux cérémonies, le nzonzi adapte son prix en répondant à la demande. Les détails (durée, déplacements, déroulé) se décident directement avec le nzonzi.</li>
     <li>${paymentsPublic(env) ? 'Le paiement en ligne est décrit dans la section « Paiement, annulation et remboursement » ci-dessous.' : 'Mon Nzonzi n’encaisse aucun paiement à ce jour. Les modalités de paiement en ligne seront précisées ici avant leur ouverture.'}</li>
     <li>Merci de rester courtois et d’utiliser le formulaire uniquement pour une demande réelle.</li>
@@ -2804,7 +2804,7 @@ function renderFamilies(families) {
   const list = document.getElementById('list-families');
   list.replaceChildren(...(families.length ? families.map(f => {
     const article = el('article', '', 'panel admin-card');
-    article.append(el('span', f.verified ? 'Email confirmé' : 'Email pas encore confirmé', 'admin-state'), el('h3', f.name || f.email));
+    article.append(el('span', f.verified ? 'Compte ouvert' : 'Compte pas encore ouvert', 'admin-state'), el('h3', f.name || f.email));
     const meta = el('div', '', 'admin-meta');
     for (const t of [f.email, f.phone, 'Inscrite le ' + when(f.createdAt), plural(f.requests, 'demande'), plural(f.bookings, 'réservation'), f.lastRequest ? 'Dernière demande le ' + when(f.lastRequest) : '']) if (t) meta.append(el('span', t));
     article.append(meta);
@@ -2980,7 +2980,7 @@ async function act(p, action, button, extra = {}) {
 function confirmRemoval(p) { return window.confirm('Retirer ' + p.profile.firstName + ' ' + p.profile.lastName + ' de l’annuaire ?'); }
 
 // Inscriptions nzonzi (/api/admin/inscriptions) : entonnoir et comptes pas terminés.
-const stageNames = { code: 'Code email jamais saisi', 'profil-vide': 'Compte confirmé, profil pas commencé', 'profil-commence': 'Profil commencé, pas envoyé' };
+const stageNames = { code: 'Compte pas encore ouvert', 'profil-vide': 'Compte créé, profil pas commencé', 'profil-commence': 'Profil commencé, pas envoyé' };
 function renderSignups(data) {
   const statusBox = document.getElementById('signups-status');
   const funnel = document.getElementById('signups-funnel');
@@ -2994,7 +2994,6 @@ function renderSignups(data) {
     ['Ont ouvert la page d’inscription', s.page, true],
     ['Ont commencé à remplir le formulaire', s.debut, true],
     ['Ont créé leur compte', s.comptes],
-    ['Ont confirmé leur email (code reçu)', s.confirmes],
     ['Ont commencé leur profil', s.profilCommence],
     ['Ont envoyé leur profil', s.profilEnvoye],
     ['Sont en ligne dans l’annuaire', s.enLigne],
@@ -3012,8 +3011,8 @@ function renderSignups(data) {
   const items = [
     [left, 'ont commencé le formulaire puis sont partis sans créer de compte (estimation)'],
     [s.erreur, 'ont eu un message d’erreur en envoyant le formulaire'],
-    [by('code'), 'ont créé un compte sans saisir le code reçu par email'],
-    [by('profil-vide'), 'ont confirmé leur email sans commencer leur profil'],
+    [by('code'), 'ont créé un compte sans jamais y entrer (ancienne étape du code)'],
+    [by('profil-vide'), 'ont créé leur compte sans commencer leur profil'],
     [by('profil-commence'), 'ont commencé leur profil sans l’envoyer'],
   ].filter(t => t[0]);
   leaks.replaceChildren(...(items.length ? items.map(([n, text]) => { const li = el('li'); li.append(el('strong', String(n)), document.createTextNode(' ' + text)); return li; }) : [el('li', 'Aucun abandon sur la période.')]));
@@ -3079,7 +3078,7 @@ function renderOverview() {
   const avg = approvedReviews.length ? (approvedReviews.reduce((s, r) => s + r.rating, 0) / approvedReviews.length).toFixed(1).replace('.', ',') : '–';
   const groups = [
     ['Nzonzi', 'nzonzi', [['En ligne', profiles.filter(p => p.published).length], ['À valider', pending, pending > 0], ['Hors ligne', profiles.filter(p => section(p) === 'rejected').length]]],
-    ['Familles', 'familles', [['Comptes', families.length], ['Email confirmé', families.filter(f => f.verified).length], ['Nouvelles (30 j)', families.filter(f => new Date(f.createdAt) > since).length]]],
+    ['Familles', 'familles', [['Comptes', families.length], ['Comptes ouverts', families.filter(f => f.verified).length], ['Nouvelles (30 j)', families.filter(f => new Date(f.createdAt) > since).length]]],
     ['Demandes', 'demandes', [['Au total', requests.length], ['30 derniers jours', requests.filter(r => new Date(r.createdAt) > since).length], ['À relancer', late + failed, late + failed > 0]]],
   ];
   if (payments && payments.mode) {
