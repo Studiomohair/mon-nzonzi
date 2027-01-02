@@ -185,8 +185,10 @@ assert.equal(act('POST', '/nzonzi/jean-mavungu', 303, { Location: '/nzonzi/jean-
 assert.equal(act('POST', '/nzonzi/jean-mavungu', 200), '');
 assert.equal(act('POST', '/contact', 303, { Location: '/contact?envoye=1' }), 'contact');
 assert.equal(act('POST', '/partenaire/inscription', 303, { Location: '/partenaire/code?email=a%40b.fr' }), 'compte_nzonzi');
+assert.equal(act('POST', '/partenaire/inscription', 303, { Location: '/partenaire/profil', 'Set-Cookie': 'mnz_nzonzi=x' }), 'compte_nzonzi');
 assert.equal(act('POST', '/partenaire/inscription', 303, { Location: '/partenaire/inscription' }), '');
 assert.equal(act('POST', '/famille/inscription', 303, { Location: '/famille/code?email=a%40b.fr' }), 'compte_famille');
+assert.equal(act('POST', '/famille/inscription', 303, { Location: '/famille', 'Set-Cookie': 'mnz_famille=x' }), 'compte_famille');
 assert.equal(act('POST', '/famille/connexion', 303, { Location: '/famille', 'Set-Cookie': 'mnz=1' }), 'connexion_famille');
 assert.equal(act('POST', '/famille/connexion', 303, { Location: '/famille/connexion' }), '');
 assert.equal(act('POST', '/avis/abc', 303, { Location: '/avis/abc' }), 'avis');

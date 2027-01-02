@@ -6,7 +6,9 @@ import { familyPlans, findPlan, forgetPreparation, mainPlan, prepAction, prepCar
 
 // ——— Compte famille (29/11/2026) ———
 // Une famille crée son compte (email + mot de passe) pour envoyer une demande à un nzonzi.
-// - L'adresse est confirmée par un code à 6 chiffres envoyé par email (saisi sur le site, dans le même navigateur).
+// - Le compte est ouvert tout de suite, sans code (02/01/2027 : le code arrêtait trop de monde). Un code à 6 chiffres par email
+//   reste demandé quand l'adresse a déjà des demandes ou des réservations (personne ne peut ainsi lire celles d'un autre),
+//   pour un mot de passe oublié et pour un changement d'adresse. verified_at : compte actif.
 // - Mot de passe haché (PBKDF2-SHA256, sel aléatoire), jamais stocké en clair. 5 essais ratés : connexion bloquée 15 minutes.
 // - Session : cookie mnz_famille (HttpOnly, Secure, SameSite=Lax, 30 jours), seule son empreinte est en base.
 // - « Mon espace famille » (/famille) : demandes envoyées avec cet email (même avant la création du compte),
@@ -23,6 +25,7 @@ const FAMILY_CODE_ATTEMPTS = 5;        // essais par code
 const FAMILY_CODE_GAP_S = 60;          // au plus un nouveau code par minute
 const FAMILY_CODES_PER_DAY = 6;        // et 6 par jour et par compte
 const FAMILY_CODES_PER_IP_HOUR = 10;
+const SIGNUPS_PER_IP_HOUR = 20;         // comptes ouverts sans code, par connexion internet
 const FAMILY_PASSWORD_MIN = 8;
 const FAMILY_DAY_MS = 24 * 3600 * 1000;
 // Fonction (et non constante) : catalog.js et family.js s'importent mutuellement.
@@ -97,7 +100,7 @@ export async function sendCode(env, request, account, kind, bind = '', space = F
   const last = await env.DB.prepare(`SELECT created_at FROM ${table} WHERE account_id = ? AND kind = ? ORDER BY created_at DESC LIMIT 1`).bind(account.id, kind).first();
   if (last && now - new Date(last.created_at) < FAMILY_CODE_GAP_S * 1000) return 'recent';
   const day = await env.DB.prepare(`SELECT COUNT(*) AS count FROM ${table} WHERE account_id = ? AND kind = ? AND created_at > ?`).bind(account.id, kind, new Date(now - FAMILY_DAY_MS).toISOString()).first();
-  const hour = await env.DB.prepare(`SELECT COUNT(*) AS count FROM ${table} WHERE ip_hash = ? AND created_at > ?`).bind(ipHash, new Date(now - 3600 * 1000).toISOString()).first();
+  const hour = await env.DB.prepare(`SELECT COUNT(*) AS count FROM ${table} WHERE ip_hash = ? AND kind != 'signup' AND created_at > ?`).bind(ipHash, new Date(now - 3600 * 1000).toISOString()).first();
   if (Number(day?.count || 0) >= FAMILY_CODES_PER_DAY || Number(hour?.count || 0) >= FAMILY_CODES_PER_IP_HOUR) return 'limit';
   const code = randomCode();
   await env.DB.prepare(`DELETE FROM ${table} WHERE expires_at < ?`).bind(new Date(now - FAMILY_DAY_MS).toISOString()).run();
@@ -116,7 +119,59 @@ export async function sendCode(env, request, account, kind, bind = '', space = F
   });
   return sent ? 'sent' : 'failed';
 }
-// F1 · Bienvenue, juste après la vérification de l'adresse (stratégie de suivi des familles, voir worker/followup.js).
+// ——— Inscription sans code ———
+// Compte les ouvertures de compte par connexion internet (kind = 'signup' dans la table des codes, sans code utilisable).
+// false : trop d'inscriptions depuis cette connexion en une heure.
+export async function signupAllowed(env, request, accountId, space = FAMILY_CODES) {
+  const now = new Date();
+  const ipHash = await familySha256(space.ip + '|' + (request.headers.get('CF-Connecting-IP') || '') + '|' + now.toISOString().slice(0, 10));
+  const hour = await env.DB.prepare(`SELECT COUNT(*) AS count FROM ${space.table} WHERE ip_hash = ? AND kind = 'signup' AND created_at > ?`).bind(ipHash, new Date(now - 3600 * 1000).toISOString()).first();
+  if (Number(hour?.count || 0) >= SIGNUPS_PER_IP_HOUR) return false;
+  await env.DB.prepare(`INSERT INTO ${space.table} (account_id, kind, code_hash, ip_hash, created_at, expires_at, used_at) VALUES (?, 'signup', '', ?, ?, ?, ?)`).bind(accountId, ipHash, now.toISOString(), now.toISOString(), now.toISOString()).run();
+  return true;
+}
+export const ACCOUNT_EXISTS_TEXT = 'Vous avez déjà un compte avec cette adresse. Connectez-vous avec votre mot de passe, ou choisissez-en un nouveau avec « Mot de passe oublié ».';
+export const NO_CODE_TEXT = 'Plus besoin de code : connectez-vous avec votre email et votre mot de passe.';
+export const SIGNUP_LIMIT_TEXT = 'Trop d’inscriptions depuis cette connexion internet. Réessayez dans une heure, ou écrivez-nous à contact@mon-nzonzi.fr.';
+// Fautes de frappe courantes dans l'adresse (le code ne les arrête plus) : adresse corrigée à proposer, ou ''.
+const MAIL_TYPOS = { 'gmail.con': 'gmail.com', 'gmail.co': 'gmail.com', 'gmail.cm': 'gmail.com', 'gmail.fr': 'gmail.com', 'gmial.com': 'gmail.com', 'gmai.com': 'gmail.com', 'gmal.com': 'gmail.com', 'gamil.com': 'gmail.com', 'gnail.com': 'gmail.com', 'gmaill.com': 'gmail.com', 'hotmial.com': 'hotmail.com', 'hotmal.com': 'hotmail.com', 'hotmail.con': 'hotmail.com', 'hotmai.com': 'hotmail.com', 'hormail.com': 'hotmail.com', 'outlook.con': 'outlook.com', 'outlok.com': 'outlook.com', 'yahoo.con': 'yahoo.com', 'yaho.fr': 'yahoo.fr', 'yaho.com': 'yahoo.com', 'icloud.con': 'icloud.com', 'iclou.com': 'icloud.com', 'orange.com.fr': 'orange.fr', 'ornage.fr': 'orange.fr' };
+export function emailProblem(email) {
+  if (!emailPattern.test(email)) return 'Vérifiez votre adresse email.';
+  const at = email.lastIndexOf('@'), fixed = MAIL_TYPOS[email.slice(at + 1)];
+  return fixed ? `Vérifiez votre adresse email : vouliez-vous écrire ${email.slice(0, at + 1)}${fixed} ?` : '';
+}
+// L'adresse a-t-elle déjà des demandes, réservations ou avis ? Le compte les montrerait : il faut alors prouver, par un code,
+// que l'adresse est bien la sienne.
+async function familyHasHistory(env, email) {
+  for (const table of ['contact_requests', 'bookings', 'reviews']) {
+    if (await env.DB.prepare(`SELECT 1 AS found FROM ${table} WHERE lower(family_email) = ? LIMIT 1`).bind(email).first()) return true;
+  }
+  return false;
+}
+// Mot de passe d'un compte actif ou non : 'ok', 'wrong' ou 'locked' (5 essais ratés = 15 minutes de blocage).
+async function familyPasswordCheck(env, row, password) {
+  const now = new Date();
+  if (row.locked_until && new Date(row.locked_until) > now) return 'locked';
+  if (!await checkPassword(password, row.password_hash)) {
+    const failed = Number(row.failed_logins || 0) + 1;
+    if (failed >= FAMILY_MAX_FAILED) await env.DB.prepare('UPDATE family_accounts SET failed_logins = 0, locked_until = ? WHERE id = ?').bind(new Date(now.getTime() + FAMILY_LOCK_MINUTES * 60000).toISOString(), row.id).run();
+    else await env.DB.prepare('UPDATE family_accounts SET failed_logins = ? WHERE id = ?').bind(failed, row.id).run();
+    return 'wrong';
+  }
+  await env.DB.prepare('UPDATE family_accounts SET failed_logins = 0, locked_until = NULL WHERE id = ?').bind(row.id).run();
+  return 'ok';
+}
+// Compte rendu actif (inscription, première connexion d'un ancien compte resté au code, ou code saisi) : bienvenue et session.
+async function activateFamily(env, request, row, next) {
+  const now = new Date().toISOString();
+  await env.DB.prepare('UPDATE family_accounts SET verified_at = ?, failed_logins = 0, locked_until = NULL, updated_at = ? WHERE id = ?').bind(now, now, row.id).run();
+  await rememberLanguage(env, request, row.email);
+  // F1 · Bienvenue. Famille venue d'une fiche : la bienvenue accompagne la confirmation de sa demande (pas deux emails d'affilée).
+  if (!next.startsWith('/nzonzi/')) await sendMail(env, familyWelcomeMail(env, new URL(request.url).origin, row));
+  return redirect(next ? nextUrl(next) : '/famille?ok=bienvenue', await openSession(env, row.id));
+}
+
+// F1 · Bienvenue, à l'ouverture du compte (stratégie de suivi des familles, voir worker/followup.js).
 export function familyWelcomeMail(env, origin, account) {
   const first = String(account.name || '').trim().split(/\s+/)[0] || '';
   const paragraphs = [
@@ -202,7 +257,7 @@ function signupPage(state = {}) {
     <label class="field"><span>Mot de passe <span class="optional">(${FAMILY_PASSWORD_MIN} caractères minimum)</span></span><input name="mot_de_passe" type="password" minlength="${FAMILY_PASSWORD_MIN}" maxlength="200" autocomplete="new-password" required></label>
     <label class="check"><input type="checkbox" name="accord" value="oui" required${v.consent ? ' checked' : ''}><span>J’accepte les <a href="/cgu" target="_blank">conditions d’utilisation</a> et la <a href="/confidentialite" target="_blank">politique de confidentialité</a>.</span></label>
     <button class="btn" type="submit">Créer mon compte ${icon('arrow')}</button>
-    <p class="note">Nous vous envoyons un code par email pour confirmer votre adresse.</p>
+    <p class="note">Vérifiez bien votre adresse email : c’est là que nous vous écrirons.</p>
   </form></section>
   <p class="links"><a href="${escapeHtml(withNext('/famille/connexion', state.next))}">J’ai déjà un compte</a></p>`);
 }
@@ -653,65 +708,68 @@ export async function familyRoute(request, env, pathname, ctx) {
       const password = String(form.get('mot_de_passe') || '');
       const error = message => show(signupPage({ next, values, error: message }), 400);
       if (!values.name) return error('Indiquez votre nom.');
-      if (!emailPattern.test(values.email)) return error('Vérifiez votre adresse email.');
+      const badEmail = emailProblem(values.email);
+      if (badEmail) return error(badEmail);
       const weak = passwordProblem(password, values.email);
       if (weak) return error(weak);
       if (!values.consent) return error('Cochez la case pour accepter les conditions d’utilisation.');
       const now = new Date().toISOString();
-      const existing = await env.DB.prepare('SELECT id, email, name, verified_at FROM family_accounts WHERE email = ?').bind(values.email).first();
-      if (existing?.verified_at) {
-        // Adresse déjà utilisée : on ne le dit pas sur la page (confidentialité), on prévient par email.
-        await sendMail(env, { to: [existing.email], subject: 'Vous avez déjà un compte Mon Nzonzi', text: `Bonjour ${existing.name},\n\nQuelqu’un (sans doute vous) a voulu créer un compte famille avec cette adresse, mais vous en avez déjà un.\n\nPour vous connecter : ${url.origin}/famille/connexion\nMot de passe oublié : ${url.origin}/famille/mot-de-passe-oublie\n\nSi vous n’êtes pas à l’origine de cette demande, ignorez cet email.\n\nL’équipe Mon Nzonzi` });
-        return redirect(withNext('/famille/code?email=' + encodeURIComponent(values.email), next));
+      const find = () => env.DB.prepare('SELECT id, email, name, password_hash, verified_at, failed_logins, locked_until FROM family_accounts WHERE email = ?').bind(values.email).first();
+      let existing = await find();
+      if (!existing?.verified_at) {
+        const proof = await familyHasHistory(env, values.email);
+        const id = existing?.id || crypto.randomUUID();
+        if (!proof && !await signupAllowed(env, request, id)) return error(SIGNUP_LIMIT_TEXT);
+        const hash = await hashPassword(password);
+        // origin_path : la fiche d'où vient la famille, pour la relance si le compte reste inactif (worker/followup.js).
+        const saved = existing
+          ? await env.DB.prepare('UPDATE family_accounts SET name = ?, phone = ?, password_hash = ?, origin_path = ?, updated_at = ? WHERE id = ? AND verified_at IS NULL').bind(values.name, values.phone, hash, next || '', now, id).run()
+          : await env.DB.prepare('INSERT INTO family_accounts (id, email, name, phone, password_hash, origin_path, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(email) DO NOTHING').bind(id, values.email, values.name, values.phone, hash, next || '', now, now).run();
+        if (familyChanges(saved)) {
+          const row = { id, email: values.email, name: values.name };
+          if (!proof) return await activateFamily(env, request, row, next);
+          await rememberLanguage(env, request, values.email);
+          const result = await sendCode(env, request, row, 'verify');
+          if (result === 'failed') return error('L’email n’a pas pu être envoyé. Réessayez dans quelques minutes.');
+          if (result === 'limit') return error('Trop de codes demandés. Réessayez demain ou écrivez-nous.');
+          return redirect(withNext('/famille/code?email=' + encodeURIComponent(values.email), next));
+        }
+        // Bouton touché deux fois : le compte vient d'être créé par l'autre envoi.
+        existing = await find();
       }
-      const id = existing?.id || crypto.randomUUID();
-      const hash = await hashPassword(password);
-      // origin_path : la fiche d'où vient la famille, pour la relance si le code n'est jamais saisi (worker/followup.js).
-      if (existing) await env.DB.prepare('UPDATE family_accounts SET name = ?, phone = ?, password_hash = ?, origin_path = ?, updated_at = ? WHERE id = ? AND verified_at IS NULL').bind(values.name, values.phone, hash, next || '', now, id).run();
-      else await env.DB.prepare('INSERT INTO family_accounts (id, email, name, phone, password_hash, origin_path, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(email) DO NOTHING').bind(id, values.email, values.name, values.phone, hash, next || '', now, now).run();
-      await rememberLanguage(env, request, values.email);
-      const result = await sendCode(env, request, { id, email: values.email, name: values.name }, 'verify');
-      if (result === 'failed') return error('L’email n’a pas pu être envoyé. Réessayez dans quelques minutes.');
-      if (result === 'limit') return error('Trop de codes demandés. Réessayez demain ou écrivez-nous.');
-      return redirect(withNext('/famille/code?email=' + encodeURIComponent(values.email), next));
+      // Adresse déjà inscrite : avec le bon mot de passe, la personne est simplement connectée ; sinon, la page de connexion.
+      if (existing?.verified_at && await familyPasswordCheck(env, existing, password) === 'ok') return redirect(nextUrl(next), await openSession(env, existing.id));
+      return redirect(withNext('/famille/connexion?ok=existe&email=' + encodeURIComponent(values.email), next));
     }
 
     if (path === '/famille/code') {
       if (!emailPattern.test(emailIn)) return redirect(withNext('/famille/inscription', next));
-      if (isRead) return show(codePage({ next, email: emailIn }));
       const row = await env.DB.prepare('SELECT id, email, name, verified_at FROM family_accounts WHERE email = ?').bind(emailIn).first();
+      // Liens des anciens emails de relance : sans demande à protéger, le code ne sert plus, la connexion suffit.
+      if ((isRead || form.get('action') === 'renvoyer') && row && !row.verified_at && !await familyHasHistory(env, row.email)) return redirect(withNext('/famille/connexion?ok=sans-code&email=' + encodeURIComponent(row.email), next));
+      if (isRead) return show(codePage({ next, email: emailIn }));
       if (form.get('action') === 'renvoyer') {
         const result = row && !row.verified_at ? await sendCode(env, request, row, 'verify') : 'sent';
         const notice = { sent: 'Un nouveau code vient de partir. Seul le dernier code reçu est valable.', recent: 'Un code vient déjà de partir. Patientez une minute avant d’en demander un autre.' }[result];
         return show(codePage({ next, email: emailIn, notice, error: notice ? '' : result === 'limit' ? 'Trop de codes demandés. Réessayez demain.' : 'L’email n’a pas pu être envoyé. Réessayez.' }), notice ? 200 : 429);
       }
       if (!row || row.verified_at || !await useCode(env, row.id, 'verify', get('code', 6))) return show(codePage({ next, email: emailIn, error: 'Code incorrect ou expiré. Vérifiez le dernier email reçu, ou demandez un nouveau code.' }), 400);
-      const now = new Date().toISOString();
-      await env.DB.prepare('UPDATE family_accounts SET verified_at = ?, failed_logins = 0, locked_until = NULL, updated_at = ? WHERE id = ?').bind(now, now, row.id).run();
-      await rememberLanguage(env, request, row.email);
-      // F1 · Bienvenue. Famille venue d'une fiche : la bienvenue accompagne la confirmation de sa demande (pas deux emails d'affilée).
-      if (!next.startsWith('/nzonzi/')) await sendMail(env, familyWelcomeMail(env, url.origin, row));
-      return redirect(next ? nextUrl(next) : '/famille?ok=bienvenue', await openSession(env, row.id));
+      return await activateFamily(env, request, row, next);
     }
 
     if (path === '/famille/connexion') {
-      if (isRead) return show(loginPage({ next, email: emailIn }));
+      if (isRead) return show(loginPage({ next, email: emailIn, notice: { existe: ACCOUNT_EXISTS_TEXT, 'sans-code': NO_CODE_TEXT }[url.searchParams.get('ok')] || '' }));
       const password = String(form.get('mot_de_passe') || '');
       const error = (message, status = 400) => show(loginPage({ next, email: emailIn, error: message }), status);
       const wrong = 'Email ou mot de passe incorrect.';
       const row = emailPattern.test(emailIn) ? await env.DB.prepare('SELECT id, email, name, password_hash, verified_at, failed_logins, locked_until FROM family_accounts WHERE email = ?').bind(emailIn).first() : null;
       if (!row) { await hashPassword(password); return error(wrong); }
-      const now = new Date();
-      if (row.locked_until && new Date(row.locked_until) > now) return error(`Trop d’essais. Réessayez dans ${FAMILY_LOCK_MINUTES} minutes, ou choisissez un nouveau mot de passe avec « Mot de passe oublié ».`, 429);
-      if (!await checkPassword(password, row.password_hash)) {
-        const failed = Number(row.failed_logins || 0) + 1;
-        if (failed >= FAMILY_MAX_FAILED) await env.DB.prepare('UPDATE family_accounts SET failed_logins = 0, locked_until = ? WHERE id = ?').bind(new Date(now.getTime() + FAMILY_LOCK_MINUTES * 60000).toISOString(), row.id).run();
-        else await env.DB.prepare('UPDATE family_accounts SET failed_logins = ? WHERE id = ?').bind(failed, row.id).run();
-        return error(wrong);
-      }
-      await env.DB.prepare('UPDATE family_accounts SET failed_logins = 0, locked_until = NULL WHERE id = ?').bind(row.id).run();
+      const check = await familyPasswordCheck(env, row, password);
+      if (check === 'locked') return error(`Trop d’essais. Réessayez dans ${FAMILY_LOCK_MINUTES} minutes, ou choisissez un nouveau mot de passe avec « Mot de passe oublié ».`, 429);
+      if (check !== 'ok') return error(wrong);
       if (!row.verified_at) {
-        // Adresse jamais confirmée : nouveau code, puis retour à la saisie du code.
+        // Compte d'avant le 02/01/2027 resté à l'étape du code : ouvert maintenant, sauf si l'adresse a déjà des demandes.
+        if (!await familyHasHistory(env, row.email)) return await activateFamily(env, request, row, next);
         await sendCode(env, request, row, 'verify');
         return redirect(withNext('/famille/code?email=' + encodeURIComponent(row.email), next));
       }
@@ -721,7 +779,7 @@ export async function familyRoute(request, env, pathname, ctx) {
     if (path === '/famille/mot-de-passe-oublie') {
       if (isRead) return show(forgotPage({ next, email: emailIn }));
       if (!emailPattern.test(emailIn)) return show(forgotPage({ next, email: emailIn, error: 'Vérifiez votre adresse email.' }), 400);
-      const row = await env.DB.prepare('SELECT id, email, name FROM family_accounts WHERE email = ? AND verified_at IS NOT NULL').bind(emailIn).first();
+      const row = await env.DB.prepare('SELECT id, email, name FROM family_accounts WHERE email = ?').bind(emailIn).first();
       // Même réponse que l'adresse ait un compte ou non.
       if (row) await sendCode(env, request, row, 'reset');
       return redirect(withNext('/famille/nouveau-mot-de-passe?email=' + encodeURIComponent(emailIn), next));
@@ -734,9 +792,9 @@ export async function familyRoute(request, env, pathname, ctx) {
       const error = message => show(resetPage({ next, email: emailIn, error: message }), 400);
       const weak = passwordProblem(password, emailIn);
       if (weak) return error(weak);
-      const row = await env.DB.prepare('SELECT id FROM family_accounts WHERE email = ? AND verified_at IS NOT NULL').bind(emailIn).first();
+      const row = await env.DB.prepare('SELECT id FROM family_accounts WHERE email = ?').bind(emailIn).first();
       if (!row || !await useCode(env, row.id, 'reset', get('code', 6))) return error('Code incorrect ou expiré. Vérifiez le dernier email reçu, ou demandez un nouveau code.');
-      await env.DB.prepare('UPDATE family_accounts SET password_hash = ?, failed_logins = 0, locked_until = NULL, updated_at = ? WHERE id = ?').bind(await hashPassword(password), new Date().toISOString(), row.id).run();
+      await env.DB.prepare('UPDATE family_accounts SET password_hash = ?, verified_at = COALESCE(verified_at, ?), failed_logins = 0, locked_until = NULL, updated_at = ? WHERE id = ?').bind(await hashPassword(password), new Date().toISOString(), new Date().toISOString(), row.id).run();
       // Toutes les anciennes sessions sont fermées.
       await env.DB.prepare('DELETE FROM family_sessions WHERE account_id = ?').bind(row.id).run();
       await forgetAccountPush(env, 'famille', row.id);

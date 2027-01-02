@@ -1,4 +1,4 @@
-// Compte famille : inscription, code email, connexion, blocage, mot de passe oublié, espace famille, suppression.
+// Compte famille : inscription sans code, connexion, blocage, mot de passe oublié, espace famille, suppression.
 import assert from 'node:assert/strict';
 import worker from '../dist/server/index.js';
 import { createTestDb } from './d1-test-db.mjs';
@@ -58,44 +58,17 @@ assert.match(await (await post('/famille/inscription', { ...signup, mot_de_passe
 assert.match(await (await post('/famille/inscription', { ...signup, email: 'pas-un-email' })).text(), /Vérifiez votre adresse email/);
 assert.match(await (await post('/famille/inscription', { ...signup, accord: '' })).text(), /Cochez la case/);
 assert.equal(sent.length, 0);
+assert.match(await (await post('/famille/inscription', { ...signup, email: 'famille@hotmial.com' })).text(), /vouliez-vous écrire famille@hotmail\.com \?/);
+// Inscription valide : connectée tout de suite, sans code, retour sur la fiche.
+let code;
 r = await post('/famille/inscription', signup);
 assert.equal(r.status, 303);
-assert.equal(r.headers.get('Location'), '/famille/code?email=famille%40example.test&suite=%2Fnzonzi%2Felodie-nsimba');
-assert.equal(sent.length, 1);
-assert.deepEqual(sent[0].to, [{ email: 'famille@example.test' }]);
-let code = lastCode();
+assert.equal(r.headers.get('Location'), '/nzonzi/elodie-nsimba?compte=1#contact');
+assert.equal(sent.length, 0, 'aucun code');
 const account = db.prepare('SELECT * FROM family_accounts WHERE email = ?').get('famille@example.test');
-assert.equal(account.verified_at, null);
-// Mot de passe et code jamais stockés en clair.
+// Mot de passe jamais stocké en clair.
 assert.match(account.password_hash, /^pbkdf2-sha256\$100000\$/);
 assert.doesNotMatch(account.password_hash, /Kinshasa/);
-assert.doesNotMatch(JSON.stringify(db.prepare('SELECT * FROM family_codes').all()), new RegExp(code));
-// Compte non confirmé : pas de session possible, la connexion renvoie vers le code.
-r = await post('/famille/connexion', { email: 'famille@example.test', mot_de_passe: 'Kinshasa-2027' });
-assert.equal(r.status, 303);
-assert.match(r.headers.get('Location'), /^\/famille\/code\?email=/);
-assert.equal(r.headers.get('Set-Cookie'), null);
-assert.equal(sent.length, 1);    // code envoyé il y a moins d'une minute : pas de nouvel email
-
-// Code : mauvais code (5 essais au plus), renvoi limité, puis bon code.
-const codeForm = { email: 'famille@example.test', suite: '/nzonzi/' + slug };
-const wrongCode = code === '000000' ? '111111' : '000000';
-assert.match(await (await post('/famille/code', { ...codeForm, code: wrongCode })).text(), /Code incorrect/);
-assert.match(await (await post('/famille/code', { ...codeForm, action: 'renvoyer' })).text(), /Patientez une minute/);
-age(120);
-assert.match(await (await post('/famille/code', { ...codeForm, action: 'renvoyer' })).text(), /Un nouveau code vient de partir/);
-assert.equal(sent.length, 2);
-assert.match(await (await post('/famille/code', { ...codeForm, code })).text(), /Code incorrect/);   // l'ancien code n'est plus valable
-code = lastCode();
-const other = code === '000000' ? '111111' : '000000';
-for (let i = 0; i < 5; i++) await post('/famille/code', { ...codeForm, code: other });
-assert.match(await (await post('/famille/code', { ...codeForm, code })).text(), /Code incorrect/);   // trop d'essais : code bloqué
-age(120);
-await post('/famille/code', { ...codeForm, action: 'renvoyer' });
-code = lastCode();
-r = await post('/famille/code', { ...codeForm, code });
-assert.equal(r.status, 303);
-assert.equal(r.headers.get('Location'), '/nzonzi/elodie-nsimba?compte=1#contact');
 assert.match(r.headers.get('Set-Cookie'), /^mnz_famille=[A-Za-z0-9_-]+; Path=\/; Max-Age=2592000; HttpOnly; Secure; SameSite=Lax$/);
 let cookie = cookieOf(r);
 assert.notEqual(db.prepare('SELECT verified_at FROM family_accounts WHERE id = ?').get(account.id).verified_at, null);
@@ -272,14 +245,16 @@ cookie = cookieOf(r);
 assert.equal((await post('/famille/nouveau-mot-de-passe', { email: 'famille@example.test', code, mot_de_passe: 'Encore-2028!' })).status, 400);   // code déjà utilisé
 assert.equal((await post('/famille/connexion', { ...login, mot_de_passe: 'Encore-2027!' })).status, 303);
 
-// Adresse déjà inscrite : aucune information sur la page, un email prévient la vraie famille.
+// Adresse déjà inscrite : mauvais mot de passe, page de connexion et rien ne change ; bon mot de passe (bouton touché deux fois), connectée.
 sent.length = 0;
 const before = db.prepare('SELECT password_hash FROM family_accounts WHERE id = ?').get(account.id).password_hash;
 r = await post('/famille/inscription', { ...signup, mot_de_passe: 'Pirate-12345' });
-assert.equal(r.status, 303);
-assert.match(r.headers.get('Location'), /^\/famille\/code/);
-assert.equal(sent.length, 1);
-assert.equal(sent[0].subject, 'Vous avez déjà un compte Mon Nzonzi');
+assert.equal(r.headers.get('Location'), '/famille/connexion?ok=existe&email=famille%40example.test&suite=%2Fnzonzi%2Felodie-nsimba');
+assert.equal(r.headers.get('Set-Cookie'), null);
+assert.match(await (await get(r.headers.get('Location'))).text(), /Vous avez déjà un compte avec cette adresse/);
+r = await post('/famille/inscription', { ...signup, mot_de_passe: 'Encore-2027!' });
+assert.match(r.headers.get('Set-Cookie'), /^mnz_famille=/);
+assert.equal(sent.length, 0);
 assert.equal(db.prepare('SELECT password_hash FROM family_accounts WHERE id = ?').get(account.id).password_hash, before);
 
 // Suppression du compte : mot de passe demandé, puis compte et sessions effacés ; la demande reste (12 mois).
@@ -291,6 +266,45 @@ assert.equal(db.prepare('SELECT COUNT(*) AS n FROM family_accounts').get().n, 0)
 assert.equal(db.prepare('SELECT COUNT(*) AS n FROM family_sessions').get().n, 0);
 assert.equal(db.prepare('SELECT COUNT(*) AS n FROM contact_requests WHERE reference = ?').get(reference).n, 1);
 assert.equal((await get('/famille', cookie)).status, 303);
+// L'adresse a encore des demandes : pour rouvrir un compte et les lire, un code par email est obligatoire.
+sent.length = 0;
+r = await post('/famille/inscription', { ...signup, suite: '' });
+assert.equal(r.headers.get('Location'), '/famille/code?email=famille%40example.test');
+assert.equal(r.headers.get('Set-Cookie'), null);
+code = lastCode();
+const codeForm = { email: 'famille@example.test' };
+r = await post('/famille/connexion', { email: 'famille@example.test', mot_de_passe: 'Kinshasa-2027' });
+assert.match(r.headers.get('Location'), /^\/famille\/code\?email=/);
+assert.equal(r.headers.get('Set-Cookie'), null);
+assert.equal(sent.length, 1);    // code envoyé il y a moins d'une minute : pas de nouvel email
+assert.match(await (await get('/famille/code?email=famille%40example.test')).text(), /name="code"/);
+assert.match(await (await post('/famille/code', { ...codeForm, action: 'renvoyer' })).text(), /Patientez une minute/);
+age(120);
+assert.match(await (await post('/famille/code', { ...codeForm, action: 'renvoyer' })).text(), /Un nouveau code vient de partir/);
+if (code !== lastCode()) assert.match(await (await post('/famille/code', { ...codeForm, code })).text(), /Code incorrect/);   // l'ancien code n'est plus valable
+code = lastCode();
+assert.doesNotMatch(JSON.stringify(db.prepare('SELECT * FROM family_codes').all()), new RegExp('"' + code + '"'));
+for (let i = 0; i < 5; i++) await post('/famille/code', { ...codeForm, code: code === '000000' ? '111111' : '000000' });
+assert.match(await (await post('/famille/code', { ...codeForm, code })).text(), /Code incorrect/);   // trop d'essais : code bloqué
+age(120);
+await post('/famille/code', { ...codeForm, action: 'renvoyer' });
+r = await post('/famille/code', { ...codeForm, code: lastCode() });
+assert.equal(r.headers.get('Location'), '/famille?ok=bienvenue');
+assert.match(await (await get('/famille', cookieOf(r))).text(), /Élodie Nsimba/);
+
+// Comptes restés à l'ancienne étape du code : la connexion ou le mot de passe oublié suffisent.
+const hash = db.prepare("SELECT password_hash FROM family_accounts WHERE email = 'famille@example.test'").get().password_hash;
+for (const n of [1, 2]) db.prepare("INSERT INTO family_accounts (id, email, name, password_hash, created_at, updated_at) VALUES (?, ?, 'Famille Bitsi', ?, '2026-12-30', '2026-12-30')").run('stuck' + n, `bitsi${n}@example.test`, hash);
+r = await get('/famille/code?email=bitsi1%40example.test&suite=%2Fnzonzi%2Felodie-nsimba');
+assert.equal(r.headers.get('Location'), '/famille/connexion?ok=sans-code&email=bitsi1%40example.test&suite=%2Fnzonzi%2Felodie-nsimba');
+assert.match(await (await get(r.headers.get('Location'))).text(), /Plus besoin de code/);
+r = await post('/famille/connexion', { email: 'bitsi1@example.test', mot_de_passe: 'Kinshasa-2027', suite: '/nzonzi/' + slug });
+assert.equal(r.headers.get('Location'), '/nzonzi/elodie-nsimba?compte=1#contact');
+assert.equal((await get('/famille', cookieOf(r))).status, 200);
+await post('/famille/mot-de-passe-oublie', { email: 'bitsi2@example.test' });
+r = await post('/famille/nouveau-mot-de-passe', { email: 'bitsi2@example.test', code: lastCode(), mot_de_passe: 'Encore-2027!' });
+assert.equal((await get('/famille', cookieOf(r))).status, 200);
+
 // Le lien de réservation reçu par email fonctionne toujours, sans compte.
 assert.equal((await get('/reservation/' + bookingToken)).status, 200);
 
@@ -301,4 +315,4 @@ assert.match(await (await get('/confidentialite')).text(), /mnz_famille/);
 assert.equal((await get('/famille/inconnue')).status, 404);
 assert.equal((await worker.fetch(new Request(origin + '/famille', { method: 'DELETE' }), env)).status, 405);
 
-console.log('Compte famille : inscription, code email, connexion, blocage, mot de passe oublié, tableau de bord, page profil, changement d’email et suppression : OK.');
+console.log('Compte famille : inscription sans code, connexion, blocage, mot de passe oublié, tableau de bord, page profil, changement d’email et suppression : OK.');
